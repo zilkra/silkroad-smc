@@ -1,4 +1,4 @@
-# vsro-smc
+# silkroad-smc
 
 A C++17 library and command-line console for the vSRO 1.188 Service Manager (SMC) protocol,
 covering all 17 retail SMC plugins:

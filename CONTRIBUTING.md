@@ -1,6 +1,6 @@
 # Contributing
 
-vsro-smc describes the retail vSRO 1.188 Service Manager protocol. The rule that governs
+silkroad-smc describes the retail vSRO 1.188 Service Manager protocol. The rule that governs
 everything else: **layouts cite the retail binaries, never another project's code.** If a field
 layout, opcode or string cannot be pointed at a retail DLL function or address, it does not go in.
 
