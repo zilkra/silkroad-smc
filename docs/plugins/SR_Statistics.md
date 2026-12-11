@@ -128,3 +128,41 @@ Result / error codes the export fixes:
    kind, so the combo has to carry the numeric kind as item data. Which control holds that item data is not visible.
 6. **`+0xc` slot semantics.** Used only on the two validation failures with a fully allocated message.
    It is either "free message" or "send to a different route"; the export cannot separate the two.
+
+## Live check on the retail test server (2026-12-11)
+
+Label: accepted by retail server for kinds 1-5, 7, 9, 10, 11; refused by the shard for 6, 8, 12, 13, 25 (reasons below).
+
+
+The shard that serves these requests (body id 7 on the test cluster) answers every kind with `0x8005`. A request the
+shard cannot parse or that names an unknown kind comes back at once as an error byte; a good request runs a query on a
+worker and answers later. The retail ShardManager reader (`sub_480a70`, query text and per-kind arguments) reads, by kind:
+
+| Kind | Arguments the shard reads | Query it runs |
+|---|---|---|
+| 1 | none | `_QueryStatics_GoldAmount` |
+| 2 | u8 | `_QueryStatics_LevelDistribution %d` |
+| 3 | string, u8 | `_QueryStatics_CharLastLogout '%s',%d` |
+| 4 | u8 (clamped to 100) | `select top %d CharName16,CurLevel,MaxLevel,ExpOffset from _Char...` |
+| 5 | u8 | `_QueryStatics_GoldAmount_Level %d` |
+| 6 | none | `_QueryStatics_Guild` |
+| 7 | u8 (clamped to 100) | `select top %d CharName16, RemainGold from _Char...` |
+| 8 | string, string | `_CASHITEM_STATISTIC '%s', '%s'` |
+| 9 | none | `select RefObjID, count(RefObjID) from _char... group by RefObjID` |
+| 10 | u8 (clamped to 100) | `_QueryStatics_UserGoldRanking` |
+| 11 | none | `select * from _TrijobRewards...` |
+| 13 | u8, string, string | `_SMC_GOLD_INCREMENT_BY_TRADE %d, '%s', '%s'` |
+| 25 | none | `_TrainingCampRanking` (the shard logs "Not exist procedure" when it is missing) |
+| 38 | string, u8 | `_Query_Statistics_RentItem '%s', %d` (no send site in this plugin) |
+| 39 | string, string | `_OPEN_MARKET_STATISTIC '%s', '%s'` (no send site in this plugin) |
+| any other | none | error byte 10 (observed live for kind 12) |
+
+What the live rows show:
+
+* Kinds 1-5, 7, 9, 10, 11 were answered with rows. Our argument grammar matches the table above.
+* Kind 12 returned error 10, as the table says for an unknown kind.
+* Kind 6 and kind 25 returned error 4, kinds 8 and 13 error 7. Our request carries the arguments the shard reads for those
+  kinds, so this is the shard's query failing on the test database (`_SMC_GOLD_INCREMENT_BY_TRADE` is not in the shard DB;
+  the log DB only has `_Statistics_Gold_Increment_By_Trade`), not a request layout error. The meaning of the two error
+  bytes is read from the query path, not from a capture, and stays CAPTURE_GATED.
+* Sent to shard body 3 (the game shard) the same request gets no answer: only the body that serves `SR_` requests answers.

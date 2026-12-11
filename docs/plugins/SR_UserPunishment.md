@@ -79,6 +79,39 @@ Result / error codes the export does fix:
 * Send-side refusals (never reach the wire): `"please type user id"`, `"user id is under 128 bytes"`, `"pleaze type query string"`, `"user jid is 0"`, `"SerialNo is not 0"`,
   `"SerialNo is 0"`, `"please select punishment type"`, `"please select shard"`.
 
+## Live check on the retail test server (2026-12-11)
+
+Label: accepted by retail server (register request, `_Punishment` row read back before the restore).
+
+
+Reads: `0x7405` list answered `0xb406 {01, 00}` (no match); `0x7407` for user name `test` answered a `0xb407`
+with 0 punishments (our verb argument is the user NAME, not the jid).
+
+Register (`0x600d` inner `0x7408`, job 0, serial 0, block type 1, template `T`, shard 3, five texts, four dates).
+The server inserted one `_Punishment` row. This fixes how the fields map:
+
+| Request field | Column |
+|---|---|
+| serial (0) | `SerialNo` (the server assigns it) |
+| user jid | `UserJID` |
+| block type | `Type` |
+| the `template` string | `Executor` |
+| shard id | `Shard` |
+| text1, text2, text3, text4, text5 | `CharName`, `CharInfo`, `PosInfo`, `Guide`, `Description` |
+| date1, date2, date3, date4 | `RaiseTime`, `BlockStartTime`, `BlockEndTime`, `PunishTime` |
+
+The 16-byte date is **six `u16` words: year, month, day, hour, minute, second**, then four bytes (sent as zero).
+Sending `ea07 0c00 0500 0b00...` stored `12/05/2026 11:00:00`; it is not a Windows SYSTEMTIME (no day-of-week word).
+
+The answer was `0xb408 {02, 00, 01}` (failed) although the row was inserted and `_BlockedUser` stayed empty.
+Why the server reports failure is **settled by reading the stored procedure**: `_RegisterPunishment` inserts the
+`_Punishment` row, then looks the user up in `sr_member1` (a legacy member table) and returns -2 when it finds none.
+The test account database has no `sr_member1` table, so the procedure fails after the insert and the GlobalManager
+answers failure. The layout of the request is not the cause, since every field landed in its column. A success answer
+`0xb408 {01, 00}` was not seen: it needs `sr_member1` to exist, and creating it was out of scope. The meaning of the
+reason byte (open question 6) stays CAPTURE_GATED.
+
+
 ## Open questions
 
 1. **`0x7405` vs `0xb406`.** The arithmetic pairing of the only user-list request (`0x7405`) would be `0xb405`,

@@ -105,3 +105,18 @@ Result / error codes the export does fix:
 8. **Second interface.** `DAT_100cd2a0` (set) is used for server-list lookups
    (`(**(code **)(*DAT_100cd2a0 + 0x24))(serverId)`) — console-side, not a wire message, but its
    full slot set was not enumerated.
+
+## Live check on the retail test server (2026-12-11)
+
+Label: accepted by retail server for the siege and SM-log reads; the cash-log and server-event-log requests got no answer
+(not an acceptance).
+
+* Siege log (`0x4004`) and SM log answered. The game-log request answered `query error : unknown (error byte 10)`, which is
+  the shard's error byte for a request it does not map to a query.
+* Cash log (`0x7203` inner `0x400b`): no answer in 10 s, twice, with a working control leg. The retail ShardManager
+  registers no handler for inner `0x400b` (its handler table has `0x400a` and `0x400c` but not `0x400b`), so the shard
+  drops it. Still CAPTURE_GATED: which module serves the cash log.
+* Server-event log (inner `0x4018`): no answer in 10 s, three times. The retail handler exists (`sub_4171a0`) and hands the
+  request to an asynchronous query job (`AQ_ServerEventLog`); the job logs "Query Failed" and sends nothing when its
+  query fails. Whether our field layout (u32, u16, u8, two strings) is right therefore cannot be told from this cluster.
+  Still CAPTURE_GATED.

@@ -102,3 +102,18 @@ pair), plus the unsolicited `0x2005`. Watchdogs the console arms before sending:
 5. Not done: the all-shard `0x7011` sweep (`FUN_10008840`) filters shards by a console-side state call
    (`+0x80`, `!= 2`) that is not in the export, so no verb sends it; `set-service-type` covers the per-shard menu action.
 6. Not a message: the alarm window flow lives in `CommonGuiControl.dll`.
+
+## Live check on the retail test server (2026-12-11)
+
+Label: accepted by retail server (answers carry the expected opcode and the node or shard id we sent).
+
+
+* Reads: `topology`, `faculty`, `shard-services` and `perf` (machine node 3) answered. `perf` and `suspect-show` for body 7
+  answered with a failure byte, which is the server's answer for a node that is not a machine and for a user that does not exist.
+* `set-service-type` 3 -> 1 -> 0 changed `_ShardService` and was restored. `rename-shard` and `set-max-user` for shard 3 were
+  accepted (answers `0xb010` mode 0 and mode 1). `refresh-article` answered `0xb202 {04, 00, 01}`, `refresh-franchise-ip`
+  answered "refreshed, count 1". The `_Shard` table of the test account DB is empty, so these two change no row.
+* `launch`, `shutdown`, `kill`, `start-service` and `stop-service` were sent only for node id 999, which does not exist. The
+  server answered each with its own answer opcode (`0xb006`, `0xb007`, `0xb308`, `0xb008`) and a failure byte, echoing the node id
+  as a little-endian u16 (`e7 03`). That settles the node id position and width. A real stop or start was not run: it would
+  stop a retail test service and the answer for success was not needed to place the fields.

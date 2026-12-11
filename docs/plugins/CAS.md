@@ -104,3 +104,14 @@ Result / error codes that the export does fix:
    (`DAT_10092e04`), stamps `+0x1060` and pins the read cursor to 6 before sending it through
    `FUN_10028660(...)`; the opcode is the function argument (`param_1`). This looks like a second, session-scoped
    send path (the console relaying to a per-shard agent) whose opcode range was not identified.
+
+## Live check on the retail test server (2026-12-11)
+
+Label: accepted by retail server for `char`, `char-flag` and `events`; the requests below got no answer (not an acceptance).
+
+
+* The retail GlobalManager registers handlers for `0x7001`-`0x7012`, `0x7100`, `0x7104`, `0x7200`-`0x7209`,
+  `0x7300`-`0x7308` and `0x7400`-`0x7412` only. The CAS requests `0x7413` (stats), `0x7416` (chat), `0x7418` (chat log),
+  `0x7419` (search) and `0x741b` (query) are not in that table, so this server cannot answer them; the 10 s silence seen
+  for each of them is the retail behaviour of this cluster, not a layout error. Their request layouts stay CAPTURE_GATED.
+* Whatever module serves them is not part of the test cluster.
