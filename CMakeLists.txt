@@ -15,6 +15,7 @@ add_library(smc STATIC
     src/smc/link.cpp
     src/smc/multipart.cpp
     src/smc/plugins/cas.cpp
+    src/smc/plugins/concurrent_user_log.cpp
     src/smc/version.cpp
 )
 target_include_directories(smc PUBLIC
@@ -65,3 +66,10 @@ if(MSVC)
     target_compile_options(packet_tests PRIVATE /W3)
 endif()
 add_test(NAME packet_tests COMMAND packet_tests)
+
+add_executable(test_smc_concurrent_user_log tests/test_smc_concurrent_user_log.cpp tests/test_smc_concurrent_user_log_main.cpp)
+target_link_libraries(test_smc_concurrent_user_log PRIVATE smc)
+if(MSVC)
+    target_compile_options(test_smc_concurrent_user_log PRIVATE /W3)
+endif()
+add_test(NAME test_smc_concurrent_user_log COMMAND test_smc_concurrent_user_log)
