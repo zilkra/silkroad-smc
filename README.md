@@ -20,7 +20,10 @@ DLL + function or DLL + address (see CONTRIBUTING.md). The retail files are desc
 - A codec, tests and console verbs for 14 plugins: CAS, ConcurrentUserLog, ModulePatch, Notice,
   SR_Notice, SR_Scheduler, SR_Statistics, SR_UserData, SR_UserEdit, SR_UserLog, SR_UserPunishment,
   Security, ServerControl and UserControl.
-- Protocol notes only, no codec yet: IPBlock, SR_UserBlock and UserStatistics.
+- No wire messages, so no codec is needed (the notes record why):
+  - IPBlock is the "Login IP" tab, filled from data the console already holds.
+  - UserStatistics draws the user-count graph from data the console already holds.
+  - SR_UserBlock ships as an empty DLL with no plugin in it.
 
 The console has been run against a retail 1.188 test server. Each plugin's notes under
 [docs/plugins](docs/plugins) say which messages the retail server accepted and which layouts are
