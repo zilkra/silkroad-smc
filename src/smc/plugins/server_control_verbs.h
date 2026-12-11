@@ -1,0 +1,13 @@
+#pragma once
+
+// server_control: the CLI verbs of this plugin. The wire codec is in server_control.h.
+
+namespace smc::server_control {
+
+// Registered from src/smc/smc_main.cpp before RunCli. Read verbs: `faculty`, `perf`, `shard-services`, `topology`,
+// `suspect-show`. Write verbs (--yes): `launch`, `shutdown`, `kill`, `start-service`, `stop-service`, `rename-shard`,
+// `set-max-user`, `set-service-type`, `refresh-article`, `refresh-franchise-ip`, `suspect-register`,
+// `suspect-unregister`.
+void RegisterServerControlVerbs();
+
+} // namespace smc::server_control
