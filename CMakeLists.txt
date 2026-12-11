@@ -14,6 +14,7 @@ add_library(smc STATIC
     src/security/sro_security.cpp
     src/smc/link.cpp
     src/smc/multipart.cpp
+    src/smc/plugins/cas.cpp
     src/smc/version.cpp
 )
 target_include_directories(smc PUBLIC
@@ -22,6 +23,7 @@ target_include_directories(smc PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/net
     ${CMAKE_CURRENT_SOURCE_DIR}/src/security
     ${CMAKE_CURRENT_SOURCE_DIR}/src/smc
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/smc/plugins
 )
 if(MSVC)
     target_compile_options(smc PRIVATE /W3)
