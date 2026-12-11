@@ -43,7 +43,6 @@ add_library(smc STATIC
     src/smc/plugins/sr_user_punishment_verbs.cpp
     src/smc/plugins/user_control.cpp
     src/smc/plugins/user_control_verbs.cpp
-    src/smc/smc_main.cpp
     src/smc/version.cpp
 )
 target_include_directories(smc PUBLIC
@@ -64,6 +63,13 @@ if(WIN32)
 endif()
 if(WIN32)
     target_link_libraries(smc PUBLIC bcrypt)
+endif()
+
+add_executable(smc_console src/smc/smc_main.cpp)
+target_link_libraries(smc_console PRIVATE smc)
+set_target_properties(smc_console PROPERTIES OUTPUT_NAME smc)
+if(MSVC)
+    target_compile_options(smc_console PRIVATE /W3)
 endif()
 
 enable_testing()
