@@ -81,6 +81,7 @@ bool Link::SendFrame(const silkroad::net::Packet &packet, bool mark_idle) {
     std::lock_guard<std::mutex> lock(send_mu_);
     if (!connected_) return false;
     const std::vector<uint8_t> frame = packet.Frame(secured_ ? &security_ : nullptr, false);
+    if (frame.empty()) return false;   // body over Packet::kMaxBodySize
     if (!transport_.SendAll(frame.data(), static_cast<int>(frame.size()))) {
         connected_ = false;
         return false;
