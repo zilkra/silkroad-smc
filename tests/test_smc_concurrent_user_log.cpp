@@ -29,8 +29,8 @@ void PushRecord(std::vector<uint8_t> &b, uint8_t first) {
     for (uint8_t i = 0; i < 38; ++i) b.push_back(static_cast<uint8_t>(first + i));
 }
 
-dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
@@ -53,7 +53,7 @@ std::vector<uint8_t> FullBody() {
 void test_concurrent_user_log_build_golden() {
     const std::string begin = "2026-01-02 03:04:05";
     const std::string end = "2026-01-02 04:05:06";
-    const dsf::Packet p = smc::concurrent_user_log::BuildGetConcurrentUserLog(2, 3, begin, end);
+    const silkroad::net::Packet p = smc::concurrent_user_log::BuildGetConcurrentUserLog(2, 3, begin, end);
 
     std::vector<uint8_t> want = {0x02, 0x00, 0x03, 0x13, 0x00};
     want.insert(want.end(), begin.begin(), begin.end());

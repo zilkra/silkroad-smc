@@ -84,7 +84,7 @@ private:
     size_t pos_ = 0;
 };
 
-bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
+bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &why) {
     if (pkt.opcode == want) return true;
     why = "wrong opcode";
     return false;
@@ -95,73 +95,73 @@ bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
 // ---- requests -----------------------------------------------------------------------------------
 
 // SR_UserLog.dll / :3526-3530 -- inner 0x400b: three [u16 len] strings.
-dsf::Packet BuildCashLogQuery(const std::string &text1, const std::string &text2,
+silkroad::net::Packet BuildCashLogQuery(const std::string &text1, const std::string &text2,
                               const std::string &text3) {
-    dsf::Packet p;
+    silkroad::net::Packet p;
     p.opcode = kInnerCashLog;
-    if (!PutStr(p.body, text1)) return dsf::Packet{};
-    if (!PutStr(p.body, text2)) return dsf::Packet{};
-    if (!PutStr(p.body, text3)) return dsf::Packet{};
+    if (!PutStr(p.body, text1)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, text2)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, text3)) return silkroad::net::Packet{};
     return p;
 }
 
 // SR_UserLog.dll -- inner 0x4001: [u8 a][u8 b] four strings, an optional u16 0x32 marker
 // (has_marker, the :15900 site only), and an optional u32 record limit (:16149 / :23211).
-dsf::Packet BuildGameLogQuery(const GameLogQuery &q) {
-    dsf::Packet p;
+silkroad::net::Packet BuildGameLogQuery(const GameLogQuery &q) {
+    silkroad::net::Packet p;
     p.opcode = kInnerGameLog;
     PutU8(p.body, q.selector_a);
     PutU8(p.body, q.selector_b);
-    if (!PutStr(p.body, q.text1)) return dsf::Packet{};
-    if (!PutStr(p.body, q.text2)) return dsf::Packet{};
-    if (!PutStr(p.body, q.text3)) return dsf::Packet{};
-    if (!PutStr(p.body, q.text4)) return dsf::Packet{};
+    if (!PutStr(p.body, q.text1)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, q.text2)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, q.text3)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, q.text4)) return silkroad::net::Packet{};
     if (q.has_marker) PutU16(p.body, 0x0032);        // :15902, only the :15900 site
     if (q.has_limit) PutU32(p.body, q.limit);        // :16149 / :23211
     return p;
 }
 
 // SR_UserLog.dll -- inner 0x4018: u32, u16, u8 then two [u16 len] strings.
-dsf::Packet BuildServerEventLogQuery(uint32_t field1, uint16_t field2, uint8_t field3,
+silkroad::net::Packet BuildServerEventLogQuery(uint32_t field1, uint16_t field2, uint8_t field3,
                                      const std::string &text1, const std::string &text2) {
-    dsf::Packet p;
+    silkroad::net::Packet p;
     p.opcode = kInnerServerEventLog;
     PutU32(p.body, field1);   // paging cursor, u32 record id (:24587)
     PutU16(p.body, field2);   // shard id, masked to 16 bits (:24412)
     PutU8(p.body, field3);    // stored as a byte (:24405)
-    if (!PutStr(p.body, text1)) return dsf::Packet{};
-    if (!PutStr(p.body, text2)) return dsf::Packet{};
+    if (!PutStr(p.body, text1)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, text2)) return silkroad::net::Packet{};
     return p;
 }
 
 // SR_UserLog.dll -- inner 0x400e: u32, u8, two [u16 len] strings.
-dsf::Packet BuildSiegeLogQuery(uint32_t field1, uint8_t field2, const std::string &text1,
+silkroad::net::Packet BuildSiegeLogQuery(uint32_t field1, uint8_t field2, const std::string &text1,
                                const std::string &text2) {
-    dsf::Packet p;
+    silkroad::net::Packet p;
     p.opcode = kInnerSiegeLog;
     PutU32(p.body, field1);
     PutU8(p.body, field2);
-    if (!PutStr(p.body, text1)) return dsf::Packet{};
-    if (!PutStr(p.body, text2)) return dsf::Packet{};
+    if (!PutStr(p.body, text1)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, text2)) return silkroad::net::Packet{};
     return p;
 }
 
 // SR_UserLog.dll -- 0x7404: string, u32, string, string.
-dsf::Packet BuildSmLogQuery(const std::string &text1, uint32_t field, const std::string &text2,
+silkroad::net::Packet BuildSmLogQuery(const std::string &text1, uint32_t field, const std::string &text2,
                             const std::string &text3) {
-    dsf::Packet p;
+    silkroad::net::Packet p;
     p.opcode = kOpSmLog;
-    if (!PutStr(p.body, text1)) return dsf::Packet{};
+    if (!PutStr(p.body, text1)) return silkroad::net::Packet{};
     PutU32(p.body, field);
-    if (!PutStr(p.body, text2)) return dsf::Packet{};
-    if (!PutStr(p.body, text3)) return dsf::Packet{};
+    if (!PutStr(p.body, text2)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, text3)) return silkroad::net::Packet{};
     return p;
 }
 
 // ---- answers ------------------------------------------------------------------------------------
 
 // SR_UserLog.dll -- [u8 result]; when result != 2, flag byte, then (0xa0 record, flag byte)*.
-bool ParseCashLog(const dsf::Packet &pkt, CashLogResult &out, std::string &why) {
+bool ParseCashLog(const silkroad::net::Packet &pkt, CashLogResult &out, std::string &why) {
     out = CashLogResult{};
     why.clear();
     if (!ExpectOpcode(pkt, kOpCashLogAnswer, why)) return false;
@@ -199,7 +199,7 @@ bool ParseCashLog(const dsf::Packet &pkt, CashLogResult &out, std::string &why) 
 
 // SR_UserLog.dll -- [u8 result]; on 2 one error byte and stop (:16294-16296); else
 // [u8 type][u8 unused][u16 count], count records shaped by type, then a trailing string when count != 0.
-bool ParseGameLog(const dsf::Packet &pkt, GameLogResult &out, std::string &why) {
+bool ParseGameLog(const silkroad::net::Packet &pkt, GameLogResult &out, std::string &why) {
     out = GameLogResult{};
     why.clear();
     if (!ExpectOpcode(pkt, kOpGameLogAnswer, why)) return false;
@@ -264,7 +264,7 @@ bool ParseGameLog(const dsf::Packet &pkt, GameLogResult &out, std::string &why) 
 }
 
 // SR_UserLog.dll -- [u8 result]; on 2 stop; else [u8 x][u8 count], records, trailing string.
-bool ParseServerEventLog(const dsf::Packet &pkt, ServerEventLogResult &out, std::string &why) {
+bool ParseServerEventLog(const silkroad::net::Packet &pkt, ServerEventLogResult &out, std::string &why) {
     out = ServerEventLogResult{};
     why.clear();
     if (!ExpectOpcode(pkt, kOpServerEventLogAnswer, why)) return false;
@@ -298,7 +298,7 @@ bool ParseServerEventLog(const dsf::Packet &pkt, ServerEventLogResult &out, std:
 }
 
 // SR_UserLog.dll -- [u8 result]; on 2 stop; else [u8 x][u16 count], records, trailing string.
-bool ParseSiegeLog(const dsf::Packet &pkt, SiegeLogResult &out, std::string &why) {
+bool ParseSiegeLog(const silkroad::net::Packet &pkt, SiegeLogResult &out, std::string &why) {
     out = SiegeLogResult{};
     why.clear();
     if (!ExpectOpcode(pkt, kOpSiegeLogAnswer, why)) return false;
@@ -332,7 +332,7 @@ bool ParseSiegeLog(const dsf::Packet &pkt, SiegeLogResult &out, std::string &why
 }
 
 // SR_UserLog.dll -- [u8 result]; on 2 stop; else flag byte, then (0x191 record, flag byte)*.
-bool ParseSmLog(const dsf::Packet &pkt, SmLogResult &out, std::string &why) {
+bool ParseSmLog(const silkroad::net::Packet &pkt, SmLogResult &out, std::string &why) {
     out = SmLogResult{};
     why.clear();
     if (!ExpectOpcode(pkt, kOpSmLogAnswer, why)) return false;
@@ -364,7 +364,7 @@ bool ParseSmLog(const dsf::Packet &pkt, SmLogResult &out, std::string &why) {
 }
 
 // docs/console-session.md c3 -- [u8 02][u16 body id][u16 inner opcode].
-bool ParseRelayError(const dsf::Packet &pkt, RelayError &out, std::string &why) {
+bool ParseRelayError(const silkroad::net::Packet &pkt, RelayError &out, std::string &why) {
     out = RelayError{};
     why.clear();
     if (!ExpectOpcode(pkt, kOpRelayError, why)) return false;

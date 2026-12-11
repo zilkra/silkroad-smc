@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 namespace smc {
 namespace sr_scheduler {
@@ -49,7 +49,7 @@ struct ScheduleCreateRequest {
     uint32_t field3 = 0;          // CAPTURE_GATED: an unresolved stack slot (:4078)
     uint32_t field4 = 0;          // CAPTURE_GATED: the dialog object treated as a source (:4079)
 };
-dsf::Packet BuildScheduleCreate(const ScheduleCreateRequest &req);
+silkroad::net::Packet BuildScheduleCreate(const ScheduleCreateRequest &req);
 
 // 0x401b: update the selected schedule, FUN_10003060 (:4086-4115). The two opcodes are literal (:4105) and
 // the schedule index is FUN_10002e90's value (:4110-4111); the other three fields are stack slots.
@@ -61,17 +61,17 @@ struct ScheduleUpdateRequest {
     uint32_t schedule_index = 0;  // CAPTURE_GATED width: FUN_10002e90's value (:4110-4111)
     uint32_t field4 = 0;          // CAPTURE_GATED: `unaff_retaddr` (:4112)
 };
-dsf::Packet BuildScheduleUpdate(const ScheduleUpdateRequest &req);
+silkroad::net::Packet BuildScheduleUpdate(const ScheduleUpdateRequest &req);
 
 // 0x401a: the schedule list of one definition, FUN_10003440 (:4196-4217). Opcodes are literal (:4210);
 // CAPTURE_GATED width of define_index: FUN_10002d90's value stored in a `uint` slot (:4205, :4212), read as
 // 1-4 bytes by the export (SR_Scheduler.md Q2) -- emitted as u32.
-dsf::Packet BuildScheduleList(uint32_t define_index);
+silkroad::net::Packet BuildScheduleList(uint32_t define_index);
 
 // 0x4020: the schedule log of one shard over a period, FUN_10007020 (:6634-6764). Both times are the
 // `%02d-%02d-%02d %02d:%02d:%02d` strings of the two pickers, appended by FUN_10007f50 (:6762-6763) as
 // [u16 len][bytes] (FUN_10007f50 appends the u16 length then the bytes, :7317-7328).
-dsf::Packet BuildScheduleLog(const std::string &begin_time, const std::string &end_time);
+silkroad::net::Packet BuildScheduleLog(const std::string &begin_time, const std::string &end_time);
 
 // ---- answers ------------------------------------------------------------------------------------
 // 0x8019: FUN_10003d80 (:4570-4618) reads [u8 result][u32 count][u8 more] then, while more != 0,
@@ -88,7 +88,7 @@ struct DefineListResult {
     uint32_t count = 0;        // handed to the list control's item count (:4613)
     std::vector<DefineRow> rows;
 };
-bool ParseDefineList(const dsf::Packet &pkt, DefineListResult &out, std::string &why);
+bool ParseDefineList(const silkroad::net::Packet &pkt, DefineListResult &out, std::string &why);
 
 // 0x801a: FUN_10003f50 (:4631-4673) -- the export keeps only the two 1-byte reads (:4668-4669); the record
 // loop was cut ("Removing unreachable block"). CAPTURE_GATED: nothing after the two bytes is interpreted.
@@ -97,13 +97,13 @@ struct ScheduleListResult {
     uint8_t field1 = 0;
     uint8_t field2 = 0;
 };
-bool ParseScheduleList(const dsf::Packet &pkt, ScheduleListResult &out, std::string &why);
+bool ParseScheduleList(const silkroad::net::Packet &pkt, ScheduleListResult &out, std::string &why);
 
 // 0x801b: the handler is a bare label and was never decompiled (:3748). Opcode checked, body kept verbatim.
 struct RawResult {
     std::vector<uint8_t> body;
 };
-bool ParseActionResult(const dsf::Packet &pkt, RawResult &out, std::string &why);
+bool ParseActionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);
 
 // 0x8020: FUN_10007450 (:6794-6902) reads [u8 result][u8 more]; result != 1 is a local failure message
 // (:6839, :6895). Then, while more != 0: [u32 logIndex][[u16 len] serverType][u32 serverBodyId]
@@ -125,14 +125,14 @@ struct LogResult {
     uint8_t result = 0;        // 1 = rows follow, anything else = "Result is Failed !!" (:6839, :6895)
     std::vector<LogRow> rows;
 };
-bool ParseLogList(const dsf::Packet &pkt, LogResult &out, std::string &why);
+bool ParseLogList(const silkroad::net::Packet &pkt, LogResult &out, std::string &why);
 
 // 0xb203 relay failure: [u8 02][u16 body id][u16 inner opcode] (console-session.md c3). Trailing bytes ignored.
 struct RelayError {
     uint16_t body_id = 0;
     uint16_t opcode = 0;
 };
-bool ParseRelayError(const dsf::Packet &pkt, RelayError &out, std::string &why);
+bool ParseRelayError(const silkroad::net::Packet &pkt, RelayError &out, std::string &why);
 
 }  // namespace sr_scheduler
 }  // namespace smc

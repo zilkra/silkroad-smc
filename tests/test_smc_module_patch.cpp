@@ -37,7 +37,7 @@ std::string Hex(const std::vector<uint8_t> &bytes) {
     return out;
 }
 
-void ExpectPacket(const dsf::Packet &packet, uint16_t opcode, const std::vector<uint8_t> &body,
+void ExpectPacket(const silkroad::net::Packet &packet, uint16_t opcode, const std::vector<uint8_t> &body,
                   const char *what) {
     check::eq_u(packet.opcode, opcode, what);
     check::eq(Hex(packet.body), Hex(body), what);
@@ -74,7 +74,7 @@ std::vector<uint8_t> FileRecord(uint32_t file_id, const std::string &name, const
 // ---- golden bytes -------------------------------------------------------------------------------------------
 
 void test_smc_module_patch_build_versions_request() {
-    const dsf::Packet packet = mp::BuildModuleVersionListRequest();
+    const silkroad::net::Packet packet = mp::BuildModuleVersionListRequest();
     ExpectPacket(packet, 0x7003, {}, "0x7003 has an empty body");
 }
 
@@ -93,7 +93,7 @@ void test_smc_module_patch_build_file_ack() {
 // ---- 0xb003 --------------------------------------------------------------------------------------------------
 
 void test_smc_module_patch_parse_versions() {
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = 0xb003;
     packet.body = Bytes({0x01, 0x01});
     Append(packet.body, VersionRecord(9, 283, "SR_Client"));
@@ -119,7 +119,7 @@ void test_smc_module_patch_parse_versions() {
     }
 
     // result 2 = "cannot retrieve module version data", one byte only.
-    dsf::Packet refused;
+    silkroad::net::Packet refused;
     refused.opcode = 0xb003;
     refused.body = Bytes({0x02});
     CHECK(mp::ParseModuleVersionList(refused, out, why));
@@ -129,7 +129,7 @@ void test_smc_module_patch_parse_versions() {
     CHECK(!mp::ParseModuleVersionList(refused, out, why));
 
     // an empty list: flag 0 straight after the result byte.
-    dsf::Packet empty;
+    silkroad::net::Packet empty;
     empty.opcode = 0xb003;
     empty.body = Bytes({0x01, 0x00});
     CHECK(mp::ParseModuleVersionList(empty, out, why));
@@ -144,7 +144,7 @@ void test_smc_module_patch_parse_versions() {
 void test_smc_module_patch_parse_versions_truncated() {
     mp::ModuleVersionListResult out;
     std::string why;
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = 0xb003;
     packet.body = Bytes({0x01});   // no continuation flag
     CHECK(!mp::ParseModuleVersionList(packet, out, why));
@@ -164,7 +164,7 @@ void test_smc_module_patch_parse_versions_bad_name() {
     // the parser refuses instead.
     std::vector<uint8_t> record = VersionRecord(9, 283, "");
     std::fill(record.begin() + 0x0b, record.end(), 'X');
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = 0xb003;
     packet.body = Bytes({0x01, 0x01});
     Append(packet.body, record);
@@ -179,7 +179,7 @@ void test_smc_module_patch_parse_versions_bad_name() {
 // ---- 0xb104 --------------------------------------------------------------------------------------------------
 
 void test_smc_module_patch_parse_prepare_ok() {
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = 0xb104;
     packet.body = Bytes({0x01, 0x01});
     Append(packet.body, VersionRecord(9, 283, "SR_Client"));
@@ -202,7 +202,7 @@ void test_smc_module_patch_parse_prepare_ok() {
     }
 
     // both lists empty (the plain "prepared, no files" answer).
-    dsf::Packet empty;
+    silkroad::net::Packet empty;
     empty.opcode = 0xb104;
     empty.body = Bytes({0x01, 0x00, 0x00});
     CHECK(mp::ParsePreparePatchResult(empty, out, why));
@@ -213,7 +213,7 @@ void test_smc_module_patch_parse_prepare_ok() {
 void test_smc_module_patch_parse_prepare_error() {
     mp::PreparePatchResult out;
     std::string why;
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = 0xb104;
     for (uint8_t code = 1; code <= 3; ++code) {
         packet.body = Bytes({0x02, code});
@@ -232,7 +232,7 @@ void test_smc_module_patch_parse_prepare_error() {
 void test_smc_module_patch_parse_prepare_truncated() {
     mp::PreparePatchResult out;
     std::string why;
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = 0xb104;
     packet.body.clear();
     CHECK(!mp::ParsePreparePatchResult(packet, out, why));
@@ -250,7 +250,7 @@ void test_smc_module_patch_parse_prepare_truncated() {
     // a file record whose directory is not NUL-terminated
     std::vector<uint8_t> unterminated = FileRecord(7, "a.dat", "");
     std::fill(unterminated.begin() + 0x10b, unterminated.end(), 'Y');
-    dsf::Packet bad;
+    silkroad::net::Packet bad;
     bad.opcode = 0xb104;
     bad.body = Bytes({0x01, 0x00, 0x01});
     Append(bad.body, unterminated);
@@ -263,7 +263,7 @@ void test_smc_module_patch_parse_prepare_truncated() {
 void test_smc_module_patch_parse_progress() {
     mp::PatchProgressResult out;
     std::string why;
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = 0x3101;
 
     packet.body = Bytes({0x01, 0x01});   // relay phase 1 = "start relay patch data to DownloadServer"
@@ -303,7 +303,7 @@ void test_smc_module_patch_parse_progress() {
 void test_smc_module_patch_parse_result() {
     mp::PatchResultPush out;
     std::string why;
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = 0x3102;
 
     packet.body = Bytes({0x01});
@@ -331,7 +331,7 @@ void test_smc_module_patch_parse_result() {
 void test_smc_module_patch_parse_file_request() {
     mp::PatchFileRequestResult out;
     std::string why;
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = 0x6004;
     packet.body = Bytes({0xd2, 0x04, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00});
     CHECK(mp::ParsePatchFileRequest(packet, out, why));
@@ -346,7 +346,7 @@ void test_smc_module_patch_parse_file_request() {
 void test_smc_module_patch_parse_framework_1004() {
     mp::Framework1004Result out;
     std::string why;
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = 0x1004;
     packet.body = Bytes({0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00});
     CHECK(mp::ParseFramework1004(packet, out, why));
@@ -358,7 +358,7 @@ void test_smc_module_patch_parse_framework_1004() {
 
 // ---- verbs ---------------------------------------------------------------------------------------------------
 
-struct ScriptedTransport : dsf::net::ByteTransport {
+struct ScriptedTransport : silkroad::net::ByteTransport {
     std::deque<uint8_t> rx;
     std::vector<uint8_t> sent;
 
@@ -377,7 +377,7 @@ struct ScriptedTransport : dsf::net::ByteTransport {
     bool WaitReadable(int) override { return !rx.empty(); }
     void Close() override {}
 
-    void Feed(const dsf::Packet &packet) {
+    void Feed(const silkroad::net::Packet &packet) {
         const std::vector<uint8_t> frame = packet.Frame(nullptr, false);
         rx.insert(rx.end(), frame.begin(), frame.end());
     }
@@ -428,14 +428,14 @@ std::vector<std::string> Cmd(std::vector<std::string> rest) {
 }
 
 // The frames a verb wrote, in order (Link sends one complete plain frame per Send).
-std::vector<dsf::Packet> Frames(const std::vector<uint8_t> &bytes) {
-    std::vector<dsf::Packet> frames;
+std::vector<silkroad::net::Packet> Frames(const std::vector<uint8_t> &bytes) {
+    std::vector<silkroad::net::Packet> frames;
     size_t pos = 0;
     while (pos + 2 <= bytes.size()) {
         const size_t length = static_cast<size_t>(bytes[pos] | (bytes[pos + 1] << 8)) & 0x7fffu;
         const size_t total = 2 + 4 + length;
         if (pos + total > bytes.size()) break;
-        frames.push_back(dsf::Packet::Parse(
+        frames.push_back(silkroad::net::Packet::Parse(
             std::vector<uint8_t>(bytes.begin() + static_cast<std::ptrdiff_t>(pos),
                                  bytes.begin() + static_cast<std::ptrdiff_t>(pos + total))));
         pos += total;
@@ -455,7 +455,7 @@ void test_smc_module_patch_verbs_versions() {
     InstallOpener();
     SetEnv("SMC_PATCH_TEST_PASS", "pw");
 
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     answer.opcode = 0xb003;
     answer.body = Bytes({0x01, 0x01});
     Append(answer.body, VersionRecord(9, 283, "SR_Client"));
@@ -468,7 +468,7 @@ void test_smc_module_patch_verbs_versions() {
     CHECK(text.find("1 module(s)") != std::string::npos);
     CHECK(text.find("SR_Client") != std::string::npos);
     CHECK(text.find("283") != std::string::npos);
-    const std::vector<dsf::Packet> frames = Frames(g_transport.sent);
+    const std::vector<silkroad::net::Packet> frames = Frames(g_transport.sent);
     CHECK_EQ(static_cast<long>(frames.size()), 1);
     if (frames.size() == 1) ExpectPacket(frames[0], 0x7003, {}, "versions sends an empty 0x7003");
 
@@ -498,13 +498,13 @@ void test_smc_module_patch_verb_upload_serves_file() {
     }
 
     g_transport.Reset();
-    dsf::Packet prepared;
+    silkroad::net::Packet prepared;
     prepared.opcode = 0xb104;
     prepared.body = Bytes({0x01, 0x00, 0x00});
-    dsf::Packet pull;
+    silkroad::net::Packet pull;
     pull.opcode = 0x6004;
     pull.body = Bytes({0xd2, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});   // file 1234, offset 0
-    dsf::Packet terminal;
+    silkroad::net::Packet terminal;
     terminal.opcode = 0x3102;
     terminal.body = Bytes({0x01});
     g_transport.Feed(prepared);
@@ -517,7 +517,7 @@ void test_smc_module_patch_verb_upload_serves_file() {
     CHECK(text.find("served 4500 byte(s)") != std::string::npos);
     CHECK(text.find("patch upload complete") != std::string::npos);
 
-    const std::vector<dsf::Packet> frames = Frames(g_transport.sent);
+    const std::vector<silkroad::net::Packet> frames = Frames(g_transport.sent);
     CHECK_EQ(static_cast<long>(frames.size()), 4);   // 0x7104, two 0x1001 chunks, 0xa004
     if (frames.size() == 4) {
         ExpectPacket(frames[0], 0x7104, Bytes({22, 9}), "upload sends 0x7104");

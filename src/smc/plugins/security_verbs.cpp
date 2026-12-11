@@ -36,14 +36,14 @@ namespace {
 // verb returns can never touch a destroyed object.
 struct AnswerState {
     bool got = false;
-    dsf::Packet pkt;
+    silkroad::net::Packet pkt;
 };
 
 std::shared_ptr<AnswerState> WaitFor(Link &link, uint16_t opcode, int timeout_ms) {
     auto state = std::make_shared<AnswerState>();
     HandlerScope scope(link);   // Off once the wait is over
     scope.Add(opcode);
-    link.On(opcode, [state](const dsf::Packet &p) {
+    link.On(opcode, [state](const silkroad::net::Packet &p) {
         if (!state->got) {
             state->got = true;
             state->pkt = p;
@@ -183,7 +183,7 @@ int NoAnswer(Link &link, std::ostream &out, bool json, const char *verb, uint16_
                 "no answer (" + OpcodeText(want) + ") within " + std::to_string(kAnswerTimeoutMs / 1000) + " s", 1);
 }
 
-int SendFailed(std::ostream &out, const dsf::Packet &req) {
+int SendFailed(std::ostream &out, const silkroad::net::Packet &req) {
     if (req.opcode == 0) {
         out << "error: request does not fit its field widths\n";
     } else {
@@ -196,7 +196,7 @@ int SendFailed(std::ostream &out, const dsf::Packet &req) {
 // opcodes was never decompiled (&LAB_10001ae0), so the bytes are shown as they arrive; the GlobalManager answers
 // {01} / {02 00}, which is what the summary line decodes.
 int RunDescriptionVerb(Link &link, const std::vector<std::string> &args, std::ostream &out, const char *verb,
-                       uint16_t answer_opcode, const dsf::Packet &req) {
+                       uint16_t answer_opcode, const silkroad::net::Packet &req) {
     const bool json = HasFlag(args, "--json");
     if (req.opcode == 0) return SendFailed(out, req);
     if (!link.Send(req)) return SendFailed(out, req);
@@ -242,10 +242,10 @@ int RunDescriptionVerb(Link &link, const std::vector<std::string> &args, std::os
 }
 
 // A user-page change: send, wait for the 0xb401/0xb402/0xb403 answer, decode result + error code.
-using AccountParser = bool (*)(const dsf::Packet &, AccountResult &, std::string &);
+using AccountParser = bool (*)(const silkroad::net::Packet &, AccountResult &, std::string &);
 
 int RunAccountVerb(Link &link, const std::vector<std::string> &args, std::ostream &out, const char *verb,
-                   uint16_t answer_opcode, AccountParser parse, const dsf::Packet &req) {
+                   uint16_t answer_opcode, AccountParser parse, const silkroad::net::Packet &req) {
     const bool json = HasFlag(args, "--json");
     if (req.opcode == 0) return SendFailed(out, req);
     if (!link.Send(req)) return SendFailed(out, req);
@@ -280,7 +280,7 @@ int RunQuery(Link &link, const std::vector<std::string> &args, std::ostream &out
         out << "error: one query statement argument\nusage: " << usage << "\n";
         return 2;
     }
-    const dsf::Packet req = BuildQueryUsers(query);
+    const silkroad::net::Packet req = BuildQueryUsers(query);
     if (req.opcode == 0) return SendFailed(out, req);
     if (!link.Send(req)) return SendFailed(out, req);
     const auto answer = WaitFor(link, kOpUserList, kAnswerTimeoutMs);

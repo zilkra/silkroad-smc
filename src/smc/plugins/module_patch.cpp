@@ -68,27 +68,27 @@ bool ReadRecordList(const std::vector<uint8_t> &body, size_t &pos, std::vector<R
 
 } // namespace
 
-dsf::Packet BuildModuleVersionListRequest() {
+silkroad::net::Packet BuildModuleVersionListRequest() {
     // ModulePatch.dll (and :5586-5587): alloc 0x7003, send -- nothing is appended.
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = kOpModuleVersionListRequest;
     return packet;
 }
 
-dsf::Packet BuildPreparePatchRequest(uint8_t first_byte_module_key, uint8_t second_byte_menu_choice) {
+silkroad::net::Packet BuildPreparePatchRequest(uint8_t first_byte_module_key, uint8_t second_byte_menu_choice) {
     // ModulePatch.dll: two one-byte stores, (undefined1)uStack_4 then (undefined1)param_1.
     // CAPTURE_GATED: meaning from :3984 (call site) / :4239 (0xb104 compares record +6 with +0x40ec4), not a capture.
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = kOpPreparePatchRequest;
     packet.body.push_back(first_byte_module_key);
     packet.body.push_back(second_byte_menu_choice);
     return packet;
 }
 
-dsf::Packet BuildPatchFileAck(uint8_t status) {
+silkroad::net::Packet BuildPatchFileAck(uint8_t status) {
     // ModulePatch.dll FUN_10005800 (status 0, FUN_10005800 failure paths) and :6582-6585 (status 1, FUN_10006bd0),
     // both FUN_1000fa30 over one byte.
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     packet.opcode = kOpPatchFileAck;
     packet.body.push_back(status);
     return packet;
@@ -133,7 +133,7 @@ bool DecodePatchFileRecord(const uint8_t *data, size_t len, PatchFileRecord &out
     return true;
 }
 
-bool ParseModuleVersionList(const dsf::Packet &pkt, ModuleVersionListResult &out, std::string &why) {
+bool ParseModuleVersionList(const silkroad::net::Packet &pkt, ModuleVersionListResult &out, std::string &why) {
     out = ModuleVersionListResult();
     why.clear();
     if (pkt.opcode != kOpModuleVersionList) {
@@ -164,7 +164,7 @@ bool ParseModuleVersionList(const dsf::Packet &pkt, ModuleVersionListResult &out
     return true;
 }
 
-bool ParsePreparePatchResult(const dsf::Packet &pkt, PreparePatchResult &out, std::string &why) {
+bool ParsePreparePatchResult(const silkroad::net::Packet &pkt, PreparePatchResult &out, std::string &why) {
     out = PreparePatchResult();
     why.clear();
     if (pkt.opcode != kOpPreparePatchResult) {
@@ -202,7 +202,7 @@ bool ParsePreparePatchResult(const dsf::Packet &pkt, PreparePatchResult &out, st
     return true;
 }
 
-bool ParsePatchProgress(const dsf::Packet &pkt, PatchProgressResult &out, std::string &why) {
+bool ParsePatchProgress(const silkroad::net::Packet &pkt, PatchProgressResult &out, std::string &why) {
     out = PatchProgressResult();
     why.clear();
     if (pkt.opcode != kOpPatchProgress) {
@@ -251,7 +251,7 @@ bool ParsePatchProgress(const dsf::Packet &pkt, PatchProgressResult &out, std::s
     return true;
 }
 
-bool ParsePatchResult(const dsf::Packet &pkt, PatchResultPush &out, std::string &why) {
+bool ParsePatchResult(const silkroad::net::Packet &pkt, PatchResultPush &out, std::string &why) {
     out = PatchResultPush();
     why.clear();
     if (pkt.opcode != kOpPatchResult) {
@@ -279,7 +279,7 @@ bool ParsePatchResult(const dsf::Packet &pkt, PatchResultPush &out, std::string 
     return true;
 }
 
-bool ParsePatchFileRequest(const dsf::Packet &pkt, PatchFileRequestResult &out, std::string &why) {
+bool ParsePatchFileRequest(const silkroad::net::Packet &pkt, PatchFileRequestResult &out, std::string &why) {
     out = PatchFileRequestResult();
     why.clear();
     if (pkt.opcode != kOpPatchFileRequest) {
@@ -295,7 +295,7 @@ bool ParsePatchFileRequest(const dsf::Packet &pkt, PatchFileRequestResult &out, 
     return true;
 }
 
-bool ParseFramework1004(const dsf::Packet &pkt, Framework1004Result &out, std::string &why) {
+bool ParseFramework1004(const silkroad::net::Packet &pkt, Framework1004Result &out, std::string &why) {
     out = Framework1004Result();
     why.clear();
     if (pkt.opcode != kOpFramework1004) {

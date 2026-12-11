@@ -1,7 +1,7 @@
 #include "smc/link.h"
 
 #include "logging.h"
-#include "md5.h"
+#include "silkroad/net/md5.h"
 
 #include <algorithm>
 #include <chrono>
@@ -65,19 +65,19 @@ LoginError MapRefusal(const std::vector<uint8_t> &body) {
 
 } // namespace
 
-Link::Link(dsf::net::ByteTransport &transport) : Link(transport, Options()) {}
+Link::Link(silkroad::net::ByteTransport &transport) : Link(transport, Options()) {}
 
-Link::Link(dsf::net::ByteTransport &transport, const Options &options)
+Link::Link(silkroad::net::ByteTransport &transport, const Options &options)
     : transport_(transport), options_(options), clock_(SteadyMs) {
     last_send_ms_ = clock_();
 }
 
-bool Link::Send(const dsf::Packet &packet) { return SendFrame(packet, true); }
+bool Link::Send(const silkroad::net::Packet &packet) { return SendFrame(packet, true); }
 
 // `mark_idle`: refresh the keep-alive idle clock. Retail refreshes it only in its send wrapper FUN_00422fc0
 // (plugin traffic) and after a keep-alive; the ident, 0x7001 and 0x7203 go straight to the net engine
 // (SMC.exe.c:26935-26949 vs :26954-26985, :27420-27426). docs/console-session.md a3.
-bool Link::SendFrame(const dsf::Packet &packet, bool mark_idle) {
+bool Link::SendFrame(const silkroad::net::Packet &packet, bool mark_idle) {
     std::lock_guard<std::mutex> lock(send_mu_);
     if (!connected_) return false;
     const std::vector<uint8_t> frame = packet.Frame(secured_ ? &security_ : nullptr, false);
@@ -89,8 +89,8 @@ bool Link::SendFrame(const dsf::Packet &packet, bool mark_idle) {
     return true;
 }
 
-bool Link::SendToShard(uint16_t shard_body_id, const dsf::Packet &inner) {
-    dsf::Packet relay;
+bool Link::SendToShard(uint16_t shard_body_id, const silkroad::net::Packet &inner) {
+    silkroad::net::Packet relay;
     relay.opcode = kOpShardRelay;
     PutU16(relay.body, shard_body_id);
     PutU16(relay.body, inner.opcode);
@@ -98,7 +98,7 @@ bool Link::SendToShard(uint16_t shard_body_id, const dsf::Packet &inner) {
     return SendFrame(relay, false);
 }
 
-void Link::On(uint16_t opcode, std::function<void(const dsf::Packet &)> handler) {
+void Link::On(uint16_t opcode, std::function<void(const silkroad::net::Packet &)> handler) {
     handlers_[opcode] = std::move(handler);
 }
 
@@ -120,7 +120,7 @@ bool Link::RecvBounded(uint8_t *data, size_t len, uint64_t deadline) {
     return true;
 }
 
-bool Link::RecvFrame(dsf::Packet &out) {
+bool Link::RecvFrame(silkroad::net::Packet &out) {
     timed_out_ = false;
     const uint64_t deadline = clock_() + static_cast<uint64_t>(kFrameDeadlineMs);
     const bool ok = RecvFrameUntil(out, deadline);
@@ -131,7 +131,7 @@ bool Link::RecvFrame(dsf::Packet &out) {
     return ok;
 }
 
-bool Link::RecvFrameUntil(dsf::Packet &out, uint64_t deadline) {
+bool Link::RecvFrameUntil(silkroad::net::Packet &out, uint64_t deadline) {
     uint8_t size_bytes[2];
     if (!RecvBounded(size_bytes, 2, deadline)) return false;
     const uint16_t raw = static_cast<uint16_t>(size_bytes[0] | (size_bytes[1] << 8));
@@ -144,17 +144,17 @@ bool Link::RecvFrameUntil(dsf::Packet &out, uint64_t deadline) {
     if (!RecvBounded(frame.data() + 2, rest, deadline)) return false;
     if (raw & 0x8000u) {
         if (!security_.encryption_ready()) return false;
-        out = dsf::Packet::ParseEncrypted(frame, security_);
+        out = silkroad::net::Packet::ParseEncrypted(frame, security_);
         return out.opcode != 0;
     }
-    out = dsf::Packet::Parse(frame);
+    out = silkroad::net::Packet::Parse(frame);
     return true;
 }
 
 Link::Step Link::StepOnce(int timeout_ms) {
     if (!connected_) return Step::Dead;
     if (!transport_.WaitReadable(timeout_ms)) return Step::Idle;
-    dsf::Packet packet;
+    silkroad::net::Packet packet;
     if (!RecvFrame(packet)) {
         connected_ = false;
         return Step::Dead;
@@ -163,8 +163,8 @@ Link::Step Link::StepOnce(int timeout_ms) {
     return Step::Got;
 }
 
-void Link::Route(const dsf::Packet &packet) {
-    if (packet.opcode == Multipart::kOpcode) {
+void Link::Route(const silkroad::net::Packet &packet) {
+    if (packet.opcode == silkroad::net::Multipart::kOpcode) {
         const size_t discarded_before = multipart_.discarded();
         const bool accepted = multipart_.Feed(packet);
         if (!accepted) {
@@ -184,11 +184,11 @@ void Link::Route(const dsf::Packet &packet) {
     Deliver(packet);
 }
 
-void Link::Deliver(const dsf::Packet &packet) {
+void Link::Deliver(const silkroad::net::Packet &packet) {
     // 0xB203 {u8 result, u16 inner opcode, payload}: the console re-posts a relayed module reply under its
     // inner opcode (SMC.exe.c:27596-27650); result 02 is the failure {02, u16 body, u16 opcode} and stays 0xB203.
     if (packet.opcode == kOpShardReply && packet.body.size() >= 3 && packet.body[0] != 0x02) {
-        dsf::Packet inner;
+        silkroad::net::Packet inner;
         inner.opcode = static_cast<uint16_t>(packet.body[1] | (packet.body[2] << 8));
         inner.body.assign(packet.body.begin() + 3, packet.body.end());
         DeliverPlain(inner);   // unwrapped once: a nested 0xB203 is not unwrapped again
@@ -197,7 +197,7 @@ void Link::Deliver(const dsf::Packet &packet) {
     DeliverPlain(packet);
 }
 
-void Link::DeliverPlain(const dsf::Packet &packet) {
+void Link::DeliverPlain(const silkroad::net::Packet &packet) {
     if (logging_in_) {
         if (packet.opcode == kOpIdent && !login_sent_) {
             std::string name;
@@ -222,7 +222,7 @@ void Link::DeliverPlain(const dsf::Packet &packet) {
     else unhandled_[packet.opcode] = packet;   // last frame per opcode, for TakeUnhandled
 }
 
-bool Link::TakeUnhandled(uint16_t opcode, dsf::Packet &out) {
+bool Link::TakeUnhandled(uint16_t opcode, silkroad::net::Packet &out) {
     auto it = unhandled_.find(opcode);
     if (it == unhandled_.end()) return false;
     out = std::move(it->second);
@@ -233,7 +233,7 @@ bool Link::TakeUnhandled(uint16_t opcode, dsf::Packet &out) {
 void Link::MaybeKeepAlive() {
     if (options_.keepalive_idle_ms <= 0 || !connected_ || !keepalive_armed_) return;
     if (clock_() - last_send_ms_ >= static_cast<uint64_t>(options_.keepalive_idle_ms)) {
-        dsf::Packet ka;
+        silkroad::net::Packet ka;
         ka.opcode = kOpKeepAlive;
         Send(ka);
     }
@@ -245,11 +245,11 @@ bool Link::Pump(int timeout_ms) {
 }
 
 bool Link::SendLoginRequest() {
-    dsf::Packet login;
+    silkroad::net::Packet login;
     login.opcode = kOpLogin;
     PutStr(login.body, login_user_);
-    PutStr(login.body, dsf::Md5Hex(login_pass_));
-    PutStr(login.body, dsf::Md5Hex(std::string()));
+    PutStr(login.body, silkroad::net::Md5Hex(login_pass_));
+    PutStr(login.body, silkroad::net::Md5Hex(std::string()));
     PutU16(login.body, kLoginVersion);
     PutU16(login.body, 0);
     if (!SendFrame(login, false)) return false;
@@ -261,7 +261,7 @@ bool Link::SendLoginRequest() {
 }
 
 LoginError Link::Handshake(uint64_t deadline) {
-    auto recv_plain = [&](dsf::Packet &p) {
+    auto recv_plain = [&](silkroad::net::Packet &p) {
         while (true) {
             const uint64_t now = clock_();
             if (now >= deadline) return LoginError::Timeout;
@@ -269,23 +269,23 @@ LoginError Link::Handshake(uint64_t deadline) {
         }
         return RecvFrame(p) ? LoginError::None : LoginError::Transport;
     };
-    dsf::Packet hello;
+    silkroad::net::Packet hello;
     LoginError e = recv_plain(hello);
     if (e != LoginError::None) return e;
     if (hello.opcode != kOpHandshake) return LoginError::Transport;
 
-    dsf::Packet ack;
+    silkroad::net::Packet ack;
     ack.opcode = kOpHandshakeAck;
     if (hello.body.size() == 1 && hello.body[0] == 0x01) {   // cleartext variant (certification authority)
         return Send(ack) ? LoginError::None : LoginError::Transport;
     }
     if (!security_.BeginClientHandshake(hello.body.data(), hello.body.size())) return LoginError::Transport;
-    dsf::Packet response;
+    silkroad::net::Packet response;
     response.opcode = kOpHandshake;
     response.body = security_.BuildClientResponse();
     secured_ = true;
     if (!Send(response)) return LoginError::Transport;
-    dsf::Packet proof;
+    silkroad::net::Packet proof;
     e = recv_plain(proof);
     if (e != LoginError::None) return e;
     if (proof.opcode != kOpHandshake || proof.body.size() != 9 || proof.body[0] != 0x10 ||
@@ -310,7 +310,7 @@ LoginError Link::Login(const std::string &user, const std::string &pass, int tim
         if (e != LoginError::None) return e;
     }
 
-    dsf::Packet ident;
+    silkroad::net::Packet ident;
     ident.opcode = kOpIdent;
     PutStr(ident.body, kConsoleName);
     ident.body.push_back(0x00);

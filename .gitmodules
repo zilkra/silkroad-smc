@@ -1,0 +1,3 @@
+[submodule "extern/silkroad-net"]
+	path = extern/silkroad-net
+	url = ../silkroad-net.git

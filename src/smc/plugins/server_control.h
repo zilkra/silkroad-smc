@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 namespace glob {
 
@@ -68,26 +68,26 @@ struct SmcNode {
 };
 
 // ---- frame builders -----------------------------------------------------------------------------------------
-dsf::Packet BuildFacultyPoll(uint16_t node_id);                 // 0x7005 [u16]
-dsf::Packet BuildPerfPoll(uint16_t machine_node_id);            // 0x7009 [u16]
-dsf::Packet BuildShardServiceListRequest();                     // 0x7012 (empty)
-dsf::Packet BuildLaunchRequest(uint16_t node_id);               // 0x7006 [u16]
-dsf::Packet BuildShutdownRequest(uint16_t node_id, bool forced);   // 0x7007 | 0x7308, [u16]
-dsf::Packet BuildServiceTypeChange(uint16_t shard_id, uint8_t service_type);   // 0x7011 [u16][u8]
+silkroad::net::Packet BuildFacultyPoll(uint16_t node_id);                 // 0x7005 [u16]
+silkroad::net::Packet BuildPerfPoll(uint16_t machine_node_id);            // 0x7009 [u16]
+silkroad::net::Packet BuildShardServiceListRequest();                     // 0x7012 (empty)
+silkroad::net::Packet BuildLaunchRequest(uint16_t node_id);               // 0x7006 [u16]
+silkroad::net::Packet BuildShutdownRequest(uint16_t node_id, bool forced);   // 0x7007 | 0x7308, [u16]
+silkroad::net::Packet BuildServiceTypeChange(uint16_t shard_id, uint8_t service_type);   // 0x7011 [u16][u8]
 // 0x7010 mode 0 (rename). nullopt when the name is empty-safe but over kSmcMaxShardNameBytes (the console
 // shows "max shard name is 16 byte" and sends nothing).
-std::optional<dsf::Packet> BuildShardNameChange(uint16_t shard_id, const std::string& name);
+std::optional<silkroad::net::Packet> BuildShardNameChange(uint16_t shard_id, const std::string& name);
 
 // ---- sweeps (timer-driven) --------------------------------------------------------------------------------
 // FUN_10011500: for every module that is NOT GlobalManager / Certification / MachineManager (these three are
 // skipped by NAME -- why a clone GM never sees a 0x7005 for itself or for MachineManager): if its state is 4 or
 // 5 increment its pending-probe counter and emit 0x7005; otherwise reset the counter to 0 and emit nothing.
-std::vector<dsf::Packet> FacultySweep(std::vector<SmcNode>& nodes);
+std::vector<silkroad::net::Packet> FacultySweep(std::vector<SmcNode>& nodes);
 // FUN_10011546: for every machine whose module record is in state 4 or 5, emit 0x7009 with that record's id.
-std::vector<dsf::Packet> PerfSweep(const std::vector<SmcNode>& machines);
+std::vector<silkroad::net::Packet> PerfSweep(const std::vector<SmcNode>& machines);
 
 // What the plugin sends at load: exactly one 0x7012 (and arms the 5000 ms / id 0x101 window timer).
-std::vector<dsf::Packet> PluginInitFrames();
+std::vector<silkroad::net::Packet> PluginInitFrames();
 
 // ---- operator-command gating ---------------------------------------------------------------------------
 // The console refuses a command locally, logging one of these strings, before any frame leaves.
@@ -124,11 +124,11 @@ const SmcNode* SmcFindNode(const std::vector<SmcNode>& all, uint16_t id);
 // must exist and its MachineManager be in state 5; the node must not be control-locked. On success arms the
 // 10000 ms watchdog and returns the 0x7006 frame in `out`.
 SmcRefusal PrepareLaunch(const SmcNode& node, const std::vector<SmcNode>& all, SmcCommandWatchdogs& wd,
-                         uint32_t now_ms, dsf::Packet& out);
+                         uint32_t now_ms, silkroad::net::Packet& out);
 // FUN_10007f70 (shutdown): not already offline; not a GM/Certification/MachineManager module; same certifier /
 // machine / lock checks as launch; arms 10000 ms (normal, 0x7007) or 60000 ms (forced, 0x7308).
 SmcRefusal PrepareShutdown(const SmcNode& node, const std::vector<SmcNode>& all, SmcCommandWatchdogs& wd,
-                           uint32_t now_ms, bool forced, dsf::Packet& out);
+                           uint32_t now_ms, bool forced, silkroad::net::Packet& out);
 
 }  // namespace glob
 
@@ -218,16 +218,16 @@ using glob::BuildServiceTypeChange;        // 0x7011 [u16 shard id][u8 type]
 using glob::BuildShardNameChange;          // 0x7010 [u16 shard id][u8 0][u16 len][name]
 
 // 0x7008: [u8 operation (1 start / 2 stop)][u16 node id] (:7337 writes the byte, :7338 appends the ushort row id).
-dsf::Packet BuildServiceStartStop(bool start, uint16_t node_id);
+silkroad::net::Packet BuildServiceStartStop(bool start, uint16_t node_id);
 // 0x7010 mode 1: [u16 shard id][u8 1][u16 value]. CAPTURE_GATED: the third append (:6218, `auStack_30`) has no visible
 // width; u16 follows the answer's `maxUser: u16` (:13503) and the GlobalManager's reader.
-dsf::Packet BuildShardMaxUser(uint16_t shard_id, uint16_t max_user);
+silkroad::net::Packet BuildShardMaxUser(uint16_t shard_id, uint16_t max_user);
 // 0x7202 / 0x7205: empty bodies (alloc immediately followed by send, :5882-:5883).
-dsf::Packet BuildRefreshArticle();
-dsf::Packet BuildRefreshFranchiseIp();
+silkroad::net::Packet BuildRefreshArticle();
+silkroad::net::Packet BuildRefreshFranchiseIp();
 // 0x4014 (relayed): [u32 command]; when command != 2 also [u32 count][u32 jid]*count (:7583-:7640). Opcode 0 (an empty
 // packet) when the body would exceed kMaxFrameBody. A `show` ignores the list.
-dsf::Packet BuildSuspectUserRequest(uint32_t command, const std::vector<uint32_t> &jids);
+silkroad::net::Packet BuildSuspectUserRequest(uint32_t command, const std::vector<uint32_t> &jids);
 
 // ---- answers --------------------------------------------------------------------------------------------------
 // The opaque ones: their handler is an undecompiled `&LAB_` (or, for 0x2005, hands the message to a function this export
@@ -236,14 +236,14 @@ dsf::Packet BuildSuspectUserRequest(uint32_t command, const std::vector<uint32_t
 struct RawAnswer {
     std::vector<uint8_t> body;
 };
-bool ParseTopologyPush(const dsf::Packet &pkt, RawAnswer &out, std::string &why);          // 0x2005
-bool ParseFacultyAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why);          // 0xB005
-bool ParseLaunchAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why);           // 0xB006
-bool ParseShutdownAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why);         // 0xB007
-bool ParsePerfAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why);             // 0xB009
-bool ParseServiceTypeAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why);      // 0xB011
-bool ParseArticleAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why);          // 0xB202
-bool ParseForcedShutdownAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why);   // 0xB308
+bool ParseTopologyPush(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);          // 0x2005
+bool ParseFacultyAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);          // 0xB005
+bool ParseLaunchAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);           // 0xB006
+bool ParseShutdownAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);         // 0xB007
+bool ParsePerfAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);             // 0xB009
+bool ParseServiceTypeAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);      // 0xB011
+bool ParseArticleAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);          // 0xB202
+bool ParseForcedShutdownAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);   // 0xB308
 
 // 0xB008 (:13342-:13375): u8, u8, u8, u16 read in that order, then the module is looked up by the u16 (:13376).
 // CAPTURE_GATED: which byte is the success flag (the test reads a register, :13377). The GlobalManager builds
@@ -254,7 +254,7 @@ struct ServiceAnswer {
     uint8_t third = 0;
     uint16_t node_id = 0;
 };
-bool ParseServiceAnswer(const dsf::Packet &pkt, ServiceAnswer &out, std::string &why);
+bool ParseServiceAnswer(const silkroad::net::Packet &pkt, ServiceAnswer &out, std::string &why);
 
 // 0xB010 (:13423-:13503): [u8 result]; result == 2 -> nothing else is read. Otherwise [u16 shard id][u8 mode], then (only
 // when the console knows the shard, which a parser cannot know) mode == 0 -> a string [u16 len][bytes], else [u16 max user].
@@ -268,7 +268,7 @@ struct ShardDataAnswer {
     uint16_t max_user = 0;   // mode != 0
     bool failed() const { return result == kResultFailure; }
 };
-bool ParseShardDataAnswer(const dsf::Packet &pkt, ShardDataAnswer &out, std::string &why);
+bool ParseShardDataAnswer(const silkroad::net::Packet &pkt, ShardDataAnswer &out, std::string &why);
 
 // 0xB012 (:13513-:13604): [u8 result]; 2 -> nothing else. Otherwise [u8 more] and, while `more` is non-zero,
 // [u16 shard id][u8 service type][u8 more] -- the entry's last byte is the loop flag (it is read into the variable the
@@ -282,7 +282,7 @@ struct ShardServiceList {
     std::vector<ShardServiceEntry> entries;
     bool failed() const { return result == kResultFailure; }
 };
-bool ParseShardServiceList(const dsf::Packet &pkt, ShardServiceList &out, std::string &why);
+bool ParseShardServiceList(const silkroad::net::Packet &pkt, ShardServiceList &out, std::string &why);
 
 // 0xB205 (:13395-:13417): [u8 result]; result == 1 -> [u32 count] (FUN_10012dd0 is the 4-byte helper); else nothing.
 // CAPTURE_GATED: what the count counts (the GlobalManager sends the number of refreshed rows).
@@ -291,7 +291,7 @@ struct FranchiseAnswer {
     uint32_t count = 0;   // meaningful when result == 1
     bool ok() const { return result == kResultSuccess; }
 };
-bool ParseFranchiseAnswer(const dsf::Packet &pkt, FranchiseAnswer &out, std::string &why);
+bool ParseFranchiseAnswer(const silkroad::net::Packet &pkt, FranchiseAnswer &out, std::string &why);
 
 // 0x8014 (:13613-:13722): u32, u16, u32, u32 read in that order, then (unless the third u32 == 2, the failure the handler
 // logs at :13676) `fourth` x [u32 jid]. CAPTURE_GATED: the role of `first` (read, never used before the shard lookup) and
@@ -307,7 +307,7 @@ struct SuspectUserAnswer {
     bool truncated = false;   // fewer jids than `count` were present (retail skips the rest when it lacks the shard)
     bool failed() const { return status == 2; }
 };
-bool ParseSuspectUserAnswer(const dsf::Packet &pkt, SuspectUserAnswer &out, std::string &why);
+bool ParseSuspectUserAnswer(const silkroad::net::Packet &pkt, SuspectUserAnswer &out, std::string &why);
 
 }  // namespace server_control
 }  // namespace smc

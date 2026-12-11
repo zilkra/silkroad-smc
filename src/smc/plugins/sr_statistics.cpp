@@ -62,7 +62,7 @@ private:
     size_t pos_ = 0;
 };
 
-bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
+bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &why) {
     if (pkt.opcode == want) return true;
     why = "wrong opcode";
     return false;
@@ -81,8 +81,8 @@ std::string CString(const std::vector<uint8_t> &rec, size_t off, size_t cap) {
 }  // namespace
 
 // SR_Statistics.dll -- [u8 kind] then the kind's tail (see the header for the per-kind shapes).
-dsf::Packet BuildStatisticsQuery(const StatisticsQuery &q) {
-    dsf::Packet p;
+silkroad::net::Packet BuildStatisticsQuery(const StatisticsQuery &q) {
+    silkroad::net::Packet p;
     p.opcode = kOpReport;
     PutU8(p.body, q.kind);
     switch (q.kind) {
@@ -90,7 +90,7 @@ dsf::Packet BuildStatisticsQuery(const StatisticsQuery &q) {
         PutU8(p.body, q.distribution);
         break;
     case kKindCharLastLogout:   // :3596-3600
-        if (!PutStr(p.body, q.date1)) return dsf::Packet{};
+        if (!PutStr(p.body, q.date1)) return silkroad::net::Packet{};
         PutU8(p.body, q.flag ? *q.flag : q.kind);   // CAPTURE_GATED: same source as the kind byte
         break;
     case kKindLevelRanking:
@@ -100,13 +100,13 @@ dsf::Packet BuildStatisticsQuery(const StatisticsQuery &q) {
         PutU8(p.body, q.flag ? *q.flag : q.kind);   // CAPTURE_GATED: same source as the kind byte
         break;
     case kKindCashItemRanking:   // :3615-3625
-        if (!PutStr(p.body, q.date1)) return dsf::Packet{};
-        if (!PutStr(p.body, q.date2)) return dsf::Packet{};
+        if (!PutStr(p.body, q.date1)) return silkroad::net::Packet{};
+        if (!PutStr(p.body, q.date2)) return silkroad::net::Packet{};
         break;
     case kKindGoldIncrementByTrade:   // :3628-3655
         PutU8(p.body, q.resolution);   // :3634 byte compare, :3653 same slot as the u8 distribution
-        if (!PutStr(p.body, q.date1)) return dsf::Packet{};
-        if (!PutStr(p.body, q.date2)) return dsf::Packet{};
+        if (!PutStr(p.body, q.date1)) return silkroad::net::Packet{};
+        if (!PutStr(p.body, q.date2)) return silkroad::net::Packet{};
         break;
     default:   // no case label: the kind byte is the whole payload
         break;
@@ -135,7 +135,7 @@ size_t RecordSize(uint8_t kind) {
 }
 
 // SR_Statistics.dll (result/errorCode/kind) and the per-kind loops (:3774-4248).
-bool ParseReport(const dsf::Packet &pkt, ReportResult &out, std::string &why) {
+bool ParseReport(const silkroad::net::Packet &pkt, ReportResult &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpReportResult, why)) return false;
     Reader r(pkt.body);
     out = ReportResult{};
@@ -192,7 +192,7 @@ bool ParseReport(const dsf::Packet &pkt, ReportResult &out, std::string &why) {
 }
 
 // console-session.md c3 -- [u8 02][u16 body id][u16 inner opcode].
-bool ParseRelayError(const dsf::Packet &pkt, RelayError &out, std::string &why) {
+bool ParseRelayError(const silkroad::net::Packet &pkt, RelayError &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpRelayError, why)) return false;
     Reader r(pkt.body);
     uint8_t kind = 0;

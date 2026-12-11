@@ -49,7 +49,7 @@ bool PutNumber(std::vector<uint8_t> &b, uint8_t width, uint64_t value) {
     }
 }
 
-bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
+bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &why) {
     if (pkt.opcode == want) return true;
     why = "wrong opcode";
     return false;
@@ -84,8 +84,8 @@ Part NumberPart(uint8_t width, uint64_t value) {
 // ---- requests -----------------------------------------------------------------------------------
 
 // SR_UserEdit.dll -- body id, 0x4007, then the parts verbatim.
-dsf::Packet BuildEdit(uint16_t inner_opcode, const std::vector<Part> &parts) {
-    dsf::Packet p;
+silkroad::net::Packet BuildEdit(uint16_t inner_opcode, const std::vector<Part> &parts) {
+    silkroad::net::Packet p;
     p.opcode = inner_opcode;
     for (const Part &part : parts) {
         switch (part.kind) {
@@ -93,10 +93,10 @@ dsf::Packet BuildEdit(uint16_t inner_opcode, const std::vector<Part> &parts) {
                 PutU8(p.body, part.byte);
                 break;
             case Part::Kind::Text:
-                if (!PutStr(p.body, part.text)) return dsf::Packet{};
+                if (!PutStr(p.body, part.text)) return silkroad::net::Packet{};
                 break;
             case Part::Kind::Number:
-                if (!PutNumber(p.body, part.width, part.number)) return dsf::Packet{};
+                if (!PutNumber(p.body, part.width, part.number)) return silkroad::net::Packet{};
                 break;
         }
     }
@@ -104,30 +104,30 @@ dsf::Packet BuildEdit(uint16_t inner_opcode, const std::vector<Part> &parts) {
 }
 
 // SR_UserEdit.dll / :16601 / :20752 ... -- the inner opcode is the literal 0x4007.
-dsf::Packet BuildEdit(const std::vector<Part> &parts) { return BuildEdit(kInnerEdit, parts); }
+silkroad::net::Packet BuildEdit(const std::vector<Part> &parts) { return BuildEdit(kInnerEdit, parts); }
 
 // SR_UserEdit.dll -- 0x7411, one [u16 len]user name.
-dsf::Packet BuildAccountLookup(const std::string &user_name) {
-    dsf::Packet p;
+silkroad::net::Packet BuildAccountLookup(const std::string &user_name) {
+    silkroad::net::Packet p;
     p.opcode = kOpAccountLookup;
-    if (!PutStr(p.body, user_name)) return dsf::Packet{};
+    if (!PutStr(p.body, user_name)) return silkroad::net::Packet{};
     return p;
 }
 
 // SR_UserEdit.dll -- opcode, two selectors (:13833-:13834), then the name (:13836).
 // CAPTURE_GATED: kInnerEdit (0x4007) at this site -- the export dropped the opcode store.
-dsf::Packet BuildCharLookup(uint8_t sel1, uint8_t sel2, const std::string &char_name) {
+silkroad::net::Packet BuildCharLookup(uint8_t sel1, uint8_t sel2, const std::string &char_name) {
     return BuildEdit({BytePart(sel1), BytePart(sel2), TextPart(char_name)});
 }
 
 // SR_UserEdit.dll -- the same shape as the lookup.
 // CAPTURE_GATED: kInnerEdit (0x4007) at this site (:14178) -- the export dropped the opcode store.
-dsf::Packet BuildCharDelete(uint8_t sel1, uint8_t sel2, const std::string &char_name) {
+silkroad::net::Packet BuildCharDelete(uint8_t sel1, uint8_t sel2, const std::string &char_name) {
     return BuildEdit({BytePart(sel1), BytePart(sel2), TextPart(char_name)});
 }
 
 // SR_UserEdit.dll -- opcode, two selectors, the name, then the eight object fields.
-dsf::Packet BuildCharDeleteFull(uint8_t sel1, uint8_t sel2, const std::string &char_name,
+silkroad::net::Packet BuildCharDeleteFull(uint8_t sel1, uint8_t sel2, const std::string &char_name,
                                 const std::vector<Part> &tail) {
     std::vector<Part> parts = {BytePart(sel1), BytePart(sel2), TextPart(char_name)};
     parts.insert(parts.end(), tail.begin(), tail.end());
@@ -139,7 +139,7 @@ dsf::Packet BuildCharDeleteFull(uint8_t sel1, uint8_t sel2, const std::string &c
 // (+0xa7 :19178, +0x2a :19179, +0xaa :19180).
 // CAPTURE_GATED: kInnerEdit (0x4007) at this site (the opcode store is dropped) and the widths of the three
 // tail fields (FUN_10010240 copies DI bytes, the DI load is not shown).
-dsf::Packet BuildCharEdit(uint8_t sel1, uint8_t sel2, const std::string &name,
+silkroad::net::Packet BuildCharEdit(uint8_t sel1, uint8_t sel2, const std::string &name,
                           const std::vector<Part> &tail) {
     std::vector<Part> parts = {BytePart(sel1), BytePart(sel2), TextPart(name)};
     parts.insert(parts.end(), tail.begin(), tail.end());
@@ -149,19 +149,19 @@ dsf::Packet BuildCharEdit(uint8_t sel1, uint8_t sel2, const std::string &name,
 // SR_UserEdit.dll FUN_100178f0 (FUN_100178f0) -- the literal site: body id, 0x4007, 0x01, 0x00, a string
 // (FUN_10010630, :19664), then u16 (+0xc), u32 (+0x10), u32 (+0x14), u32 (+0x18), u16 (+0x1c).
 // CAPTURE_GATED: the u16/u32 widths come from the pointer types (:19666-:19674), the string content is unknown.
-dsf::Packet BuildRecordEdit(const std::string &text, uint16_t f0, uint32_t f1, uint32_t f2, uint32_t f3,
+silkroad::net::Packet BuildRecordEdit(const std::string &text, uint16_t f0, uint32_t f1, uint32_t f2, uint32_t f3,
                             uint16_t f4) {
     return BuildEdit({BytePart(0x01), BytePart(0x00), TextPart(text), NumberPart(2, f0), NumberPart(4, f1),
                       NumberPart(4, f2), NumberPart(4, f3), NumberPart(2, f4)});
 }
 
 // SR_UserEdit.dll -- the literal opcode, three selectors (:16290-:16292), the serial (:16293).
-dsf::Packet BuildItemEdit(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial) {
+silkroad::net::Packet BuildItemEdit(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial) {
     return BuildEdit({BytePart(sel1), BytePart(sel2), BytePart(sel3), TextPart(serial)});
 }
 
 // SR_UserEdit.dll -- opcode, three selectors (:23936-:23938), the serial (:23939), one field.
-dsf::Packet BuildItemDelete(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial,
+silkroad::net::Packet BuildItemDelete(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial,
                             const std::vector<Part> &tail) {
     std::vector<Part> parts = {BytePart(sel1), BytePart(sel2), BytePart(sel3), TextPart(serial)};
     parts.insert(parts.end(), tail.begin(), tail.end());
@@ -169,7 +169,7 @@ dsf::Packet BuildItemDelete(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std:
 }
 
 // SR_UserEdit.dll -- the same shape as the item delete (:24108-:24110, :24112).
-dsf::Packet BuildAddItem(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial,
+silkroad::net::Packet BuildAddItem(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial,
                          const std::vector<Part> &tail) {
     std::vector<Part> parts = {BytePart(sel1), BytePart(sel2), BytePart(sel3), TextPart(serial)};
     parts.insert(parts.end(), tail.begin(), tail.end());
@@ -178,7 +178,7 @@ dsf::Packet BuildAddItem(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::st
 
 // SR_UserEdit.dll -- opcode, two selectors (:18514-:18515), the object fields (:18516-:18519),
 // then the new name (:18520).
-dsf::Packet BuildRenameChar(uint8_t sel1, uint8_t sel2, const std::vector<Part> &before,
+silkroad::net::Packet BuildRenameChar(uint8_t sel1, uint8_t sel2, const std::vector<Part> &before,
                             const std::string &new_name) {
     std::vector<Part> parts = {BytePart(sel1), BytePart(sel2)};
     parts.insert(parts.end(), before.begin(), before.end());
@@ -187,12 +187,12 @@ dsf::Packet BuildRenameChar(uint8_t sel1, uint8_t sel2, const std::vector<Part> 
 }
 
 // SR_UserEdit.dll -- opcode, two selectors, then the guild name.
-dsf::Packet BuildGuildLookup(uint8_t sel1, uint8_t sel2, const std::string &guild_name) {
+silkroad::net::Packet BuildGuildLookup(uint8_t sel1, uint8_t sel2, const std::string &guild_name) {
     return BuildEdit({BytePart(sel1), BytePart(sel2), TextPart(guild_name)});
 }
 
 // SR_UserEdit.dll -- opcode, two selectors (:25022-:25023), then three strings (:25024-:25026).
-dsf::Packet BuildMemberNick(uint8_t sel1, uint8_t sel2, const std::vector<std::string> &nicks) {
+silkroad::net::Packet BuildMemberNick(uint8_t sel1, uint8_t sel2, const std::vector<std::string> &nicks) {
     std::vector<Part> parts = {BytePart(sel1), BytePart(sel2)};
     for (const std::string &n : nicks) parts.push_back(TextPart(n));
     return BuildEdit(parts);
@@ -202,7 +202,7 @@ dsf::Packet BuildMemberNick(uint8_t sel1, uint8_t sel2, const std::vector<std::s
 // two selectors (:26885-:26886), two C-string appends (:26887-:26888), then the byte ff2a (:26889), `long
 // lStack_c8` (:26890, 4 bytes on Win32), auStack_d0[2] (:26891) and auStack_c4[4] (:26892): u8, u32, u16, u32.
 // CAPTURE_GATED: the FUN_10010240 copy width is not shown; the tail widths follow the declared types.
-dsf::Packet BuildNumericEdit(uint8_t sel1, uint8_t sel2, const std::string &text1,
+silkroad::net::Packet BuildNumericEdit(uint8_t sel1, uint8_t sel2, const std::string &text1,
                              const std::string &text2, uint8_t flag, uint32_t value, uint16_t mid,
                              uint32_t last) {
     return BuildEdit({BytePart(sel1), BytePart(sel2), TextPart(text1), TextPart(text2), BytePart(flag),
@@ -213,7 +213,7 @@ dsf::Packet BuildNumericEdit(uint8_t sel1, uint8_t sel2, const std::string &text
 
 // &LAB_100018a0 (registered :3363, declared :1570) was never turned into a function: no field is
 // recoverable, so only the opcode is checked and the body is kept verbatim.
-bool ParseEditResult(const dsf::Packet &pkt, EditResult &out, std::string &why) {
+bool ParseEditResult(const silkroad::net::Packet &pkt, EditResult &out, std::string &why) {
     out = EditResult();
     if (!ExpectOpcode(pkt, kOpEditResult, why)) return false;
     out.body = pkt.body;
@@ -221,7 +221,7 @@ bool ParseEditResult(const dsf::Packet &pkt, EditResult &out, std::string &why) 
 }
 
 // &LAB_10001720 (registered :3364, declared :1568), same situation.
-bool ParseAccountResult(const dsf::Packet &pkt, AccountResult &out, std::string &why) {
+bool ParseAccountResult(const silkroad::net::Packet &pkt, AccountResult &out, std::string &why) {
     out = AccountResult();
     if (!ExpectOpcode(pkt, kOpAccountResult, why)) return false;
     out.body = pkt.body;
@@ -229,7 +229,7 @@ bool ParseAccountResult(const dsf::Packet &pkt, AccountResult &out, std::string 
 }
 
 // console-session.md c3: {u8 02, u16 target, u16 inner opcode}.
-bool ParseRelayError(const dsf::Packet &pkt, RelayError &out, std::string &why) {
+bool ParseRelayError(const silkroad::net::Packet &pkt, RelayError &out, std::string &why) {
     out = RelayError();
     if (!ExpectOpcode(pkt, kOpRelayError, why)) return false;
     if (pkt.body.size() < 5) {

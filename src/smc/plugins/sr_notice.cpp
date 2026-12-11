@@ -15,8 +15,8 @@ void PutU16(std::vector<uint8_t> &b, uint16_t v) {
 } // namespace
 
 // FUN_100030a0 @ SR_Notice.dll FUN_100030a0: the length from lstrlenA (:3274) then [u16 len][bytes].
-dsf::Packet BuildSendNotice(const std::string &text) {
-    dsf::Packet p;
+silkroad::net::Packet BuildSendNotice(const std::string &text) {
+    silkroad::net::Packet p;
     p.opcode = kInnerSendNotice;
     PutU16(p.body, static_cast<uint16_t>(text.size()));
     p.body.insert(p.body.end(), text.begin(), text.end());
@@ -26,7 +26,7 @@ dsf::Packet BuildSendNotice(const std::string &text) {
 // FUN_10001570 @ SR_Notice.dll FUN_10001570: one result byte (:2169) then a two-byte shard body id (:2179);
 // result 1 is the success branch (:2182-:2185) and then reads [u16 len][chars] via FUN_10002aa0 (:2183,
 // :2963-:3003). The length is clamped to the remaining bytes (:2976-:2980); trailing bytes are ignored.
-bool ParseSendNoticeResult(const dsf::Packet &pkt, SendNoticeResult &out, std::string &why) {
+bool ParseSendNoticeResult(const silkroad::net::Packet &pkt, SendNoticeResult &out, std::string &why) {
     out = SendNoticeResult();
     why.clear();
     if (pkt.opcode != kOpSendNoticeResult) {

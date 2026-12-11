@@ -14,15 +14,15 @@ void PushU16(std::vector<uint8_t> &b, uint16_t v) {
     b.push_back(static_cast<uint8_t>(v >> 8));
 }
 
-dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
 }
 
 void test_sr_notice_build_golden() {
-    const dsf::Packet p = smc::sr_notice::BuildSendNotice("hi");
+    const silkroad::net::Packet p = smc::sr_notice::BuildSendNotice("hi");
     std::vector<uint8_t> want = {0x02, 0x00, 'h', 'i'};
     check::eq_u(p.opcode, 0x4004, "sr_notice build opcode");
     check::eq_u(static_cast<unsigned>(p.body.size()), static_cast<unsigned>(want.size()), "sr_notice build body size");
@@ -31,7 +31,7 @@ void test_sr_notice_build_golden() {
 
 void test_sr_notice_build_at_retail_limit() {
     const std::string text(200, 'x');
-    const dsf::Packet p = smc::sr_notice::BuildSendNotice(text);
+    const silkroad::net::Packet p = smc::sr_notice::BuildSendNotice(text);
     check::eq_u(static_cast<unsigned>(p.body.size()), 202, "sr_notice 200-byte body size");
     check::eq_u(static_cast<unsigned>(p.body[0]), 200, "sr_notice 200-byte length low");
     check::eq_u(static_cast<unsigned>(p.body[1]), 0, "sr_notice 200-byte length high");

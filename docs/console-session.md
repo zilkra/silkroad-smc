@@ -1,7 +1,7 @@
 # SMC console session core (smc::Link)
 
 The console end of the SMC <-> GlobalManager session, as implemented by `src/smc/link.{h,cpp}` and
-`src/smc/multipart.{h,cpp}`. Evidence: the decompiled retail console and the retail GlobalManager reader, plus
+`silkroad/net/multipart.{h,cpp}` (the silkroad-net submodule). Evidence: the decompiled retail console and the retail GlobalManager reader, plus
 captured session vectors.
 HIGH = fixed by a decompiled line (or a captured vector); CAPTURE_GATED = the decompile does not fix it, the best-supported
 value is implemented and named here.
@@ -39,7 +39,7 @@ value is implemented and named here.
 | c4 | Relay reply: the console treats `0xB203 {u8 result, u16 inner opcode, payload}` with result != 2 as the module's reply, rewrites the message opcode to the inner opcode and re-posts it; result 2 is the failure above (logged "shard startup server msg failed : server_id[%d] msg_id[0x%X]") and stays 0xB203. `Link` does the same: a reply reaches `On(inner opcode)` with the payload only | HIGH (console side), CAPTURE_GATED (the GM's success-path producer, relay context sub_424d80, was not recovered; the values of `result` for success) | `SMC.exe.c:27596-27651` FUN_00423ee0; massive variant `:27584` (`-0x4dfd` = 0xB203) |
 | d2 | The console holds ONE in-progress message (a single `this+0x40050` slot), so parts of different messages do not interleave; ordinary frames may | HIGH | `SMC.exe.c:27572-27589` |
 | d3 | Data chunk size is the producer's choice (retail GM 4090) | HIGH | measured live against the retail GlobalManager |
-| d4 | `Multipart` caps: 4096 chunks, 16 MiB (defensive, not retail) | implementation choice | `src/smc/multipart.h` |
+| d4 | `Multipart` caps: 4096 chunks, 16 MiB (defensive, not retail) | implementation choice | `silkroad/net/multipart.h` (silkroad-net) |
 | e1 | Whether the console ever sets the `0x8000` encrypted flag on frames it sends | CAPTURE_GATED | the GM clone accepts plain count/CRC frames; `Link` accepts flagged frames from the GM (Blowfish via the negotiated session) but always sends plain |
 | e2 | `0x2005`/`0x6005` bodies are not interpreted by `Link`; they go to `On` handlers (the server-architecture plugin layer) | n/a | |
 

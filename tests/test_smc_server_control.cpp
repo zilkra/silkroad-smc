@@ -14,14 +14,14 @@ namespace {
 
 namespace sc = smc::server_control;
 
-dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
 }
 
-bool Bytes(const dsf::Packet &p, uint16_t op, const std::vector<uint8_t> &want) {
+bool Bytes(const silkroad::net::Packet &p, uint16_t op, const std::vector<uint8_t> &want) {
     return p.opcode == op && p.body == want;
 }
 
@@ -113,7 +113,7 @@ int run_smc_server_control_tests() {
     {
         struct Case {
             uint16_t op;
-            bool (*fn)(const dsf::Packet &, sc::RawAnswer &, std::string &);
+            bool (*fn)(const silkroad::net::Packet &, sc::RawAnswer &, std::string &);
         };
         const Case cases[] = {
             {0x2005, &sc::ParseTopologyPush},     {0xB005, &sc::ParseFacultyAnswer},

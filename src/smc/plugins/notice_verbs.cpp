@@ -65,15 +65,15 @@ void PrintListJson(std::ostream &out, const NoticeListResult &r) {
 }
 
 // Build, send, wait for the answer, print. Shared by the three write verbs.
-int RunWrite(Link &link, uint16_t answer_opcode, uint16_t alt_opcode, const dsf::Packet &request, const char *verb,
+int RunWrite(Link &link, uint16_t answer_opcode, uint16_t alt_opcode, const silkroad::net::Packet &request, const char *verb,
              const std::vector<std::string> &args, std::ostream &out,
-             bool (*parse)(const dsf::Packet &, NoticeWriteResult &, std::string &)) {
-    dsf::Packet answer;
+             bool (*parse)(const silkroad::net::Packet &, NoticeWriteResult &, std::string &)) {
+    silkroad::net::Packet answer;
     bool got = false;
     HandlerScope scope(link);   // the handlers below capture this frame
     scope.Add(answer_opcode);
     scope.Add(alt_opcode);
-    auto take = [&](const dsf::Packet &p) {
+    auto take = [&](const silkroad::net::Packet &p) {
         if (got) return;
         answer = p;
         got = true;
@@ -132,11 +132,11 @@ void RegisterNoticeVerbs() {
             out << "usage: notice list [content-id:0-255]\n";
             return 2;
         }
-        dsf::Packet answer;
+        silkroad::net::Packet answer;
         bool got = false;
         HandlerScope scope(link);   // the handler below captures this frame
         scope.Add(kOpNoticeList);
-        link.On(kOpNoticeList, [&](const dsf::Packet &p) {
+        link.On(kOpNoticeList, [&](const silkroad::net::Packet &p) {
             if (got) return;
             answer = p;
             got = true;

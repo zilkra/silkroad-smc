@@ -1,5 +1,7 @@
 #include "logging.h"
 
+#include "silkroad/net/net_log.h"
+
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
@@ -175,6 +177,29 @@ void LogLine(const std::string &message) {
 void LogEngineVersionBanner() {
     LogLine("============== Engine Version ================");
 }
+
+namespace {
+
+// Route the network core's NetLog() messages (src/net/net_log.h) into Log(), so every
+// program that links this file keeps the lines the connector used to write itself.
+void ForwardNetLog(silkroad::net::NetLogLevel level, const char *message) {
+    LogCategory category = LogCategory::Info;
+    switch (level) {
+        case silkroad::net::NetLogLevel::Warn:  category = LogCategory::Warn;  break;
+        case silkroad::net::NetLogLevel::Error: category = LogCategory::Error; break;
+        case silkroad::net::NetLogLevel::Debug:
+        case silkroad::net::NetLogLevel::Info:  break;
+    }
+    Log(category, "%s", message);
+}
+
+struct NetLogBridge {
+    NetLogBridge() { silkroad::net::SetNetLogSink(&ForwardNetLog); }
+};
+
+const NetLogBridge g_net_log_bridge;
+
+} // namespace
 
 }
 

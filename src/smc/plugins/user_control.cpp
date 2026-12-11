@@ -76,7 +76,7 @@ private:
     std::string why_;
 };
 
-bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
+bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &why) {
     if (pkt.opcode == want) return true;
     why = "wrong opcode";
     return false;
@@ -85,7 +85,7 @@ bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
 }  // namespace
 
 // UserControl.dll -- result byte, the non-page byte, then flag/row/flag.
-bool ParseUserList(const dsf::Packet &pkt, UserListResult &out, std::string &why) {
+bool ParseUserList(const silkroad::net::Packet &pkt, UserListResult &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpUserList, why)) return false;
     Reader r(pkt.body);
     UserListResult result;
@@ -125,7 +125,7 @@ bool ParseUserList(const dsf::Packet &pkt, UserListResult &out, std::string &why
 }
 
 // UserControl.dll.
-bool ParseBanResult(const dsf::Packet &pkt, BanResult &out, std::string &why) {
+bool ParseBanResult(const silkroad::net::Packet &pkt, BanResult &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpBanResult, why)) return false;
     if (pkt.body.empty()) {
         why = "truncated: missing the result byte";

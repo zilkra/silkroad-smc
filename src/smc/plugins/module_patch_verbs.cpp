@@ -99,7 +99,7 @@ bool ServeFile(Link &link, const std::string &path, uint32_t offset, uint32_t &s
         in.read(reinterpret_cast<char *>(chunk.data()), static_cast<std::streamsize>(chunk.size()));
         const std::streamsize got = in.gcount();
         if (got <= 0) break;
-        dsf::Packet data;
+        silkroad::net::Packet data;
         data.opcode = kOpFileData;
         data.body.assign(chunk.begin(), chunk.begin() + static_cast<size_t>(got));
         if (!link.Send(data)) return false;
@@ -121,7 +121,7 @@ int RunVersions(Link &link, const std::vector<std::string> &args, std::ostream &
     std::string why;
     HandlerScope scope(link);   // the handler below captures this frame
     scope.Add(kOpModuleVersionList);
-    link.On(kOpModuleVersionList, [&](const dsf::Packet &pkt) {
+    link.On(kOpModuleVersionList, [&](const silkroad::net::Packet &pkt) {
         got = true;
         ParseModuleVersionList(pkt, result, why);
     });
@@ -191,7 +191,7 @@ int RunUpload(Link &link, const std::vector<std::string> &args, std::ostream &ou
     scope.Add(kOpPatchProgress);
     scope.Add(kOpPatchResult);
     scope.Add(kOpPatchFileRequest);
-    link.On(kOpPreparePatchResult, [&](const dsf::Packet &pkt) {
+    link.On(kOpPreparePatchResult, [&](const silkroad::net::Packet &pkt) {
         std::string why;
         if (!ParsePreparePatchResult(pkt, prepare, why)) {
             parse_error = "0xb104: " + why;
@@ -199,7 +199,7 @@ int RunUpload(Link &link, const std::vector<std::string> &args, std::ostream &ou
         }
         prepared = true;
     });
-    link.On(kOpPatchProgress, [&](const dsf::Packet &pkt) {
+    link.On(kOpPatchProgress, [&](const silkroad::net::Packet &pkt) {
         PatchProgressResult push;
         std::string why;
         if (!ParsePatchProgress(pkt, push, why)) {
@@ -208,7 +208,7 @@ int RunUpload(Link &link, const std::vector<std::string> &args, std::ostream &ou
         }
         progress.push_back(push);
     });
-    link.On(kOpPatchResult, [&](const dsf::Packet &pkt) {
+    link.On(kOpPatchResult, [&](const silkroad::net::Packet &pkt) {
         std::string why;
         if (!ParsePatchResult(pkt, terminal_result, why)) {
             parse_error = "0x3102: " + why;
@@ -216,7 +216,7 @@ int RunUpload(Link &link, const std::vector<std::string> &args, std::ostream &ou
         }
         terminal = true;
     });
-    link.On(kOpPatchFileRequest, [&](const dsf::Packet &pkt) {
+    link.On(kOpPatchFileRequest, [&](const silkroad::net::Packet &pkt) {
         PatchFileRequestResult request;
         std::string why;
         TransferEvent event;

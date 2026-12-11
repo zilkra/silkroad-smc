@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 namespace smc {
 namespace user_control {
@@ -62,7 +62,7 @@ struct UserListResult {
     std::vector<UserRow> rows;
     bool page() const { return result == kPageFollows; }
 };
-bool ParseUserList(const dsf::Packet &pkt, UserListResult &out, std::string &why);
+bool ParseUserList(const silkroad::net::Packet &pkt, UserListResult &out, std::string &why);
 
 // 0xB201 / FUN_10002550 (:3582-3606): [u8 result] and, when result == 2, [u8 reason] (:3593).
 // Every other result byte is the success text (:3604). Trailing bytes are ignored.
@@ -71,7 +71,7 @@ struct BanResult {
     uint8_t reason = 0;        // meaningful when result == kBanFailed
     bool failed() const { return result == kBanFailed; }
 };
-bool ParseBanResult(const dsf::Packet &pkt, BanResult &out, std::string &why);
+bool ParseBanResult(const silkroad::net::Packet &pkt, BanResult &out, std::string &why);
 
 // Human text for the two reason values the export names (:3595, :3599); "" for anything else.
 const char *BanReasonText(uint8_t reason);

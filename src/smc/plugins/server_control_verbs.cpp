@@ -105,20 +105,20 @@ enum class ExchangeResult { Got, NoAnswer, RelayFailed, Closed };
 struct AnswerState {
     bool got = false;
     bool relay_failed = false;
-    dsf::Packet pkt;
+    silkroad::net::Packet pkt;
 };
 
-ExchangeResult Exchange(Link &link, bool relay, uint16_t body_id, const dsf::Packet &req, uint16_t want,
-                        dsf::Packet &answer) {
+ExchangeResult Exchange(Link &link, bool relay, uint16_t body_id, const silkroad::net::Packet &req, uint16_t want,
+                        silkroad::net::Packet &answer) {
     auto state = std::make_shared<AnswerState>();
-    link.On(want, [state](const dsf::Packet &p) {
+    link.On(want, [state](const silkroad::net::Packet &p) {
         if (!state->got) {
             state->got = true;
             state->pkt = p;
         }
     });
     if (relay) {
-        link.On(kOpRelayError, [state](const dsf::Packet &p) {
+        link.On(kOpRelayError, [state](const silkroad::net::Packet &p) {
             if (!state->got) {
                 state->got = true;
                 state->relay_failed = true;
@@ -137,10 +137,10 @@ ExchangeResult Exchange(Link &link, bool relay, uint16_t body_id, const dsf::Pac
 }
 
 // Waits for a push without sending anything.
-bool WaitPush(Link &link, uint16_t want, dsf::Packet &answer) {
+bool WaitPush(Link &link, uint16_t want, silkroad::net::Packet &answer) {
     if (link.TakeUnhandled(want, answer)) return true;   // the push usually lands right after login
     auto state = std::make_shared<AnswerState>();
-    link.On(want, [state](const dsf::Packet &p) {
+    link.On(want, [state](const silkroad::net::Packet &p) {
         if (!state->got) {
             state->got = true;
             state->pkt = p;
@@ -181,10 +181,10 @@ Verb Make(const std::string &name, bool writes,
 // The answers whose handler the export never decompiled: the bytes are shown as they arrive. `verdict` reads the
 // GlobalManager's {01 ...} / {02 ...} shape -- the console side of it is CAPTURE_GATED.
 int RunRaw(Link &link, const std::vector<std::string> &args, std::ostream &out, const char *verb,
-           const dsf::Packet &req, uint16_t want,
-           bool (*parse)(const dsf::Packet &, RawAnswer &, std::string &), bool relay = false, uint16_t body = 0) {
+           const silkroad::net::Packet &req, uint16_t want,
+           bool (*parse)(const silkroad::net::Packet &, RawAnswer &, std::string &), bool relay = false, uint16_t body = 0) {
     const bool json = HasFlag(args, "--json");
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     if (ExplainFailure(Exchange(link, relay, body, req, want, answer), want, json, verb, out)) return 1;
     RawAnswer raw;
     std::string why;
@@ -208,8 +208,8 @@ int RunRaw(Link &link, const std::vector<std::string> &args, std::ostream &out, 
 
 // `<verb> <id>`: one u16 argument, one raw-answer exchange.
 int RunNodeVerb(Link &link, const std::vector<std::string> &args, std::ostream &out, const char *verb,
-                const char *what, uint16_t want, bool (*parse)(const dsf::Packet &, RawAnswer &, std::string &),
-                dsf::Packet (*build)(uint16_t)) {
+                const char *what, uint16_t want, bool (*parse)(const silkroad::net::Packet &, RawAnswer &, std::string &),
+                silkroad::net::Packet (*build)(uint16_t)) {
     const std::vector<std::string> a = Positional(args);
     const std::string usage = std::string("server-control ") + verb + " <" + what + "-u16>";
     uint16_t id = 0;
@@ -217,8 +217,8 @@ int RunNodeVerb(Link &link, const std::vector<std::string> &args, std::ostream &
     return RunRaw(link, args, out, verb, build(id), want, parse);
 }
 
-dsf::Packet BuildKill(uint16_t node_id) { return glob::BuildShutdownRequest(node_id, true); }
-dsf::Packet BuildPlainShutdown(uint16_t node_id) { return glob::BuildShutdownRequest(node_id, false); }
+silkroad::net::Packet BuildKill(uint16_t node_id) { return glob::BuildShutdownRequest(node_id, true); }
+silkroad::net::Packet BuildPlainShutdown(uint16_t node_id) { return glob::BuildShutdownRequest(node_id, false); }
 
 int RunFaculty(Link &l, const std::vector<std::string> &a, std::ostream &o) {
     return RunNodeVerb(l, a, o, "faculty", "node-id", kOpFacultyAnswer, &ParseFacultyAnswer, &BuildFacultyPoll);
@@ -243,7 +243,7 @@ int RunServiceOp(Link &link, const std::vector<std::string> &args, std::ostream 
     const std::string usage = std::string("server-control ") + verb + " <node-id-u16>";
     uint16_t id = 0;
     if (!PickU16(a, 0, usage, id, out) || !NoExtra(a, 1, usage, out)) return 2;
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     if (ExplainFailure(Exchange(link, false, 0, BuildServiceStartStop(start, id), kOpServiceAnswer, answer),
                        kOpServiceAnswer, json, verb, out)) {
         return 1;
@@ -294,12 +294,12 @@ int ReportShardData(const char *verb, bool json, const ShardDataAnswer &r, std::
 }
 
 int RunShardData(Link &link, const std::vector<std::string> &args, std::ostream &out, const char *verb,
-                 const dsf::Packet &req) {
+                 const silkroad::net::Packet &req) {
     const bool json = HasFlag(args, "--json");
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, Cat("the name is longer than ", glob::kSmcMaxShardNameBytes, " bytes (retail: \"max shard name is 16 byte\")"), 1);
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     if (ExplainFailure(Exchange(link, false, 0, req, kOpShardDataAnswer, answer), kOpShardDataAnswer, json, verb, out)) {
         return 1;
     }
@@ -322,7 +322,7 @@ int RunRenameShard(Link &link, const std::vector<std::string> &args, std::ostrea
     }
     if (!NoExtra(a, 2, usage, out)) return 1;
     const auto req = BuildShardNameChange(shard, a[1]);
-    return RunShardData(link, args, out, "rename-shard", req ? *req : dsf::Packet{});
+    return RunShardData(link, args, out, "rename-shard", req ? *req : silkroad::net::Packet{});
 }
 
 int RunSetMaxUser(Link &link, const std::vector<std::string> &args, std::ostream &out) {
@@ -356,7 +356,7 @@ int RunRefreshFranchise(Link &link, const std::vector<std::string> &args, std::o
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
     if (!NoExtra(a, 0, "server-control refresh-franchise-ip", out)) return 1;
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     if (ExplainFailure(Exchange(link, false, 0, BuildRefreshFranchiseIp(), kOpFranchiseAnswer, answer),
                        kOpFranchiseAnswer, json, "refresh-franchise-ip", out)) {
         return 1;
@@ -383,7 +383,7 @@ int RunShardServices(Link &link, const std::vector<std::string> &args, std::ostr
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
     if (!NoExtra(a, 0, "server-control shard-services", out)) return 1;
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     if (ExplainFailure(Exchange(link, false, 0, BuildShardServiceListRequest(), kOpShardServiceListAnswer, answer),
                        kOpShardServiceListAnswer, json, "shard-services", out)) {
         return 1;
@@ -417,7 +417,7 @@ int RunTopology(Link &link, const std::vector<std::string> &args, std::ostream &
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
     if (!NoExtra(a, 0, "server-control topology", out)) return 1;
-    dsf::Packet push;
+    silkroad::net::Packet push;
     if (!WaitPush(link, kOpTopologyPush, push)) {
         ExplainFailure(link.connected() ? ExchangeResult::NoAnswer : ExchangeResult::Closed, kOpTopologyPush, json,
                        "topology", out);
@@ -459,11 +459,11 @@ int RunSuspect(Link &link, const std::vector<std::string> &args, std::ostream &o
             jids.push_back(jid);
         }
     }
-    const dsf::Packet req = BuildSuspectUserRequest(command, jids);
+    const silkroad::net::Packet req = BuildSuspectUserRequest(command, jids);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "too many jids for one frame", 1);
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     if (ExplainFailure(Exchange(link, true, body, req, kOpSuspectUserAnswer, answer), kOpSuspectUserAnswer, json, verb,
                        out)) {
         return 1;

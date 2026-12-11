@@ -7,14 +7,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_library(smc STATIC
     src/logging/logging.cpp
-    src/net/connector.cpp
-    src/net/packet.cpp
-    src/security/blowfish.cpp
-    src/security/md5.cpp
-    src/security/sro_security.cpp
     src/smc/cli.cpp
     src/smc/link.cpp
-    src/smc/multipart.cpp
     src/smc/plugins/cas.cpp
     src/smc/plugins/cas_verbs.cpp
     src/smc/plugins/concurrent_user_log.cpp
@@ -48,8 +42,6 @@ add_library(smc STATIC
 target_include_directories(smc PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/logging
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/net
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/security
     ${CMAKE_CURRENT_SOURCE_DIR}/src/smc
     ${CMAKE_CURRENT_SOURCE_DIR}/src/smc/plugins
 )
@@ -58,12 +50,13 @@ if(MSVC)
 else()
     target_compile_options(smc PRIVATE -Wall -Wextra)
 endif()
-if(WIN32)
-    target_link_libraries(smc PUBLIC ws2_32)
+
+# The wire layer is the silkroad-net git submodule (it brings Threads, ws2_32 and bcrypt).
+if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/extern/silkroad-net/cpp/CMakeLists.txt)
+    message(FATAL_ERROR "extern/silkroad-net is empty: run `git submodule update --init`")
 endif()
-if(WIN32)
-    target_link_libraries(smc PUBLIC bcrypt)
-endif()
+add_subdirectory(extern/silkroad-net/cpp)
+target_link_libraries(smc PUBLIC silkroad::net)
 
 add_executable(smc_console src/smc/smc_main.cpp)
 target_link_libraries(smc_console PRIVATE smc)
@@ -79,27 +72,6 @@ if(MSVC)
     target_compile_options(smc_tests PRIVATE /W3)
 endif()
 add_test(NAME smc_tests COMMAND smc_tests)
-
-add_executable(blowfish_tests tests/blowfish_tests.cpp)
-target_link_libraries(blowfish_tests PRIVATE smc)
-if(MSVC)
-    target_compile_options(blowfish_tests PRIVATE /W3)
-endif()
-add_test(NAME blowfish_tests COMMAND blowfish_tests)
-
-add_executable(md5_tests tests/md5_tests.cpp)
-target_link_libraries(md5_tests PRIVATE smc)
-if(MSVC)
-    target_compile_options(md5_tests PRIVATE /W3)
-endif()
-add_test(NAME md5_tests COMMAND md5_tests)
-
-add_executable(packet_tests tests/packet_tests.cpp)
-target_link_libraries(packet_tests PRIVATE smc)
-if(MSVC)
-    target_compile_options(packet_tests PRIVATE /W3)
-endif()
-add_test(NAME packet_tests COMMAND packet_tests)
 
 add_executable(test_smc_cas tests/test_smc_cas.cpp tests/test_smc_cas_main.cpp)
 target_link_libraries(test_smc_cas PRIVATE smc)

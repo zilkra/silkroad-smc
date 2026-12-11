@@ -73,14 +73,14 @@ private:
     size_t pos_ = 0;
 };
 
-bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
+bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &why) {
     if (pkt.opcode == want) return true;
     why = "wrong opcode";
     return false;
 }
 
 // The opaque 0xb30x answers: opcode checked, body kept verbatim.
-bool ParseRaw(const dsf::Packet &pkt, uint16_t want, RawResult &out, std::string &why) {
+bool ParseRaw(const silkroad::net::Packet &pkt, uint16_t want, RawResult &out, std::string &why) {
     if (!ExpectOpcode(pkt, want, why)) return false;
     out.body = pkt.body;
     return true;
@@ -105,25 +105,25 @@ std::string ReadTextAt(const UserRecord &record, size_t offset, size_t width) {
 // ---- requests ----------------------------------------------------------------------------------------------
 
 // Security.dll FUN_10003a20 -- [u16 len]name then [u16 len]description (two FUN_10003a20 appends at :3332-3333).
-dsf::Packet BuildAddDescription(const std::string &name, const std::string &description) {
-    dsf::Packet p;
+silkroad::net::Packet BuildAddDescription(const std::string &name, const std::string &description) {
+    silkroad::net::Packet p;
     p.opcode = kOpAddDescription;
-    if (!PutStr(p.body, name)) return dsf::Packet{};
-    if (!PutStr(p.body, description)) return dsf::Packet{};
+    if (!PutStr(p.body, name)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, description)) return silkroad::net::Packet{};
     return p;
 }
 
 // Security.dll FUN_10002d80 -- [u32 description id] (one FUN_10002d80 append).
-dsf::Packet BuildDeleteDescription(uint32_t description_id) {
-    dsf::Packet p;
+silkroad::net::Packet BuildDeleteDescription(uint32_t description_id) {
+    silkroad::net::Packet p;
     p.opcode = kOpDeleteDescription;
     PutU32(p.body, description_id);
     return p;
 }
 
 // Security.dll FUN_10002d80 -- [u8 group id][u32 description id] (two FUN_10002d80 appends).
-dsf::Packet BuildAssignDescription(uint8_t group_id, uint32_t description_id) {
-    dsf::Packet p;
+silkroad::net::Packet BuildAssignDescription(uint8_t group_id, uint32_t description_id) {
+    silkroad::net::Packet p;
     p.opcode = kOpAssignDescription;
     PutU8(p.body, group_id);
     PutU32(p.body, description_id);
@@ -131,8 +131,8 @@ dsf::Packet BuildAssignDescription(uint8_t group_id, uint32_t description_id) {
 }
 
 // Security.dll -- [u8 group id][u32 description id] (the two byte-adjacent appends).
-dsf::Packet BuildUnassignDescription(uint8_t group_id, uint32_t description_id) {
-    dsf::Packet p;
+silkroad::net::Packet BuildUnassignDescription(uint8_t group_id, uint32_t description_id) {
+    silkroad::net::Packet p;
     p.opcode = kOpUnassignDescription;
     PutU8(p.body, group_id);
     PutU32(p.body, description_id);
@@ -140,43 +140,43 @@ dsf::Packet BuildUnassignDescription(uint8_t group_id, uint32_t description_id) 
 }
 
 // Security.dll -- [u32 description id][u16 len]description (one raw append, then a string append).
-dsf::Packet BuildEditDescription(uint32_t description_id, const std::string &description) {
-    dsf::Packet p;
+silkroad::net::Packet BuildEditDescription(uint32_t description_id, const std::string &description) {
+    silkroad::net::Packet p;
     p.opcode = kOpEditDescription;
     PutU32(p.body, description_id);
-    if (!PutStr(p.body, description)) return dsf::Packet{};
+    if (!PutStr(p.body, description)) return silkroad::net::Packet{};
     return p;
 }
 
 // Security.dll FUN_10003a20 -- [u16 len]query (one FUN_10003a20 append).
-dsf::Packet BuildQueryUsers(const std::string &query) {
-    dsf::Packet p;
+silkroad::net::Packet BuildQueryUsers(const std::string &query) {
+    silkroad::net::Packet p;
     p.opcode = kOpQueryUsers;
-    if (!PutStr(p.body, query)) return dsf::Packet{};
+    if (!PutStr(p.body, query)) return silkroad::net::Packet{};
     return p;
 }
 
 // Security.dll -- the 0x206-byte dialog record, verbatim (site shared with 0x7403, :5418).
-dsf::Packet BuildAddUser(const std::vector<uint8_t> &record) {
-    if (record.size() != kUserRecordSize) return dsf::Packet{};
-    dsf::Packet p;
+silkroad::net::Packet BuildAddUser(const std::vector<uint8_t> &record) {
+    if (record.size() != kUserRecordSize) return silkroad::net::Packet{};
+    silkroad::net::Packet p;
     p.opcode = kOpAddUser;
     p.body = record;
     return p;
 }
 
 // Security.dll FUN_10002d80 -- [u32 user id] (one FUN_10002d80 append of the selection's leading int).
-dsf::Packet BuildDeleteUser(uint32_t user_id) {
-    dsf::Packet p;
+silkroad::net::Packet BuildDeleteUser(uint32_t user_id) {
+    silkroad::net::Packet p;
     p.opcode = kOpDeleteUser;
     PutU32(p.body, user_id);
     return p;
 }
 
 // Security.dll -- the 0x206-byte dialog record, verbatim (dialog mode 1/2 selects inside the record).
-dsf::Packet BuildChangeUser(const std::vector<uint8_t> &record) {
-    if (record.size() != kUserRecordSize) return dsf::Packet{};
-    dsf::Packet p;
+silkroad::net::Packet BuildChangeUser(const std::vector<uint8_t> &record) {
+    if (record.size() != kUserRecordSize) return silkroad::net::Packet{};
+    silkroad::net::Packet p;
     p.opcode = kOpChangeUser;
     p.body = record;
     return p;
@@ -185,32 +185,32 @@ dsf::Packet BuildChangeUser(const std::vector<uint8_t> &record) {
 // ---- answers -----------------------------------------------------------------------------------------------
 
 // Security.dll LAB_10001ae0 -- seven slots, one undecompiled handler (&LAB_10001ae0): the body is opaque.
-bool ParseAddDescriptionResult(const dsf::Packet &pkt, RawResult &out, std::string &why) {
+bool ParseAddDescriptionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
     return ParseRaw(pkt, kOpAddDescriptionResult, out, why);
 }
 
 // Security.dll.
-bool ParseDeleteDescriptionResult(const dsf::Packet &pkt, RawResult &out, std::string &why) {
+bool ParseDeleteDescriptionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
     return ParseRaw(pkt, kOpDeleteDescriptionResult, out, why);
 }
 
 // Security.dll.
-bool ParseAssignDescriptionResult(const dsf::Packet &pkt, RawResult &out, std::string &why) {
+bool ParseAssignDescriptionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
     return ParseRaw(pkt, kOpAssignDescriptionResult, out, why);
 }
 
 // Security.dll.
-bool ParseUnassignDescriptionResult(const dsf::Packet &pkt, RawResult &out, std::string &why) {
+bool ParseUnassignDescriptionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
     return ParseRaw(pkt, kOpUnassignDescriptionResult, out, why);
 }
 
 // Security.dll.
-bool ParseEditDescriptionResult(const dsf::Packet &pkt, RawResult &out, std::string &why) {
+bool ParseEditDescriptionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
     return ParseRaw(pkt, kOpEditDescriptionResult, out, why);
 }
 
 // Security.dll -- the handler calls no read helper at all (only list refreshes and the log line).
-bool ParseDescriptionRefreshed(const dsf::Packet &pkt, DescriptionRefreshed &out, std::string &why) {
+bool ParseDescriptionRefreshed(const silkroad::net::Packet &pkt, DescriptionRefreshed &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpDescriptionRefreshed, why)) return false;
     out.body_size = pkt.body.size();
     return true;
@@ -225,7 +225,7 @@ std::string UserRecordText(const UserRecord &record, size_t offset, size_t width
 }
 
 // Security.dll -- result byte, an error byte when it is 2, then flag/record/flag.
-bool ParseUserList(const dsf::Packet &pkt, UserListResult &out, std::string &why) {
+bool ParseUserList(const silkroad::net::Packet &pkt, UserListResult &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpUserList, why)) return false;
     Reader r(pkt.body);
     UserListResult result;
@@ -262,7 +262,7 @@ bool ParseUserList(const dsf::Packet &pkt, UserListResult &out, std::string &why
 namespace {
 
 // 0xb401 / 0xb402 / 0xb403, one shape: [u8 result], then [u8 error code] when result == 2.
-bool ParseAccount(const dsf::Packet &pkt, uint16_t want, AccountResult &out, std::string &why) {
+bool ParseAccount(const silkroad::net::Packet &pkt, uint16_t want, AccountResult &out, std::string &why) {
     if (!ExpectOpcode(pkt, want, why)) return false;
     Reader r(pkt.body);
     AccountResult result;
@@ -281,17 +281,17 @@ bool ParseAccount(const dsf::Packet &pkt, uint16_t want, AccountResult &out, std
 }  // namespace
 
 // Security.dll.
-bool ParseAddUserResult(const dsf::Packet &pkt, AccountResult &out, std::string &why) {
+bool ParseAddUserResult(const silkroad::net::Packet &pkt, AccountResult &out, std::string &why) {
     return ParseAccount(pkt, kOpAddUserResult, out, why);
 }
 
 // Security.dll.
-bool ParseDeleteUserResult(const dsf::Packet &pkt, AccountResult &out, std::string &why) {
+bool ParseDeleteUserResult(const silkroad::net::Packet &pkt, AccountResult &out, std::string &why) {
     return ParseAccount(pkt, kOpDeleteUserResult, out, why);
 }
 
 // Security.dll.
-bool ParseChangeUserResult(const dsf::Packet &pkt, AccountResult &out, std::string &why) {
+bool ParseChangeUserResult(const silkroad::net::Packet &pkt, AccountResult &out, std::string &why) {
     return ParseAccount(pkt, kOpChangeUserResult, out, why);
 }
 

@@ -1,6 +1,6 @@
 #include "smc/cli.h"
 
-#include "connector.h"
+#include "silkroad/net/connector.h"
 #include "smc/text_safe.h"
 
 #include <cstdlib>
@@ -91,7 +91,7 @@ const char *LoginErrorText(LoginError e) {
 // Default: a TCP connection to the GlobalManager, a console login, then the verb.
 int DefaultOpen(const std::string &host, unsigned port, const std::string &user, const std::string &pass,
                 std::ostream &out, const std::function<int(Link &)> &body) {
-    dsf::net::Connector conn;
+    silkroad::net::Connector conn;
     if (!conn.Connect(host.c_str(), static_cast<uint16_t>(port))) {
         return Fail(out, JsonMode(), "session", "login", "cannot connect to " + host + ":" + std::to_string(port), 1);
     }

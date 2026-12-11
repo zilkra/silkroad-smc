@@ -135,7 +135,7 @@ int RunWatch(Link &link, const std::vector<std::string> &args, std::ostream &out
     auto st = std::make_shared<WatchState>();
     st->out = &out;
     st->json = json;
-    link.On(kOpUserList, [st](const dsf::Packet &p) {
+    link.On(kOpUserList, [st](const silkroad::net::Packet &p) {
         if (!st->active) return;
         UserListResult page;
         std::string why;
@@ -147,7 +147,7 @@ int RunWatch(Link &link, const std::vector<std::string> &args, std::ostream &out
         ++st->pages;
         PrintPage(*st, page);
     });
-    link.On(kOpBanResult, [st](const dsf::Packet &p) {
+    link.On(kOpBanResult, [st](const silkroad::net::Packet &p) {
         if (!st->active) return;
         BanResult ban;
         std::string why;

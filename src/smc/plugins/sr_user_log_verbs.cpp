@@ -116,20 +116,20 @@ bool PickText(const std::vector<std::string> &args, size_t i, const std::string 
 
 enum class ExchangeResult { Got, NoAnswer, RelayFailed, Closed };
 
-ExchangeResult Exchange(Link &link, bool relay, uint16_t body_id, const dsf::Packet &req, uint16_t want,
-                        dsf::Packet &answer) {
+ExchangeResult Exchange(Link &link, bool relay, uint16_t body_id, const silkroad::net::Packet &req, uint16_t want,
+                        silkroad::net::Packet &answer) {
     bool got = false;
     uint16_t got_op = 0;
     HandlerScope scope(link);   // the handlers below capture this frame
     scope.Add(want);
     scope.Add(kOpRelayError);
-    link.On(want, [&](const dsf::Packet &p) {
+    link.On(want, [&](const silkroad::net::Packet &p) {
         if (got) return;
         answer = p;
         got = true;
         got_op = want;
     });
-    link.On(kOpRelayError, [&](const dsf::Packet &p) {
+    link.On(kOpRelayError, [&](const silkroad::net::Packet &p) {
         if (got) return;
         answer = p;
         got = true;
@@ -173,11 +173,11 @@ int RunCashLog(Link &link, const std::vector<std::string> &args, std::ostream &o
     if (!PickText(a, 1, usage, t1, out)) return 2;
     if (!PickText(a, 2, usage, t2, out)) return 2;
     if (!PickText(a, 3, usage, t3, out)) return 2;
-    const dsf::Packet req = BuildCashLogQuery(t1, t2, t3);
+    const silkroad::net::Packet req = BuildCashLogQuery(t1, t2, t3);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "a string does not fit its u16 length prefix", 1);
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const ExchangeResult r = Exchange(link, true, body_id, req, kOpCashLogAnswer, answer);
     if (ExplainFailure(r, kOpCashLogAnswer, json, "cash", out)) return 1;
     CashLogResult res;
@@ -229,11 +229,11 @@ int RunGameLog(Link &link, const std::vector<std::string> &args, std::ostream &o
         if (!PickU32(a, 7, usage, q.limit, out)) return 2;
         q.has_limit = true;
     }
-    const dsf::Packet req = BuildGameLogQuery(q);
+    const silkroad::net::Packet req = BuildGameLogQuery(q);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "a string does not fit its u16 length prefix", 1);
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const ExchangeResult r = Exchange(link, true, body_id, req, kOpGameLogAnswer, answer);
     if (ExplainFailure(r, kOpGameLogAnswer, json, "game", out)) return 1;
     GameLogResult res;
@@ -286,11 +286,11 @@ int RunServerEventLog(Link &link, const std::vector<std::string> &args, std::ost
     if (!PickU8(a, 3, usage, f3, out)) return 2;
     if (!PickText(a, 4, usage, t1, out)) return 2;
     if (!PickText(a, 5, usage, t2, out)) return 2;
-    const dsf::Packet req = BuildServerEventLogQuery(f1, f2, f3, t1, t2);
+    const silkroad::net::Packet req = BuildServerEventLogQuery(f1, f2, f3, t1, t2);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "a string does not fit its u16 length prefix", 1);
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const ExchangeResult r = Exchange(link, true, body_id, req, kOpServerEventLogAnswer, answer);
     if (ExplainFailure(r, kOpServerEventLogAnswer, json, "event", out)) return 1;
     ServerEventLogResult res;
@@ -336,11 +336,11 @@ int RunSiegeLog(Link &link, const std::vector<std::string> &args, std::ostream &
     if (!PickU8(a, 2, usage, f2, out)) return 2;
     if (!PickText(a, 3, usage, t1, out)) return 2;
     if (!PickText(a, 4, usage, t2, out)) return 2;
-    const dsf::Packet req = BuildSiegeLogQuery(f1, f2, t1, t2);
+    const silkroad::net::Packet req = BuildSiegeLogQuery(f1, f2, t1, t2);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "a string does not fit its u16 length prefix", 1);
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const ExchangeResult r = Exchange(link, true, body_id, req, kOpSiegeLogAnswer, answer);
     if (ExplainFailure(r, kOpSiegeLogAnswer, json, "siege", out)) return 1;
     SiegeLogResult res;
@@ -383,11 +383,11 @@ int RunSmLog(Link &link, const std::vector<std::string> &args, std::ostream &out
     if (!PickU32(a, 1, usage, field, out)) return 2;
     if (!PickText(a, 2, usage, t2, out)) return 2;
     if (!PickText(a, 3, usage, t3, out)) return 2;
-    const dsf::Packet req = BuildSmLogQuery(t1, field, t2, t3);
+    const silkroad::net::Packet req = BuildSmLogQuery(t1, field, t2, t3);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "a string does not fit its u16 length prefix", 1);
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const ExchangeResult r = Exchange(link, false, 0, req, kOpSmLogAnswer, answer);
     if (ExplainFailure(r, kOpSmLogAnswer, json, "smlog", out)) return 1;
     SmLogResult res;

@@ -13,8 +13,8 @@ namespace {
 
 #define CHECK(c) check::is_true((c), "smc_user_control: " #c)
 
-dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;

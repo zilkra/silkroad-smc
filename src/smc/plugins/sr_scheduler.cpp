@@ -93,7 +93,7 @@ private:
     size_t pos_ = 0;
 };
 
-bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
+bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &why) {
     if (pkt.opcode == want) return true;
     why = "wrong opcode";
     return false;
@@ -105,8 +105,8 @@ bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
 
 // SR_Scheduler.dll -- six appends: body id, inner opcode, then four payload fields; all u32 here
 // (see the header's CAPTURE_GATED note).
-dsf::Packet BuildScheduleCreate(const ScheduleCreateRequest &req) {
-    dsf::Packet p;
+silkroad::net::Packet BuildScheduleCreate(const ScheduleCreateRequest &req) {
+    silkroad::net::Packet p;
     p.opcode = kOpScheduleCreate;
     PutU32(p.body, req.field1);
     PutU32(p.body, req.define_index);
@@ -116,8 +116,8 @@ dsf::Packet BuildScheduleCreate(const ScheduleCreateRequest &req) {
 }
 
 // SR_Scheduler.dll -- [u8 field1][u32 field2][u32 scheduleIndex][u32 field4], then the send.
-dsf::Packet BuildScheduleUpdate(const ScheduleUpdateRequest &req) {
-    dsf::Packet p;
+silkroad::net::Packet BuildScheduleUpdate(const ScheduleUpdateRequest &req) {
+    silkroad::net::Packet p;
     p.opcode = kOpScheduleUpdate;
     PutU8(p.body, req.field1);
     PutU32(p.body, req.field2);
@@ -127,26 +127,26 @@ dsf::Packet BuildScheduleUpdate(const ScheduleUpdateRequest &req) {
 }
 
 // SR_Scheduler.dll -- the definition index only.
-dsf::Packet BuildScheduleList(uint32_t define_index) {
-    dsf::Packet p;
+silkroad::net::Packet BuildScheduleList(uint32_t define_index) {
+    silkroad::net::Packet p;
     p.opcode = kOpScheduleList;
     PutU32(p.body, define_index);
     return p;
 }
 
 // SR_Scheduler.dll FUN_10007f50 -- FUN_10007f50 x2 (:6762-6763) => [u16 len]begin[end].
-dsf::Packet BuildScheduleLog(const std::string &begin_time, const std::string &end_time) {
-    dsf::Packet p;
+silkroad::net::Packet BuildScheduleLog(const std::string &begin_time, const std::string &end_time) {
+    silkroad::net::Packet p;
     p.opcode = kOpScheduleLog;
-    if (!PutStr(p.body, begin_time)) return dsf::Packet{};
-    if (!PutStr(p.body, end_time)) return dsf::Packet{};
+    if (!PutStr(p.body, begin_time)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, end_time)) return silkroad::net::Packet{};
     return p;
 }
 
 // ---- answers ------------------------------------------------------------------------------------
 
 // SR_Scheduler.dll -- [u8 result][u32 count][u8 more] { [u32 index][124 name][2000 desc][u8 more] }.
-bool ParseDefineList(const dsf::Packet &pkt, DefineListResult &out, std::string &why) {
+bool ParseDefineList(const silkroad::net::Packet &pkt, DefineListResult &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpDefineListResult, why)) return false;
     Reader r(pkt.body);
     out = DefineListResult{};
@@ -172,7 +172,7 @@ bool ParseDefineList(const dsf::Packet &pkt, DefineListResult &out, std::string 
 }
 
 // SR_Scheduler.dll -- the only two reads the export kept.
-bool ParseScheduleList(const dsf::Packet &pkt, ScheduleListResult &out, std::string &why) {
+bool ParseScheduleList(const silkroad::net::Packet &pkt, ScheduleListResult &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpScheduleListResult, why)) return false;
     Reader r(pkt.body);
     out = ScheduleListResult{};
@@ -184,7 +184,7 @@ bool ParseScheduleList(const dsf::Packet &pkt, ScheduleListResult &out, std::str
 }
 
 // SR_Scheduler.dll -- the handler is a bare label; opcode checked, body kept verbatim.
-bool ParseActionResult(const dsf::Packet &pkt, RawResult &out, std::string &why) {
+bool ParseActionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpActionResult, why)) return false;
     out.body = pkt.body;
     return true;
@@ -192,7 +192,7 @@ bool ParseActionResult(const dsf::Packet &pkt, RawResult &out, std::string &why)
 
 // SR_Scheduler.dll -- [u8 result][u8 more] { record; [u8 more] }, record = u32, str, u32, str, u32,
 // str, 16 bytes (:6843-6849).
-bool ParseLogList(const dsf::Packet &pkt, LogResult &out, std::string &why) {
+bool ParseLogList(const silkroad::net::Packet &pkt, LogResult &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpLogResult, why)) return false;
     Reader r(pkt.body);
     out = LogResult{};
@@ -220,7 +220,7 @@ bool ParseLogList(const dsf::Packet &pkt, LogResult &out, std::string &why) {
 }
 
 // console-session.md c3 -- [u8 02][u16 body id][u16 inner opcode].
-bool ParseRelayError(const dsf::Packet &pkt, RelayError &out, std::string &why) {
+bool ParseRelayError(const silkroad::net::Packet &pkt, RelayError &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpRelayError, why)) return false;
     Reader r(pkt.body);
     uint8_t kind = 0;

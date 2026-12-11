@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 namespace smc::sr_user_log {
 
@@ -47,7 +47,7 @@ constexpr size_t kSmLogRecordBytes = 0x191;  // :26457
 // three string appends).
 // CAPTURE_GATED: which UI control feeds each of the three strings (open question 2) -- :3334 reads one
 // text box and :3321-:3323 two picker values, but every append takes its pointer from a register.
-dsf::Packet BuildCashLogQuery(const std::string &text1, const std::string &text2,
+silkroad::net::Packet BuildCashLogQuery(const std::string &text1, const std::string &text2,
                               const std::string &text3);
 
 // 0x4001, the game-log query family. Four send sites build the same head -- [u8 a][u8 b] then four
@@ -72,14 +72,14 @@ struct GameLogQuery {
     bool has_limit = false;      // serial-history sites append the record limit after the strings
     uint32_t limit = 30;         // 0x1e (:16126)
 };
-dsf::Packet BuildGameLogQuery(const GameLogQuery &q);
+silkroad::net::Packet BuildGameLogQuery(const GameLogQuery &q);
 
 // 0x7203 inner 0x4018, server-event-log page query: three fixed fields then two [u16 len] strings
 // (:24439-:24443 and :24533-:24537).
 // CAPTURE_GATED (the wire order of the three fields is not independently proven), widths from the export:
 // field1 is the paging cursor, assigned the u32 record id read at :24587, so u32; field2 is the shard id,
 // masked to 16 bits at :24412, so u16; field3 is stored as a byte at :24405, so u8.
-dsf::Packet BuildServerEventLogQuery(uint32_t field1, uint16_t field2, uint8_t field3,
+silkroad::net::Packet BuildServerEventLogQuery(uint32_t field1, uint16_t field2, uint8_t field3,
                                      const std::string &text1, const std::string &text2);
 
 // 0x7203 inner 0x400e, siege-log page query: two fixed fields then two [u16 len] strings
@@ -87,14 +87,14 @@ dsf::Packet BuildServerEventLogQuery(uint32_t field1, uint16_t field2, uint8_t f
 // CAPTURE_GATED (wire order not independently proven), widths from the export: the first field is the
 // same kind of u32 paging cursor as the event query (whole dword stack slot at :25378), so u32; the second
 // field is one byte: the window stores it byte-wise (`*(undefined1 *)(param_1 + 0x1003c) = uVar1` at :25197).
-dsf::Packet BuildSiegeLogQuery(uint32_t field1, uint8_t field2, const std::string &text1,
+silkroad::net::Packet BuildSiegeLogQuery(uint32_t field1, uint8_t field2, const std::string &text1,
                                const std::string &text2);
 
 // 0x7404 SMLog page query (direct): [u16 len]str1, one fixed field, [u16 len]str2, [u16 len]str3
 // (:26271-:26274).
 // CAPTURE_GATED: the middle field is the whole dword slot uStack_60 (:26272) -- u32 is the
 // best-supported width.
-dsf::Packet BuildSmLogQuery(const std::string &text1, uint32_t field, const std::string &text2,
+silkroad::net::Packet BuildSmLogQuery(const std::string &text1, uint32_t field, const std::string &text2,
                             const std::string &text3);
 
 // ---- answers -------------------------------------------------------------------------------------
@@ -111,7 +111,7 @@ struct CashLogResult {
     uint8_t result = 0;
     std::vector<CashLogRecord> records;
 };
-bool ParseCashLog(const dsf::Packet &pkt, CashLogResult &out, std::string &why);
+bool ParseCashLog(const silkroad::net::Packet &pkt, CashLogResult &out, std::string &why);
 
 // 0x8001 game-log page (FUN_10012f50 :16291-:16365): [u8 result]; when result != 2, [u8 type][u8 unused]
 // [u16 count], then count records shaped by `type`, then -- when count != 0 -- one trailing
@@ -139,7 +139,7 @@ struct GameLogResult {
     std::string tail;       // the string after the records, when count != 0
     bool has_tail = false;
 };
-bool ParseGameLog(const dsf::Packet &pkt, GameLogResult &out, std::string &why);
+bool ParseGameLog(const silkroad::net::Packet &pkt, GameLogResult &out, std::string &why);
 
 // 0x8018 server-event-log page (FUN_10022e30 :24573-:24601): [u8 result]; when result != 2, [u8 x]
 // [u8 count], then count records of u32 + 16 bytes + u8 + u8 + [u16 len] string (:24587-24591), then
@@ -161,7 +161,7 @@ struct ServerEventLogResult {
     std::string tail;
     bool has_tail = false;
 };
-bool ParseServerEventLog(const dsf::Packet &pkt, ServerEventLogResult &out, std::string &why);
+bool ParseServerEventLog(const silkroad::net::Packet &pkt, ServerEventLogResult &out, std::string &why);
 
 // 0x800e siege-log page (FUN_100240d0 :25273-:25315): [u8 result]; when result != 2, [u8 x]
 // [u16 count], then count records of u32 + 16 bytes + u8 + u32 + u32 + u32 + [u16 len] string
@@ -184,7 +184,7 @@ struct SiegeLogResult {
     std::string tail;
     bool has_tail = false;
 };
-bool ParseSiegeLog(const dsf::Packet &pkt, SiegeLogResult &out, std::string &why);
+bool ParseSiegeLog(const silkroad::net::Packet &pkt, SiegeLogResult &out, std::string &why);
 
 // 0xb404 SMLog page (FUN_10025f60 :26445-:26503): [u8 result]; when result != 2, a flag byte and then
 // per iteration a 0x191 record followed by the next flag byte, the zero flag ending the page.
@@ -197,13 +197,13 @@ struct SmLogResult {
     uint8_t result = 0;
     std::vector<SmLogRecord> records;
 };
-bool ParseSmLog(const dsf::Packet &pkt, SmLogResult &out, std::string &why);
+bool ParseSmLog(const silkroad::net::Packet &pkt, SmLogResult &out, std::string &why);
 
 // 0xb203 relay failure: [u8 02][u16 body id][u16 inner opcode] (docs/console-session.md c3).
 struct RelayError {
     uint16_t body_id = 0;
     uint16_t opcode = 0;
 };
-bool ParseRelayError(const dsf::Packet &pkt, RelayError &out, std::string &why);
+bool ParseRelayError(const silkroad::net::Packet &pkt, RelayError &out, std::string &why);
 
 }  // namespace smc::sr_user_log

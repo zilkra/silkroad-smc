@@ -1,7 +1,7 @@
 // SR_UserData codec: the relayed page requests and the five answer bodies
 // (docs/plugins/SR_UserData.md; export lines cited in the codec).
 #include "check.h"
-#include "byte_transport.h"
+#include "silkroad/net/byte_transport.h"
 #include "smc/cli.h"
 #include "smc/link.h"
 #include "smc/plugins/sr_user_data.h"
@@ -34,14 +34,14 @@ void PushStr(std::vector<uint8_t> &b, const std::string &s) {
     b.insert(b.end(), s.begin(), s.end());
 }
 
-dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
 }
 
-bool BodyIs(const dsf::Packet &p, uint16_t op, const std::vector<uint8_t> &want, const char *what) {
+bool BodyIs(const silkroad::net::Packet &p, uint16_t op, const std::vector<uint8_t> &want, const char *what) {
     check::eq_u(p.opcode, op, what);
     check::is_true(p.body == want, what);
     return p.body == want;
@@ -51,7 +51,7 @@ bool BodyIs(const dsf::Packet &p, uint16_t op, const std::vector<uint8_t> &want,
 
 // :14311-:14319 -- 4, 0, serial, "", "", "SMC", 0x32.
 void test_sr_user_data_build_history_golden() {
-    const dsf::Packet p = smc::sr_user_data::BuildHistoryBySerial("123");
+    const silkroad::net::Packet p = smc::sr_user_data::BuildHistoryBySerial("123");
     std::vector<uint8_t> want = {4, 0, 3, 0, '1', '2', '3', 0, 0, 0, 0, 3, 0, 'S', 'M', 'C',
                                  0x32, 0, 0, 0};
     BodyIs(p, 0x4001, want, "sr_user_data history golden");
@@ -59,52 +59,52 @@ void test_sr_user_data_build_history_golden() {
 
 // :18574-:18578 -- page, name, four raw bytes.
 void test_sr_user_data_build_detail_golden() {
-    const dsf::Packet p = smc::sr_user_data::BuildCharDetail(1, "ab", 0x11223344u);
+    const silkroad::net::Packet p = smc::sr_user_data::BuildCharDetail(1, "ab", 0x11223344u);
     std::vector<uint8_t> want = {1, 2, 0, 'a', 'b', 0x44, 0x33, 0x22, 0x11};
     BodyIs(p, 0x4002, want, "sr_user_data detail golden");
 }
 
 // :21694-:21719 -- mode, then [u16 len]nickname.
 void test_sr_user_data_build_nick_golden() {
-    const dsf::Packet p = smc::sr_user_data::BuildNickSearch(2, "nk");
+    const silkroad::net::Packet p = smc::sr_user_data::BuildNickSearch(2, "nk");
     std::vector<uint8_t> want = {2, 2, 0, 'n', 'k'};
     BodyIs(p, 0x4008, want, "sr_user_data nick golden");
 }
 
 // :13202-:13205 -- the two-byte opcode, one selector byte, then the name.
 void test_sr_user_data_build_name_search_golden() {
-    const dsf::Packet p = smc::sr_user_data::BuildNameSearch(0x4003, 7, "abc");
+    const silkroad::net::Packet p = smc::sr_user_data::BuildNameSearch(0x4003, 7, "abc");
     std::vector<uint8_t> want = {7, 3, 0, 'a', 'b', 'c'};
     BodyIs(p, 0x4003, want, "sr_user_data name search golden");
 }
 
 // :14086-:14090 -- selector, key, then the opcode slot re-appended (2 bytes, CAPTURE_GATED).
 void test_sr_user_data_build_item_search_golden() {
-    const dsf::Packet p = smc::sr_user_data::BuildItemSearch(0x4006, 1, "k");
+    const silkroad::net::Packet p = smc::sr_user_data::BuildItemSearch(0x4006, 1, "k");
     std::vector<uint8_t> want = {1, 1, 0, 'k', 0x06, 0x40};
     BodyIs(p, 0x4006, want, "sr_user_data item search golden");
 }
 
 // :16257-:16263 -- the page-7 selector re-appends the opcode slot (2 bytes) after the name.
 void test_sr_user_data_build_char_item_golden() {
-    const dsf::Packet plain = smc::sr_user_data::BuildCharItemSearch(0x4005, 7, "ab", false);
+    const silkroad::net::Packet plain = smc::sr_user_data::BuildCharItemSearch(0x4005, 7, "ab", false);
     std::vector<uint8_t> want = {7, 2, 0, 'a', 'b'};
     BodyIs(plain, 0x4005, want, "sr_user_data char-item golden");
-    const dsf::Packet page7 = smc::sr_user_data::BuildCharItemSearch(0x4005, 7, "ab", true);
+    const silkroad::net::Packet page7 = smc::sr_user_data::BuildCharItemSearch(0x4005, 7, "ab", true);
     std::vector<uint8_t> more = {7, 2, 0, 'a', 'b', 0x05, 0x40};
     BodyIs(page7, 0x4005, more, "sr_user_data char-item page7 golden");
 }
 
 // :20012-:20015 -- opcode, selector, eight raw bytes.
 void test_sr_user_data_build_siege_golden() {
-    const dsf::Packet p = smc::sr_user_data::BuildSiegeSearch(0x4009, 1, 0x0102030405060708ull);
+    const silkroad::net::Packet p = smc::sr_user_data::BuildSiegeSearch(0x4009, 1, 0x0102030405060708ull);
     std::vector<uint8_t> want = {1, 8, 7, 6, 5, 4, 3, 2, 1};
     BodyIs(p, 0x4009, want, "sr_user_data siege golden");
 }
 
 // :21433-:21436 -- opcode, then the two combo bytes.
 void test_sr_user_data_build_refresh_golden() {
-    const dsf::Packet p = smc::sr_user_data::BuildTwoKeyRefresh(0x400a, 3, 4);
+    const silkroad::net::Packet p = smc::sr_user_data::BuildTwoKeyRefresh(0x400a, 3, 4);
     std::vector<uint8_t> want = {3, 4};
     BodyIs(p, 0x400a, want, "sr_user_data refresh golden");
 }
@@ -112,7 +112,7 @@ void test_sr_user_data_build_refresh_golden() {
 // A name that does not fit the u16 prefix is refused (empty packet).
 void test_sr_user_data_build_rejects_oversize() {
     const std::string big(0x10000, 'x');
-    const dsf::Packet p = smc::sr_user_data::BuildNameSearch(0x4003, 1, big);
+    const silkroad::net::Packet p = smc::sr_user_data::BuildNameSearch(0x4003, 1, big);
     check::eq_u(p.opcode, 0, "sr_user_data oversize name refused");
 }
 
@@ -458,7 +458,7 @@ void test_sr_user_data_parse_relay_failure() {
 
 // The verbs that take an inner opcode may relay only the opcodes the plugin knows, and they need --yes:
 // "refresh <body> 0x7xxx" must not become a send-any-opcode door.
-struct RecordingTransport : dsf::net::ByteTransport {
+struct RecordingTransport : silkroad::net::ByteTransport {
     size_t sent_bytes = 0;
     bool SendAll(const uint8_t *, int n) override { sent_bytes += static_cast<size_t>(n); return true; }
     bool RecvAll(uint8_t *, int) override { return false; }

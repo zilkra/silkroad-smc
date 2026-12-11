@@ -147,19 +147,19 @@ bool PickDate16(const std::vector<std::string> &args, size_t i, const std::strin
 
 enum class ExchangeResult { Got, NoAnswer, Closed };
 
-ExchangeResult Exchange(Link &link, const dsf::Packet &req, uint16_t want, bool massive, dsf::Packet &answer) {
+ExchangeResult Exchange(Link &link, const silkroad::net::Packet &req, uint16_t want, bool massive, silkroad::net::Packet &answer) {
     bool got = false;
     HandlerScope scope(link);   // the handler below captures this frame
     scope.Add(want);
-    link.On(want, [&](const dsf::Packet &p) {
+    link.On(want, [&](const silkroad::net::Packet &p) {
         if (got) return;
         answer = p;
         got = true;
     });
     if (massive) {
-        const std::vector<dsf::Packet> frames = MassiveFrames(req);
+        const std::vector<silkroad::net::Packet> frames = MassiveFrames(req);
         if (frames.empty()) return ExchangeResult::Closed;
-        for (const dsf::Packet &f : frames) {
+        for (const silkroad::net::Packet &f : frames) {
             if (!link.Send(f)) return ExchangeResult::Closed;
         }
     } else if (!link.Send(req)) {
@@ -203,11 +203,11 @@ int RunUserList(Link &link, const std::vector<std::string> &args, std::ostream &
         out << "error: user id is under 128 bytes\n";   // :8455
         return 1;
     }
-    const dsf::Packet req = BuildUserListQuery(flag, query);
+    const silkroad::net::Packet req = BuildUserListQuery(flag, query);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "the query does not fit its u16 length prefix", 1);
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const ExchangeResult r = Exchange(link, req, kOpUserListPage, false, answer);
     if (ExplainFailure(r, kOpUserListPage, json, "list", out)) return 1;
     PunishmentUserListResult res;
@@ -242,11 +242,11 @@ int RunPunishments(Link &link, const std::vector<std::string> &args, std::ostrea
         out << "error: user id is under 128 bytes\n";   // :4988
         return 1;
     }
-    const dsf::Packet req = BuildPunishmentQuery(user_id);
+    const silkroad::net::Packet req = BuildPunishmentQuery(user_id);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "the user id does not fit its u16 length prefix", 1);
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const ExchangeResult r = Exchange(link, req, kOpPunishmentList, false, answer);
     if (ExplainFailure(r, kOpPunishmentList, json, "punishments", out)) return 1;
     PunishmentListResult res;
@@ -329,11 +329,11 @@ int RunPunishmentChange(Link &link, const std::vector<std::string> &args, std::o
         out << "error: please select shard\n";   // :5611 / :5874
         return 1;
     }
-    const dsf::Packet req = BuildPunishmentChange(c);
+    const silkroad::net::Packet req = BuildPunishmentChange(c);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "a string does not fit its u16 length prefix", 1);
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const ExchangeResult r = Exchange(link, req, kOpPunishmentResult, true, answer);
     if (ExplainFailure(r, kOpPunishmentResult, json, verb.c_str(), out)) return 1;
     PunishmentResult res;

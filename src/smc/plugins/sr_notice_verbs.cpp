@@ -57,7 +57,7 @@ void RegisterSrNoticeVerbs() {
         bool got = false;
         HandlerScope scope(link);   // the handler below captures this frame
         scope.Add(kOpSendNoticeResult);
-        link.On(kOpSendNoticeResult, [&](const dsf::Packet &p) {
+        link.On(kOpSendNoticeResult, [&](const silkroad::net::Packet &p) {
             if (got) return;
             SendNoticeResult candidate;
             std::string why;

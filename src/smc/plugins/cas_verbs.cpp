@@ -33,7 +33,7 @@ namespace {
 // registered after the verb returns can never touch a destroyed object.
 struct AnswerState {
     bool got = false;
-    dsf::Packet pkt;
+    silkroad::net::Packet pkt;
 };
 
 std::shared_ptr<AnswerState> WaitFor(Link &link, const std::vector<uint16_t> &ops, int timeout_ms) {
@@ -41,7 +41,7 @@ std::shared_ptr<AnswerState> WaitFor(Link &link, const std::vector<uint16_t> &op
     HandlerScope scope(link);   // Off for every opcode once the wait is over
     for (uint16_t op : ops) {
         scope.Add(op);
-        link.On(op, [state](const dsf::Packet &p) {
+        link.On(op, [state](const silkroad::net::Packet &p) {
             if (!state->got) {
                 state->got = true;
                 state->pkt = p;
@@ -57,10 +57,10 @@ std::shared_ptr<AnswerState> WaitFor(Link &link, const std::vector<uint16_t> &op
 
 // Sends an inner message as retail's CMassiveMsg (0x600D) family: 0x3414 (CAS.dll / :10338 /
 // :10366) and 0x7418 (:6140-6173).
-bool SendMassive(Link &link, const dsf::Packet &inner) {
-    const std::vector<dsf::Packet> frames = MassiveFrames(inner);
+bool SendMassive(Link &link, const silkroad::net::Packet &inner) {
+    const std::vector<silkroad::net::Packet> frames = MassiveFrames(inner);
     if (frames.empty()) return false;
-    for (const dsf::Packet &f : frames) {
+    for (const silkroad::net::Packet &f : frames) {
         if (!link.Send(f)) return false;
     }
     return true;
@@ -176,7 +176,7 @@ std::string OperationText(uint8_t op) {
 }
 
 // Prints a raw answer, plain or JSON.
-void PrintRaw(std::ostream &out, bool json, const char *verb, const dsf::Packet &pkt) {
+void PrintRaw(std::ostream &out, bool json, const char *verb, const silkroad::net::Packet &pkt) {
     if (json) {
         out << "{\"plugin\":\"cas\",\"verb\":\"" << verb << "\",\"ok\":true,\"opcode\":\""
             << OpcodeText(pkt.opcode) << "\",\"bytes\":" << pkt.body.size() << ",\"body\":\""
@@ -195,7 +195,7 @@ int NoAnswer(Link &link, std::ostream &out, bool json, const char *verb, uint16_
 }
 
 // Reports a 0xb203 relay failure in the verb's output.
-int RelayFailed(std::ostream &out, bool json, const char *verb, const dsf::Packet &pkt) {
+int RelayFailed(std::ostream &out, bool json, const char *verb, const silkroad::net::Packet &pkt) {
     RelayError f;
     std::string why;
     if (!ParseRelayError(pkt, f, why)) {
@@ -223,7 +223,7 @@ int RunRelayVerb(Link &link, const std::vector<std::string> &args, std::ostream 
     const std::string usage = std::string("cas ") + verb + " <body-id> ...";
     uint16_t body_id = 0;
     if (!PickU16(a, 0, usage.c_str(), body_id, out)) return 2;
-    dsf::Packet inner;
+    silkroad::net::Packet inner;
     if (std::string(verb) == "char") {
         std::string name;
         if (!PickText(a, 1, 0xffff, "character name", usage.c_str(), name, out)) return 2;
@@ -259,7 +259,7 @@ int RunChatLog(Link &link, const std::vector<std::string> &args, std::ostream &o
     if (!PickU16(a, 1, usage, field, out)) return 2;
     if (!PickText(a, 2, kMaxAccountChars, "account", usage, account, out)) return 2;
     if (!PickText(a, 3, kMaxNameChars, "character name", usage, character, out)) return 2;
-    const dsf::Packet req = BuildChatLogRequest(key, field, account, character);
+    const silkroad::net::Packet req = BuildChatLogRequest(key, field, account, character);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
     }
@@ -289,7 +289,7 @@ int RunSearch(Link &link, const std::vector<std::string> &args, std::ostream &ou
     if (a.size() > 6 && !PickText(a, 6, 0xffff, "text3", usage, req.text3, out)) return 2;
     if (a.size() > 7 && !PickText(a, 7, 0xffff, "text4", usage, req.text4, out)) return 2;
     if (a.size() > 8 && !PickText(a, 8, 0xffff, "text5", usage, req.text5, out)) return 2;
-    const dsf::Packet pkt = BuildSearch(req);
+    const silkroad::net::Packet pkt = BuildSearch(req);
     if (pkt.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
     }
@@ -314,7 +314,7 @@ int RunQuery(Link &link, const std::vector<std::string> &args, std::ostream &out
     if (!PickText(a, 2, 0xffff, "string1", usage, s1, out)) return 2;
     if (!PickText(a, 3, 0xffff, "string2", usage, s2, out)) return 2;
     if (!PickText(a, 4, 0xffff, "query", usage, query, out)) return 2;
-    const dsf::Packet pkt = BuildSearchQuery(category, flag, s1, s2, query);
+    const silkroad::net::Packet pkt = BuildSearchQuery(category, flag, s1, s2, query);
     if (pkt.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
     }
@@ -336,7 +336,7 @@ int RunStats(Link &link, const std::vector<std::string> &args, std::ostream &out
     if (!PickU8(a, 0, usage, category, out)) return 2;
     if (!PickText(a, 1, 0xffff, "begin", usage, begin, out)) return 2;
     if (!PickText(a, 2, 0xffff, "end", usage, end, out)) return 2;
-    const dsf::Packet pkt = BuildStatistics(category, begin, end);
+    const silkroad::net::Packet pkt = BuildStatistics(category, begin, end);
     if (pkt.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
     }
@@ -367,7 +367,7 @@ int RunChat(Link &link, const std::vector<std::string> &args, std::ostream &out)
         out << "error: op " << unsigned(op.op) << " takes no chat text\nusage: " << usage << "\n";
         return 2;
     }
-    const dsf::Packet pkt = BuildChatSessionOp(op);
+    const silkroad::net::Packet pkt = BuildChatSessionOp(op);
     if (pkt.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
     }
@@ -450,7 +450,7 @@ int RunAction(Link &link, const std::vector<std::string> &args, std::ostream &ou
             action.strings.push_back(str);
         }
     }
-    const dsf::Packet pkt = BuildItemAction(action);
+    const silkroad::net::Packet pkt = BuildItemAction(action);
     if (pkt.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
     }
@@ -497,7 +497,7 @@ int RunEvents(Link &link, const std::vector<std::string> &args, std::ostream &ou
     auto st = std::make_shared<EventsState>();
     st->out = &out;
     st->json = json;
-    link.On(kOpItemEvent, [st](const dsf::Packet &p) {
+    link.On(kOpItemEvent, [st](const silkroad::net::Packet &p) {
         if (!st->active) return;
         std::ostream &o = *st->out;
         ItemEvent ev;
@@ -515,7 +515,7 @@ int RunEvents(Link &link, const std::vector<std::string> &args, std::ostream &ou
               << ev.gmcall_id << "]" << (ev.has_text ? " \"" + SafeText(ev.text) + "\"" : "") << "\n";
         }
     });
-    link.On(kOpItemList, [st](const dsf::Packet &p) {
+    link.On(kOpItemList, [st](const silkroad::net::Packet &p) {
         if (!st->active) return;
         ++st->events;
         PrintRaw(*st->out, st->json, "events", p);

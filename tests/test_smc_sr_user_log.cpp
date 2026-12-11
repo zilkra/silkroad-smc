@@ -27,8 +27,8 @@ void PushStr(std::vector<uint8_t> &b, const std::string &s) {
     b.insert(b.end(), s.begin(), s.end());
 }
 
-dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
@@ -40,7 +40,7 @@ bool Same(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b) { return
 
 // SR_UserLog.dll -- three strings, nothing else.
 void test_sr_user_log_build_cash_golden() {
-    const dsf::Packet p = smc::sr_user_log::BuildCashLogQuery("ab", "c", "");
+    const silkroad::net::Packet p = smc::sr_user_log::BuildCashLogQuery("ab", "c", "");
     const std::vector<uint8_t> want = {0x02, 0x00, 'a', 'b', 0x01, 0x00, 'c', 0x00, 0x00};
     check::eq_u(p.opcode, 0x400b, "sr_user_log cash opcode");
     check::is_true(Same(p.body, want), "sr_user_log cash body");
@@ -55,7 +55,7 @@ void test_sr_user_log_build_game_golden() {
     q.text2 = "y";
     q.text3 = "z";
     q.text4 = "w";
-    const dsf::Packet p = smc::sr_user_log::BuildGameLogQuery(q);
+    const silkroad::net::Packet p = smc::sr_user_log::BuildGameLogQuery(q);
     const std::vector<uint8_t> want = {0x01, 0x02, 0x01, 0x00, 'x', 0x01, 0x00, 'y',
                                        0x01, 0x00, 'z', 0x01, 0x00, 'w'};
     check::eq_u(p.opcode, 0x4001, "sr_user_log game opcode");
@@ -68,7 +68,7 @@ void test_sr_user_log_build_game_type4_marker() {
     q.selector_a = 4;
     q.selector_b = 0;
     q.has_marker = true;
-    const dsf::Packet p = smc::sr_user_log::BuildGameLogQuery(q);
+    const silkroad::net::Packet p = smc::sr_user_log::BuildGameLogQuery(q);
     const std::vector<uint8_t> want = {0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                                        0x32, 0x00};
     check::is_true(Same(p.body, want), "sr_user_log game type-4 marker");
@@ -82,7 +82,7 @@ void test_sr_user_log_build_game_limit() {
     q.text1 = "a";
     q.has_limit = true;
     q.limit = 30;
-    const dsf::Packet p = smc::sr_user_log::BuildGameLogQuery(q);
+    const silkroad::net::Packet p = smc::sr_user_log::BuildGameLogQuery(q);
     const std::vector<uint8_t> want = {0x02, 0x03, 0x01, 0x00, 'a', 0x00, 0x00, 0x00,
                                        0x00, 0x00, 0x00, 0x1e, 0x00, 0x00, 0x00};
     check::is_true(Same(p.body, want), "sr_user_log game limit");
@@ -90,7 +90,7 @@ void test_sr_user_log_build_game_limit() {
 
 // SR_UserLog.dll -- u32, u16, u8 then two strings.
 void test_sr_user_log_build_event_golden() {
-    const dsf::Packet p = smc::sr_user_log::BuildServerEventLogQuery(0x01020304u, 2, 3, "a", "b");
+    const silkroad::net::Packet p = smc::sr_user_log::BuildServerEventLogQuery(0x01020304u, 2, 3, "a", "b");
     const std::vector<uint8_t> want = {0x04, 0x03, 0x02, 0x01, 0x02, 0x00, 0x03,
                                        0x01, 0x00, 'a', 0x01, 0x00, 'b'};
     check::eq_u(p.opcode, 0x4018, "sr_user_log event opcode");
@@ -99,7 +99,7 @@ void test_sr_user_log_build_event_golden() {
 
 // SR_UserLog.dll -- u32, u8, two strings.
 void test_sr_user_log_build_siege_golden() {
-    const dsf::Packet p = smc::sr_user_log::BuildSiegeLogQuery(0x01021234u, 5, "s", "");
+    const silkroad::net::Packet p = smc::sr_user_log::BuildSiegeLogQuery(0x01021234u, 5, "s", "");
     const std::vector<uint8_t> want = {0x34, 0x12, 0x02, 0x01, 0x05, 0x01, 0x00, 's', 0x00, 0x00};
     check::eq_u(p.opcode, 0x400e, "sr_user_log siege opcode");
     check::is_true(Same(p.body, want), "sr_user_log siege body");
@@ -107,7 +107,7 @@ void test_sr_user_log_build_siege_golden() {
 
 // SR_UserLog.dll -- direct 0x7404: string, u32, string, string.
 void test_sr_user_log_build_smlog_golden() {
-    const dsf::Packet p = smc::sr_user_log::BuildSmLogQuery("u", 0x11223344u, "c", "d");
+    const silkroad::net::Packet p = smc::sr_user_log::BuildSmLogQuery("u", 0x11223344u, "c", "d");
     const std::vector<uint8_t> want = {0x01, 0x00, 'u', 0x44, 0x33, 0x22, 0x11,
                                        0x01, 0x00, 'c', 0x01, 0x00, 'd'};
     check::eq_u(p.opcode, 0x7404, "sr_user_log smlog opcode");

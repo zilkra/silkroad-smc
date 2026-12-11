@@ -31,7 +31,7 @@
 #include <string>
 #include <vector>
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 namespace smc {
 namespace module_patch {
@@ -73,15 +73,15 @@ constexpr uint8_t kFileAckAbnormal = 0;   // FUN_10005800 failure value (:5747)
 // ---- requests ------------------------------------------------------------------------------------------------
 
 // 0x7003, empty body (nothing is appended between alloc and send).
-dsf::Packet BuildModuleVersionListRequest();
+silkroad::net::Packet BuildModuleVersionListRequest();
 // 0x7104, two single-byte stores: ModulePatch.dll (first wire byte, from uStack_4) and
 // :4153-4155 (second wire byte, from param_1). Both are one-byte writes; the 0x40ec4 store at :4140 is the
 // byte the 0xb104 handler compares with record +6 (:4239) and is not proven to be the first wire byte.
 // CAPTURE_GATED: meaning from :3984 (call site) / :4239 (0xb104 compares record +6 with +0x40ec4), not a capture
 // (first byte: module key, second byte: menu choice)
-dsf::Packet BuildPreparePatchRequest(uint8_t first_byte_module_key, uint8_t second_byte_menu_choice);
+silkroad::net::Packet BuildPreparePatchRequest(uint8_t first_byte_module_key, uint8_t second_byte_menu_choice);
 // 0xa004, one status byte (written by FUN_1000fa30 over a 1-byte local, :5747-5749, :6582-6585).
-dsf::Packet BuildPatchFileAck(uint8_t status);
+silkroad::net::Packet BuildPatchFileAck(uint8_t status);
 
 // ---- records -------------------------------------------------------------------------------------------------
 
@@ -120,7 +120,7 @@ struct ModuleVersionListResult {
     std::vector<ModuleVersionRecord> modules;
     bool error() const { return result == kModuleVersionListError; }
 };
-bool ParseModuleVersionList(const dsf::Packet &pkt, ModuleVersionListResult &out, std::string &why);
+bool ParseModuleVersionList(const silkroad::net::Packet &pkt, ModuleVersionListResult &out, std::string &why);
 
 // 0xb104: [u8 result]; if result == 2 [u8 error code] and nothing else; otherwise the 0x14c version list
 // (flag + records, :4268-4278) and then the 0x226 file list (flag + records, :4279-4339).
@@ -131,7 +131,7 @@ struct PreparePatchResult {
     std::vector<PatchFileRecord> files;
     bool failed() const { return result == kPreparePatchFailure; }
 };
-bool ParsePreparePatchResult(const dsf::Packet &pkt, PreparePatchResult &out, std::string &why);
+bool ParsePreparePatchResult(const silkroad::net::Packet &pkt, PreparePatchResult &out, std::string &why);
 
 // 0x3101: [u8 flags]; bit0 -> [u8 phase] and, when phase == 2, two values read with FUN_1000dba0 (a u16
 // each: it reads an `undefined2` and advances the cursor by 2, ModulePatch.dll); bit1 ->
@@ -146,7 +146,7 @@ struct PatchProgressResult {
     uint8_t db_phase = 0;        // bit1 payload; 1 = "start recording patch data to db" (:5514)
     uint8_t db_percent = 0;      // phase 2, "recording patch data status : %d%%" (:5519)
 };
-bool ParsePatchProgress(const dsf::Packet &pkt, PatchProgressResult &out, std::string &why);
+bool ParsePatchProgress(const silkroad::net::Packet &pkt, PatchProgressResult &out, std::string &why);
 
 // 0x3102: [u8 status]; status != 1 -> [u8 reason] (:5544-5618, reason read by FUN_1000db50 = one byte).
 struct PatchResultPush {
@@ -154,7 +154,7 @@ struct PatchResultPush {
     uint8_t reason = 0;          // meaningful when status != kPatchStatusSuccess
     bool success() const { return status == kPatchStatusSuccess; }
 };
-bool ParsePatchResult(const dsf::Packet &pkt, PatchResultPush &out, std::string &why);
+bool ParsePatchResult(const silkroad::net::Packet &pkt, PatchResultPush &out, std::string &why);
 
 // 0x6004: [u32 file id][u32 offset/part], exactly 8 bytes (:5686-5700). The second value is passed to the
 // file writer (:5741-5742) and is read as a byte offset by the framework's client-side server
@@ -164,14 +164,14 @@ struct PatchFileRequestResult {
     uint32_t file_id = 0;
     uint32_t offset = 0;
 };
-bool ParsePatchFileRequest(const dsf::Packet &pkt, PatchFileRequestResult &out, std::string &why);
+bool ParsePatchFileRequest(const silkroad::net::Packet &pkt, PatchFileRequestResult &out, std::string &why);
 
 // 0x1004: [u32 a][u32 b], both read and discarded by the handler (:5640-5650). CAPTURE_GATED: meaning.
 struct Framework1004Result {
     uint32_t a = 0;
     uint32_t b = 0;
 };
-bool ParseFramework1004(const dsf::Packet &pkt, Framework1004Result &out, std::string &why);
+bool ParseFramework1004(const silkroad::net::Packet &pkt, Framework1004Result &out, std::string &why);
 
 // Human text for the result bytes the export enumerates.
 const char *PrepareErrorText(uint8_t error_code);   // 1 another user patch, 2 front server fail, 3 DB error

@@ -57,9 +57,9 @@ bool ReadRecord(Reader &r, LogRecord &out) { return r.Bytes(out.raw, sizeof(out.
 // FUN_10001510 @ ConcurrentUserLog.dll FUN_10001510: 0x7412, then the period (:2958), the shard index
 // (:2959) and the two [u16 len] strings (:2960, :2961) -- order as appended, width of the first
 // field CAPTURE_GATED (u16, see the header).
-dsf::Packet BuildGetConcurrentUserLog(uint16_t period, uint8_t shard_index, const std::string &begin_time,
+silkroad::net::Packet BuildGetConcurrentUserLog(uint16_t period, uint8_t shard_index, const std::string &begin_time,
                                       const std::string &end_time) {
-    dsf::Packet p;
+    silkroad::net::Packet p;
     p.opcode = kOpGetLog;
     PutU16(p.body, period);
     p.body.push_back(shard_index);
@@ -72,7 +72,7 @@ dsf::Packet BuildGetConcurrentUserLog(uint16_t period, uint8_t shard_index, cons
 // block (:3079 flag, :3083 record[0x26], :3232 flag), then the per-period block (:3382 flag, :3384
 // record[0x26], :3410 flag). Nothing else is read per row (FUN_10005ef0 only formats text). Trailing bytes
 // are not read by retail and are accepted.
-bool ParseGetConcurrentUserLog(const dsf::Packet &pkt, GetConcurrentUserLogResult &out, std::string &why) {
+bool ParseGetConcurrentUserLog(const silkroad::net::Packet &pkt, GetConcurrentUserLogResult &out, std::string &why) {
     out = GetConcurrentUserLogResult();
     why.clear();
     if (pkt.opcode != kOpLogResult) {

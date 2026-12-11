@@ -16,8 +16,8 @@ void Put16(std::vector<uint8_t>& v, uint16_t x) {
     v.push_back(static_cast<uint8_t>(x & 0xff));
     v.push_back(static_cast<uint8_t>((x >> 8) & 0xff));
 }
-dsf::Packet Make(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Make(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
@@ -27,19 +27,19 @@ bool IsProbeable(int state) { return state == kSmcStateOperating || state == kSm
 
 }  // namespace
 
-dsf::Packet BuildFacultyPoll(uint16_t node_id) { std::vector<uint8_t> b; Put16(b, node_id); return Make(kSmcOpFacultyPoll, b); }
-dsf::Packet BuildPerfPoll(uint16_t machine_node_id) { std::vector<uint8_t> b; Put16(b, machine_node_id); return Make(kSmcOpPerfPoll, b); }
-dsf::Packet BuildShardServiceListRequest() { return Make(kSmcOpShardServiceList, {}); }
-dsf::Packet BuildLaunchRequest(uint16_t node_id) { std::vector<uint8_t> b; Put16(b, node_id); return Make(kSmcOpLaunch, b); }
-dsf::Packet BuildShutdownRequest(uint16_t node_id, bool forced) {
+silkroad::net::Packet BuildFacultyPoll(uint16_t node_id) { std::vector<uint8_t> b; Put16(b, node_id); return Make(kSmcOpFacultyPoll, b); }
+silkroad::net::Packet BuildPerfPoll(uint16_t machine_node_id) { std::vector<uint8_t> b; Put16(b, machine_node_id); return Make(kSmcOpPerfPoll, b); }
+silkroad::net::Packet BuildShardServiceListRequest() { return Make(kSmcOpShardServiceList, {}); }
+silkroad::net::Packet BuildLaunchRequest(uint16_t node_id) { std::vector<uint8_t> b; Put16(b, node_id); return Make(kSmcOpLaunch, b); }
+silkroad::net::Packet BuildShutdownRequest(uint16_t node_id, bool forced) {
     std::vector<uint8_t> b; Put16(b, node_id);
     return Make(forced ? kSmcOpForcedShutdown : kSmcOpShutdown, b);
 }
-dsf::Packet BuildServiceTypeChange(uint16_t shard_id, uint8_t service_type) {
+silkroad::net::Packet BuildServiceTypeChange(uint16_t shard_id, uint8_t service_type) {
     std::vector<uint8_t> b; Put16(b, shard_id); b.push_back(service_type);
     return Make(kSmcOpServiceType, b);
 }
-std::optional<dsf::Packet> BuildShardNameChange(uint16_t shard_id, const std::string& name) {
+std::optional<silkroad::net::Packet> BuildShardNameChange(uint16_t shard_id, const std::string& name) {
     if (name.size() > kSmcMaxShardNameBytes) return std::nullopt;
     std::vector<uint8_t> b;
     Put16(b, shard_id);
@@ -49,8 +49,8 @@ std::optional<dsf::Packet> BuildShardNameChange(uint16_t shard_id, const std::st
     return Make(kSmcOpShardConfig, b);
 }
 
-std::vector<dsf::Packet> FacultySweep(std::vector<SmcNode>& nodes) {
-    std::vector<dsf::Packet> out;
+std::vector<silkroad::net::Packet> FacultySweep(std::vector<SmcNode>& nodes) {
+    std::vector<silkroad::net::Packet> out;
     for (SmcNode& n : nodes) {
         if (n.kind != SmcModuleKind::Other) continue;       // skipped by name: GM / Certification / MM
         if (IsProbeable(n.state)) {
@@ -63,15 +63,15 @@ std::vector<dsf::Packet> FacultySweep(std::vector<SmcNode>& nodes) {
     return out;
 }
 
-std::vector<dsf::Packet> PerfSweep(const std::vector<SmcNode>& machines) {
-    std::vector<dsf::Packet> out;
+std::vector<silkroad::net::Packet> PerfSweep(const std::vector<SmcNode>& machines) {
+    std::vector<silkroad::net::Packet> out;
     for (const SmcNode& m : machines) {
         if (IsProbeable(m.state)) out.push_back(BuildPerfPoll(m.id));
     }
     return out;
 }
 
-std::vector<dsf::Packet> PluginInitFrames() { return {BuildShardServiceListRequest()}; }
+std::vector<silkroad::net::Packet> PluginInitFrames() { return {BuildShardServiceListRequest()}; }
 
 const char* SmcRefusalText(SmcRefusal r) {
     switch (r) {
@@ -127,7 +127,7 @@ SmcRefusal CheckRoute(const SmcNode& node, const std::vector<SmcNode>& all, cons
 }  // namespace
 
 SmcRefusal PrepareLaunch(const SmcNode& node, const std::vector<SmcNode>& all, SmcCommandWatchdogs& wd,
-                         uint32_t now_ms, dsf::Packet& out) {
+                         uint32_t now_ms, silkroad::net::Packet& out) {
     if (!IsOffline(node.state)) return SmcRefusal::NotOffline;
     const SmcRefusal r = CheckRoute(node, all, wd);
     if (r != SmcRefusal::None) return r;
@@ -137,7 +137,7 @@ SmcRefusal PrepareLaunch(const SmcNode& node, const std::vector<SmcNode>& all, S
 }
 
 SmcRefusal PrepareShutdown(const SmcNode& node, const std::vector<SmcNode>& all, SmcCommandWatchdogs& wd,
-                           uint32_t now_ms, bool forced, dsf::Packet& out) {
+                           uint32_t now_ms, bool forced, silkroad::net::Packet& out) {
     if (IsOffline(node.state)) return SmcRefusal::AlreadyOffline;
     if (node.kind != SmcModuleKind::Other) return SmcRefusal::IllegalServerModule;
     const SmcRefusal r = CheckRoute(node, all, wd);
@@ -164,8 +164,8 @@ void PutU32(std::vector<uint8_t> &b, uint32_t v) {
     for (int s = 0; s < 32; s += 8) b.push_back(static_cast<uint8_t>(v >> s));
 }
 
-dsf::Packet Make(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Make(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
@@ -209,13 +209,13 @@ private:
     size_t pos_ = 0;
 };
 
-bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
+bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &why) {
     if (pkt.opcode == want) return true;
     why = "wrong opcode";
     return false;
 }
 
-bool ParseRaw(const dsf::Packet &pkt, uint16_t want, RawAnswer &out, std::string &why) {
+bool ParseRaw(const silkroad::net::Packet &pkt, uint16_t want, RawAnswer &out, std::string &why) {
     if (!ExpectOpcode(pkt, want, why)) return false;
     out.body = pkt.body;
     return true;
@@ -227,7 +227,7 @@ bool ParseRaw(const dsf::Packet &pkt, uint16_t want, RawAnswer &out, std::string
 
 // ServerControl.dll FUN_10010830 -- opcode, then the byte (1 start / 2 stop, :7330-:7336) via FUN_10010830(auStack_5d),
 // then the row's leading ushort (the node id) via FUN_10010830(puVar1). Two appends: [u8][u16].
-dsf::Packet BuildServiceStartStop(bool start, uint16_t node_id) {
+silkroad::net::Packet BuildServiceStartStop(bool start, uint16_t node_id) {
     std::vector<uint8_t> b;
     PutU8(b, start ? kServiceStart : kServiceStop);
     PutU16(b, node_id);
@@ -235,7 +235,7 @@ dsf::Packet BuildServiceStartStop(bool start, uint16_t node_id) {
 }
 
 // ServerControl.dll FUN_10010830 -- shard (FUN_10010830(pvVar1)), mode byte 1 (auStack_101[0] = 1), then the value append.
-dsf::Packet BuildShardMaxUser(uint16_t shard_id, uint16_t max_user) {
+silkroad::net::Packet BuildShardMaxUser(uint16_t shard_id, uint16_t max_user) {
     std::vector<uint8_t> b;
     PutU16(b, shard_id);
     PutU8(b, kShardModeMaxUser);
@@ -244,17 +244,17 @@ dsf::Packet BuildShardMaxUser(uint16_t shard_id, uint16_t max_user) {
 }
 
 // ServerControl.dll -- the menu case sets only the opcode; the alloc is followed directly by the send.
-dsf::Packet BuildRefreshArticle() { return Make(kOpRefreshArticle, {}); }
-dsf::Packet BuildRefreshFranchiseIp() { return Make(kOpRefreshFranchise, {}); }
+silkroad::net::Packet BuildRefreshArticle() { return Make(kOpRefreshArticle, {}); }
+silkroad::net::Packet BuildRefreshFranchiseIp() { return Make(kOpRefreshFranchise, {}); }
 
 // ServerControl.dll FUN_10010830 (FUN_10010830(&param_1), the command, a uint) and :7630-:7640 (the count, an int that holds
 // `(end - begin) >> 2`, then one append of each int of the std::vector<int>). The `== 2` branch (:7584) sends nothing
 // more (it goes straight to the relay at :7597).
-dsf::Packet BuildSuspectUserRequest(uint32_t command, const std::vector<uint32_t> &jids) {
+silkroad::net::Packet BuildSuspectUserRequest(uint32_t command, const std::vector<uint32_t> &jids) {
     std::vector<uint8_t> b;
     PutU32(b, command);
     if (command != kSuspectShow) {
-        if (jids.size() > (kMaxFrameBody - 8) / 4) return dsf::Packet{};
+        if (jids.size() > (kMaxFrameBody - 8) / 4) return silkroad::net::Packet{};
         PutU32(b, static_cast<uint32_t>(jids.size()));
         for (uint32_t jid : jids) PutU32(b, jid);
     }
@@ -263,33 +263,33 @@ dsf::Packet BuildSuspectUserRequest(uint32_t command, const std::vector<uint32_t
 
 // ---- answers -----------------------------------------------------------------------------------------------
 
-bool ParseTopologyPush(const dsf::Packet &pkt, RawAnswer &out, std::string &why) {   // :13164 -> FUN_10011640 (:13332)
+bool ParseTopologyPush(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why) {   // :13164 -> FUN_10011640 (:13332)
     return ParseRaw(pkt, kOpTopologyPush, out, why);
 }
-bool ParseFacultyAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why) {   // :13163
+bool ParseFacultyAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why) {   // :13163
     return ParseRaw(pkt, kOpFacultyAnswer, out, why);
 }
-bool ParseLaunchAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why) {   // :13165
+bool ParseLaunchAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why) {   // :13165
     return ParseRaw(pkt, kOpLaunchAnswer, out, why);
 }
-bool ParseShutdownAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why) {   // :13166
+bool ParseShutdownAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why) {   // :13166
     return ParseRaw(pkt, kOpShutdownAnswer, out, why);
 }
-bool ParsePerfAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why) {   // :13169
+bool ParsePerfAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why) {   // :13169
     return ParseRaw(pkt, kOpPerfAnswer, out, why);
 }
-bool ParseServiceTypeAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why) {   // :13174
+bool ParseServiceTypeAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why) {   // :13174
     return ParseRaw(pkt, kOpServiceTypeAnswer, out, why);
 }
-bool ParseArticleAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why) {   // :13170
+bool ParseArticleAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why) {   // :13170
     return ParseRaw(pkt, kOpArticleAnswer, out, why);
 }
-bool ParseForcedShutdownAnswer(const dsf::Packet &pkt, RawAnswer &out, std::string &why) {   // :13167
+bool ParseForcedShutdownAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why) {   // :13167
     return ParseRaw(pkt, kOpForcedShutdownAnswer, out, why);
 }
 
 // ServerControl.dll FUN_10012ac0 -- four reads, each FUN_10012ac0 (u8) x3 then FUN_10012b80 (u16), all up front.
-bool ParseServiceAnswer(const dsf::Packet &pkt, ServiceAnswer &out, std::string &why) {
+bool ParseServiceAnswer(const silkroad::net::Packet &pkt, ServiceAnswer &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpServiceAnswer, why)) return false;
     Reader r(pkt.body);
     ServiceAnswer a;
@@ -302,7 +302,7 @@ bool ParseServiceAnswer(const dsf::Packet &pkt, ServiceAnswer &out, std::string 
 }
 
 // ServerControl.dll FUN_10011f60 (FUN_10011f60).
-bool ParseShardDataAnswer(const dsf::Packet &pkt, ShardDataAnswer &out, std::string &why) {
+bool ParseShardDataAnswer(const silkroad::net::Packet &pkt, ShardDataAnswer &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpShardDataAnswer, why)) return false;
     Reader r(pkt.body);
     ShardDataAnswer a;
@@ -330,7 +330,7 @@ bool ParseShardDataAnswer(const dsf::Packet &pkt, ShardDataAnswer &out, std::str
 }
 
 // ServerControl.dll FUN_10012170 (FUN_10012170).
-bool ParseShardServiceList(const dsf::Packet &pkt, ShardServiceList &out, std::string &why) {
+bool ParseShardServiceList(const silkroad::net::Packet &pkt, ShardServiceList &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpShardServiceListAnswer, why)) return false;
     Reader r(pkt.body);
     ShardServiceList a;
@@ -360,7 +360,7 @@ bool ParseShardServiceList(const dsf::Packet &pkt, ShardServiceList &out, std::s
 }
 
 // ServerControl.dll FUN_10011ee0 (FUN_10011ee0).
-bool ParseFranchiseAnswer(const dsf::Packet &pkt, FranchiseAnswer &out, std::string &why) {
+bool ParseFranchiseAnswer(const silkroad::net::Packet &pkt, FranchiseAnswer &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpFranchiseAnswer, why)) return false;
     Reader r(pkt.body);
     FranchiseAnswer a;
@@ -377,7 +377,7 @@ bool ParseFranchiseAnswer(const dsf::Packet &pkt, FranchiseAnswer &out, std::str
 }
 
 // ServerControl.dll FUN_100124d0 (FUN_100124d0).
-bool ParseSuspectUserAnswer(const dsf::Packet &pkt, SuspectUserAnswer &out, std::string &why) {
+bool ParseSuspectUserAnswer(const silkroad::net::Packet &pkt, SuspectUserAnswer &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpSuspectUserAnswer, why)) return false;
     Reader r(pkt.body);
     SuspectUserAnswer a;

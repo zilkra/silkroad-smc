@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 namespace smc {
 namespace sr_statistics {
@@ -62,7 +62,7 @@ struct StatisticsQuery {
     std::string date1;          // kinds 3, 8, 0xd ([u16 len], FUN_1000f850 :3599/:3624/:3654)
     std::string date2;          // kinds 8, 0xd
 };
-dsf::Packet BuildStatisticsQuery(const StatisticsQuery &q);
+silkroad::net::Packet BuildStatisticsQuery(const StatisticsQuery &q);
 
 // ---- answer -------------------------------------------------------------------------------------
 // 0x8005, handler FUN_100040c0 (:4620-4640): [u8 result]. result == 2 is the query failure and is followed
@@ -87,7 +87,7 @@ struct ReportResult {
     uint8_t kind = 0;
     std::vector<ReportRow> rows;
 };
-bool ParseReport(const dsf::Packet &pkt, ReportResult &out, std::string &why);
+bool ParseReport(const silkroad::net::Packet &pkt, ReportResult &out, std::string &why);
 
 // The record size per kind: the literal `FUN_1001e200(dest,n)` argument of that kind's loop (:3777, :3791,
 // :3808, :3853, :3870, :3886, :3904, :3920, :4003, :4130, :4144, :4174, :4247). 0 means "the switch has no
@@ -99,7 +99,7 @@ struct RelayError {
     uint16_t body_id = 0;
     uint16_t opcode = 0;
 };
-bool ParseRelayError(const dsf::Packet &pkt, RelayError &out, std::string &why);
+bool ParseRelayError(const silkroad::net::Packet &pkt, RelayError &out, std::string &why);
 
 }  // namespace sr_statistics
 }  // namespace smc

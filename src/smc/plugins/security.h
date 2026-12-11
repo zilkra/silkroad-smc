@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 namespace smc {
 namespace security {
@@ -84,49 +84,49 @@ constexpr size_t kMaxQueryText       = 128;
 // ---- requests ----------------------------------------------------------------------------------------------
 // CAPTURE_GATED: width/order from our GlobalManager reader, console export loses the width register
 // 0x7300: [u16 len]name[u16 len]description -- two FUN_10003a20 string appends (Security.dll FUN_10003a20).
-dsf::Packet BuildAddDescription(const std::string &name, const std::string &description);
+silkroad::net::Packet BuildAddDescription(const std::string &name, const std::string &description);
 
 // CAPTURE_GATED: width/order from our GlobalManager reader, console export loses the width register
 // 0x7301: [u32 description id] -- one FUN_10002d80 append of the selected row (Security.dll FUN_10002d80). The width is the
 // peer's u32 reader (sub_446fc0 "ID:u32", GlobalManager.exe.bn.c) and matches the row's
 // leading int that the delete guard compares (:3387 `*(int *)(...) == *piVar8`).
-dsf::Packet BuildDeleteDescription(uint32_t description_id);
+silkroad::net::Packet BuildDeleteDescription(uint32_t description_id);
 
 // CAPTURE_GATED: width/order from our GlobalManager reader, console export loses the width register
 // 0x7304: [u8 group id][u32 description id] -- two FUN_10002d80 appends of the two list selections
 // (Security.dll). Field order and widths are the peer's reader: sub_4474d0 "GroupID:u8, DescID:u32"
 // -- the group byte first, exactly like sub_447650.
-dsf::Packet BuildAssignDescription(uint8_t group_id, uint32_t description_id);
+silkroad::net::Packet BuildAssignDescription(uint8_t group_id, uint32_t description_id);
 
 // CAPTURE_GATED: width/order from our GlobalManager reader, console export loses the width register
 // 0x7305: [u8 group id][u32 description id] -- two byte-adjacent appends, `FUN_10002d80(unaff_ESI)` and
 // `FUN_10002d80((int)unaff_ESI + 1)` (Security.dll FUN_10002d80): a packed {u8 group; u32 desc} source, matching the
 // peer's sub_447650 reader.
-dsf::Packet BuildUnassignDescription(uint8_t group_id, uint32_t description_id);
+silkroad::net::Packet BuildUnassignDescription(uint8_t group_id, uint32_t description_id);
 
 // CAPTURE_GATED: width/order from our GlobalManager reader, console export loses the width register
 // 0x7307: [u32 description id][u16 len]description -- one raw append of the row plus one string append
 // (Security.dll); the peer reads u32 then a string (sub_4477d0).
-dsf::Packet BuildEditDescription(uint32_t description_id, const std::string &description);
+silkroad::net::Packet BuildEditDescription(uint32_t description_id, const std::string &description);
 
 // 0x7400: [u16 len]query -- one FUN_10003a20 append of the dialog's query statement (Security.dll FUN_10003a20).
-dsf::Packet BuildQueryUsers(const std::string &query);
+silkroad::net::Packet BuildQueryUsers(const std::string &query);
 
 // CAPTURE_GATED: width/order from our GlobalManager reader, console export loses the width register
 // 0x7401: the 0x206-byte dialog record verbatim -- one FUN_10002d80 append of the record the dialog filled
 // (Security.dll; the record is `_memset(...,0x206)` at :4535 and the answer record is also 0x206, :5203).
 // The peer needs exactly one record. Empty packet unless record.size() == 0x206.
-dsf::Packet BuildAddUser(const std::vector<uint8_t> &record);
+silkroad::net::Packet BuildAddUser(const std::vector<uint8_t> &record);
 
 // CAPTURE_GATED: width/order from our GlobalManager reader, console export loses the width register
 // 0x7402: [u32 user id] -- one append of the selection's leading int (Security.dll); the peer reads one u32
 //
-dsf::Packet BuildDeleteUser(uint32_t user_id);
+silkroad::net::Packet BuildDeleteUser(uint32_t user_id);
 
 // CAPTURE_GATED: width/order from our GlobalManager reader, console export loses the width register
 // 0x7403: the 0x206-byte dialog record verbatim, same site as 0x7401 (Security.dll). Password change
 // (dialog mode 2, :5409) and group change (mode 1, :5413) differ only inside the record.
-dsf::Packet BuildChangeUser(const std::vector<uint8_t> &record);
+silkroad::net::Packet BuildChangeUser(const std::vector<uint8_t> &record);
 
 // ---- answers -----------------------------------------------------------------------------------------------
 // The seven 0xb30x slots share &LAB_10001ae0, which the export never decompiled, so the body is opaque to the
@@ -136,11 +136,11 @@ dsf::Packet BuildChangeUser(const std::vector<uint8_t> &record);
 struct RawResult {
     std::vector<uint8_t> body;
 };
-bool ParseAddDescriptionResult(const dsf::Packet &pkt, RawResult &out, std::string &why);      // 0xb300
-bool ParseDeleteDescriptionResult(const dsf::Packet &pkt, RawResult &out, std::string &why);   // 0xb301
-bool ParseAssignDescriptionResult(const dsf::Packet &pkt, RawResult &out, std::string &why);   // 0xb304
-bool ParseUnassignDescriptionResult(const dsf::Packet &pkt, RawResult &out, std::string &why); // 0xb305
-bool ParseEditDescriptionResult(const dsf::Packet &pkt, RawResult &out, std::string &why);     // 0xb307
+bool ParseAddDescriptionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);      // 0xb300
+bool ParseDeleteDescriptionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);   // 0xb301
+bool ParseAssignDescriptionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);   // 0xb304
+bool ParseUnassignDescriptionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why); // 0xb305
+bool ParseEditDescriptionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);     // 0xb307
 
 // 0x3306 "security description data refreshed" push: the handler reads nothing at all and only refreshes the lists
 // and logs "security description data ^4refreshed" (Security.dll), so every body is acceptable and its
@@ -148,7 +148,7 @@ bool ParseEditDescriptionResult(const dsf::Packet &pkt, RawResult &out, std::str
 struct DescriptionRefreshed {
     size_t body_size = 0;
 };
-bool ParseDescriptionRefreshed(const dsf::Packet &pkt, DescriptionRefreshed &out, std::string &why);
+bool ParseDescriptionRefreshed(const silkroad::net::Packet &pkt, DescriptionRefreshed &out, std::string &why);
 
 // One 0x206 console-user record of the 0xb400 page. Kept verbatim: only the offsets above are used by the export.
 struct UserRecord {
@@ -168,7 +168,7 @@ struct UserListResult {
     std::vector<UserRecord> records;
     bool refused() const { return result == kResultFailure; }
 };
-bool ParseUserList(const dsf::Packet &pkt, UserListResult &out, std::string &why);
+bool ParseUserList(const silkroad::net::Packet &pkt, UserListResult &out, std::string &why);
 
 // 0xb401 / 0xb402 / 0xb403, one shape: [u8 result]; result == 2 -> [u8 error code] (:5250-:5258, :5279-:5287,
 // :5308-:5316). Trailing bytes are ignored.
@@ -177,9 +177,9 @@ struct AccountResult {
     uint8_t error_code = 0;   // meaningful when result == kResultFailure
     bool failed() const { return result == kResultFailure; }
 };
-bool ParseAddUserResult(const dsf::Packet &pkt, AccountResult &out, std::string &why);      // 0xb401
-bool ParseDeleteUserResult(const dsf::Packet &pkt, AccountResult &out, std::string &why);   // 0xb402
-bool ParseChangeUserResult(const dsf::Packet &pkt, AccountResult &out, std::string &why);   // 0xb403
+bool ParseAddUserResult(const silkroad::net::Packet &pkt, AccountResult &out, std::string &why);      // 0xb401
+bool ParseDeleteUserResult(const silkroad::net::Packet &pkt, AccountResult &out, std::string &why);   // 0xb402
+bool ParseChangeUserResult(const silkroad::net::Packet &pkt, AccountResult &out, std::string &why);   // 0xb403
 
 }  // namespace security
 

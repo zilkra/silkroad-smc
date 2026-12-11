@@ -94,8 +94,8 @@ void PutId(std::vector<uint8_t> &b, uint32_t id) { PutU32(b, id); }
 // FUN_10002170 @ Notice.dll FUN_10002170: 0x7207, content id, subject, text. The first field is ONE byte: the retail
 // GlobalManager reads it with the u8 reader (GlobalManager.exe.bn.c sub_449a90 -> sub_411110, :94557-94633) and
 // answers 0xb207 (live check 2026-12-11). Notice.dll's own append width is not shown by its export.
-dsf::Packet BuildAddNotice(uint8_t content_id, const std::string &subject, const std::string &text) {
-    dsf::Packet p;
+silkroad::net::Packet BuildAddNotice(uint8_t content_id, const std::string &subject, const std::string &text) {
+    silkroad::net::Packet p;
     p.opcode = kOpAddNotice;
     p.body.push_back(content_id);
     PutStr(p.body, subject);
@@ -104,8 +104,8 @@ dsf::Packet BuildAddNotice(uint8_t content_id, const std::string &subject, const
 }
 
 // FUN_10001f80 @ Notice.dll FUN_10001f80: 0x7209, id, subject, text.
-dsf::Packet BuildEditNotice(uint32_t id, const std::string &subject, const std::string &text) {
-    dsf::Packet p;
+silkroad::net::Packet BuildEditNotice(uint32_t id, const std::string &subject, const std::string &text) {
+    silkroad::net::Packet p;
     p.opcode = kOpEditNotice;
     PutId(p.body, id);
     PutStr(p.body, subject);
@@ -114,8 +114,8 @@ dsf::Packet BuildEditNotice(uint32_t id, const std::string &subject, const std::
 }
 
 // The delete branch @ Notice.dll: 0x7208, id only.
-dsf::Packet BuildDeleteNotice(uint32_t id) {
-    dsf::Packet p;
+silkroad::net::Packet BuildDeleteNotice(uint32_t id) {
+    silkroad::net::Packet p;
     p.opcode = kOpDeleteNotice;
     PutId(p.body, id);
     return p;
@@ -124,8 +124,8 @@ dsf::Packet BuildDeleteNotice(uint32_t id) {
 // The request is [u8 content id]: GlobalManager.exe.bn.c sub_449a20 (:94536-94553) reads one byte and selects
 // "_Notice where ContentID = %d". An empty body made the retail GlobalManager close the session (live check
 // 2026-12-11); with the byte it answers 0xb206.
-dsf::Packet BuildListNotices(uint8_t content_id) {
-    dsf::Packet p;
+silkroad::net::Packet BuildListNotices(uint8_t content_id) {
+    silkroad::net::Packet p;
     p.opcode = kOpListNotices;
     p.body.push_back(content_id);
     return p;
@@ -133,7 +133,7 @@ dsf::Packet BuildListNotices(uint8_t content_id) {
 
 // FUN_10001420 @ Notice.dll FUN_10001420: result u8 (:2830), then more u8 (:2837) and per row id u32
 // (:2857), flag u8 (:2858), subject (:2859), text (:2860), 16-byte EditDate (:2861), more u8 (:2872).
-bool ParseNoticeList(const dsf::Packet &pkt, NoticeListResult &out, std::string &why) {
+bool ParseNoticeList(const silkroad::net::Packet &pkt, NoticeListResult &out, std::string &why) {
     out = NoticeListResult();
     why.clear();
     if (pkt.opcode != kOpNoticeList) {
@@ -180,7 +180,7 @@ namespace {
 
 // CAPTURE_GATED: the three write-answer bodies were not decompiled (:2741-:2743). Lenient and not a
 // retail claim: any body is accepted; body[0], when present, is reported as `result`.
-bool ParseWriteResult(const dsf::Packet &pkt, uint16_t opcode_a, uint16_t opcode_b, NoticeWriteResult &out,
+bool ParseWriteResult(const silkroad::net::Packet &pkt, uint16_t opcode_a, uint16_t opcode_b, NoticeWriteResult &out,
                       std::string &why) {
     out = NoticeWriteResult();
     why.clear();
@@ -199,15 +199,15 @@ bool ParseWriteResult(const dsf::Packet &pkt, uint16_t opcode_a, uint16_t opcode
 
 } // namespace
 
-bool ParseAddNoticeResult(const dsf::Packet &pkt, NoticeWriteResult &out, std::string &why) {
+bool ParseAddNoticeResult(const silkroad::net::Packet &pkt, NoticeWriteResult &out, std::string &why) {
     return ParseWriteResult(pkt, kOpAddResult, kOpAddResult, out, why);
 }
 
-bool ParseEditNoticeResult(const dsf::Packet &pkt, NoticeWriteResult &out, std::string &why) {
+bool ParseEditNoticeResult(const silkroad::net::Packet &pkt, NoticeWriteResult &out, std::string &why) {
     return ParseWriteResult(pkt, kOpEditAnswer, kOpDeleteAnswer, out, why);
 }
 
-bool ParseDeleteNoticeResult(const dsf::Packet &pkt, NoticeWriteResult &out, std::string &why) {
+bool ParseDeleteNoticeResult(const silkroad::net::Packet &pkt, NoticeWriteResult &out, std::string &why) {
     return ParseWriteResult(pkt, kOpDeleteAnswer, kOpEditAnswer, out, why);
 }
 

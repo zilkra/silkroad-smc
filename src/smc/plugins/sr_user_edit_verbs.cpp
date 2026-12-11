@@ -158,7 +158,7 @@ std::vector<Part> BytesToParts(const std::vector<uint8_t> &bytes) {
 
 struct Answer {
     bool got = false;
-    dsf::Packet pkt;
+    silkroad::net::Packet pkt;
 };
 
 std::shared_ptr<Answer> WaitFor(Link &link, const std::vector<uint16_t> &ops, int timeout_ms) {
@@ -166,7 +166,7 @@ std::shared_ptr<Answer> WaitFor(Link &link, const std::vector<uint16_t> &ops, in
     HandlerScope scope(link);   // Off for every opcode once the wait is over
     for (uint16_t op : ops) {
         scope.Add(op);
-        link.On(op, [state](const dsf::Packet &p) {
+        link.On(op, [state](const silkroad::net::Packet &p) {
             if (!state->got) {
                 state->got = true;
                 state->pkt = p;
@@ -180,7 +180,7 @@ std::shared_ptr<Answer> WaitFor(Link &link, const std::vector<uint16_t> &ops, in
     return state;
 }
 
-int PrintEditAnswer(const dsf::Packet &pkt, bool json, std::ostream &out) {
+int PrintEditAnswer(const silkroad::net::Packet &pkt, bool json, std::ostream &out) {
     if (pkt.opcode == kOpRelayError) {
         RelayError f;
         std::string why;
@@ -229,7 +229,7 @@ int PrintEditAnswer(const dsf::Packet &pkt, bool json, std::ostream &out) {
 
 // Sends one relayed 0x4007 edit and prints its answer.
 int RunRelayed(Link &link, const std::vector<std::string> &args, std::ostream &out, uint16_t body_id,
-               const dsf::Packet &inner) {
+               const silkroad::net::Packet &inner) {
     const bool json = HasFlag(args, "--json");
     if (inner.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "the request does not fit its field widths", 1);
@@ -327,7 +327,7 @@ void RegisterSrUserEditVerbs() {
         if (a.size() > 4 && !PickHex(a, 4, usage, tail_bytes, out)) return 2;
         // The confirmed delete (:14177-:14181) has no tail; the full-record variant (:14228-:14240) has
         // eight CAPTURE_GATED fields, which the caller supplies as hex bytes.
-        const dsf::Packet req =
+        const silkroad::net::Packet req =
             tail_bytes.empty() ? BuildCharDelete(sel1, sel2, name)
                                : BuildCharDeleteFull(sel1, sel2, name, BytesToParts(tail_bytes));
         return RunRelayed(link, args, out, body_id, req);
@@ -490,7 +490,7 @@ void RegisterSrUserEditVerbs() {
         std::vector<uint8_t> body;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
         if (!PickHex(a, 1, usage, body, out)) return 2;
-        dsf::Packet inner;
+        silkroad::net::Packet inner;
         inner.opcode = kInnerEdit;
         inner.body = body;
         return RunRelayed(link, args, out, body_id, inner);

@@ -80,7 +80,7 @@ private:
     size_t pos_ = 0;
 };
 
-bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
+bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &why) {
     if (pkt.opcode == want) return true;
     why = "wrong opcode";
     return false;
@@ -93,20 +93,20 @@ bool ExpectOpcode(const dsf::Packet &pkt, uint16_t want, std::string &why) {
 // SR_UserPunishment.dll (register) and :5909-5923 (update) -- the same payload:
 // u8 job, u32 serialNo, u32 userJid, u8 blockType, [u16 len]template, u16 shardId, five strings,
 // four 16-byte date fields.
-dsf::Packet BuildPunishmentChange(const PunishmentChange &change) {
-    dsf::Packet p;
+silkroad::net::Packet BuildPunishmentChange(const PunishmentChange &change) {
+    silkroad::net::Packet p;
     p.opcode = kInnerPunishmentChange;
     PutU8(p.body, change.job);
     PutU32(p.body, change.serial_no);
     PutU32(p.body, change.user_jid);
     PutU8(p.body, change.block_type);
-    if (!PutStr(p.body, change.template_text)) return dsf::Packet{};
+    if (!PutStr(p.body, change.template_text)) return silkroad::net::Packet{};
     PutU16(p.body, change.shard_id);
-    if (!PutStr(p.body, change.text1)) return dsf::Packet{};
-    if (!PutStr(p.body, change.text2)) return dsf::Packet{};
-    if (!PutStr(p.body, change.text3)) return dsf::Packet{};
-    if (!PutStr(p.body, change.text4)) return dsf::Packet{};
-    if (!PutStr(p.body, change.text5)) return dsf::Packet{};
+    if (!PutStr(p.body, change.text1)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, change.text2)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, change.text3)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, change.text4)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, change.text5)) return silkroad::net::Packet{};
     for (const auto &date : change.dates) {
         p.body.insert(p.body.end(), date.begin(), date.end());
     }
@@ -114,18 +114,18 @@ dsf::Packet BuildPunishmentChange(const PunishmentChange &change) {
 }
 
 // 0x600D framing (console-session.md d1): announce [01][u16 chunks][u16 opcode], data [00][bytes].
-std::vector<dsf::Packet> MassiveFrames(const dsf::Packet &inner) {
-    std::vector<dsf::Packet> frames;
+std::vector<silkroad::net::Packet> MassiveFrames(const silkroad::net::Packet &inner) {
+    std::vector<silkroad::net::Packet> frames;
     const size_t chunks = inner.body.empty() ? 0 : (inner.body.size() + kMassiveChunk - 1) / kMassiveChunk;
     if (chunks > 0xffff) return frames;
-    dsf::Packet announce;
+    silkroad::net::Packet announce;
     announce.opcode = 0x600d;
     PutU8(announce.body, 0x01);
     PutU16(announce.body, static_cast<uint16_t>(chunks));
     PutU16(announce.body, inner.opcode);
     frames.push_back(announce);
     for (size_t i = 0; i < chunks; ++i) {
-        dsf::Packet chunk;
+        silkroad::net::Packet chunk;
         chunk.opcode = 0x600d;
         PutU8(chunk.body, 0x00);
         const size_t end = std::min(inner.body.size(), i * kMassiveChunk + kMassiveChunk);
@@ -136,19 +136,19 @@ std::vector<dsf::Packet> MassiveFrames(const dsf::Packet &inner) {
 }
 
 // SR_UserPunishment.dll -- 0x7407: one [u16 len] user id.
-dsf::Packet BuildPunishmentQuery(const std::string &user_id) {
-    dsf::Packet p;
+silkroad::net::Packet BuildPunishmentQuery(const std::string &user_id) {
+    silkroad::net::Packet p;
     p.opcode = kOpPunishmentQuery;
-    if (!PutStr(p.body, user_id)) return dsf::Packet{};
+    if (!PutStr(p.body, user_id)) return silkroad::net::Packet{};
     return p;
 }
 
 // SR_UserPunishment.dll -- 0x7405: one byte then the [u16 len] query.
-dsf::Packet BuildUserListQuery(uint8_t flag, const std::string &query) {
-    dsf::Packet p;
+silkroad::net::Packet BuildUserListQuery(uint8_t flag, const std::string &query) {
+    silkroad::net::Packet p;
     p.opcode = kOpUserListQuery;
     PutU8(p.body, flag);
-    if (!PutStr(p.body, query)) return dsf::Packet{};
+    if (!PutStr(p.body, query)) return silkroad::net::Packet{};
     return p;
 }
 
@@ -156,7 +156,7 @@ dsf::Packet BuildUserListQuery(uint8_t flag, const std::string &query) {
 
 // SR_UserPunishment.dll -- [u8 result]; on 1, [u32 userJid]; when it is not -1, five
 // strings, then (continuation byte, 0x84c record)* with the zero byte ending the page.
-bool ParsePunishmentList(const dsf::Packet &pkt, PunishmentListResult &out, std::string &why) {
+bool ParsePunishmentList(const silkroad::net::Packet &pkt, PunishmentListResult &out, std::string &why) {
     out = PunishmentListResult{};
     why.clear();
     if (!ExpectOpcode(pkt, kOpPunishmentList, why)) return false;
@@ -199,7 +199,7 @@ bool ParsePunishmentList(const dsf::Packet &pkt, PunishmentListResult &out, std:
 }
 
 // SR_UserPunishment.dll -- [u8 a][u8 b], then a third byte when a != 1.
-bool ParsePunishmentResult(const dsf::Packet &pkt, PunishmentResult &out, std::string &why) {
+bool ParsePunishmentResult(const silkroad::net::Packet &pkt, PunishmentResult &out, std::string &why) {
     out = PunishmentResult{};
     why.clear();
     if (!ExpectOpcode(pkt, kOpPunishmentResult, why)) return false;
@@ -220,7 +220,7 @@ bool ParsePunishmentResult(const dsf::Packet &pkt, PunishmentResult &out, std::s
 
 // SR_UserPunishment.dll -- [u8 status]; only status 1 reads (continuation byte,
 // 0xa5 record)* with the zero byte ending the page.
-bool ParseUserListPage(const dsf::Packet &pkt, PunishmentUserListResult &out, std::string &why) {
+bool ParseUserListPage(const silkroad::net::Packet &pkt, PunishmentUserListResult &out, std::string &why) {
     out = PunishmentUserListResult{};
     why.clear();
     if (!ExpectOpcode(pkt, kOpUserListPage, why)) return false;

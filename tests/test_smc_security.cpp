@@ -15,14 +15,14 @@ namespace {
 
 #define CHECK(c) check::is_true((c), "smc_security: " #c)
 
-dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
 }
 
-bool Bytes(const dsf::Packet &p, uint16_t op, const std::vector<uint8_t> &want) {
+bool Bytes(const silkroad::net::Packet &p, uint16_t op, const std::vector<uint8_t> &want) {
     return p.opcode == op && p.body == want;
 }
 
@@ -81,7 +81,7 @@ int run_smc_security_tests() {
         std::vector<uint8_t> record(smc::security::kUserRecordSize, 0);
         record[0] = 0x2a;   // jid low byte, so a copy is distinguishable from a re-serialization
         PutField(record, smc::security::kRecordUserId, "gm1");
-        const dsf::Packet p = smc::security::BuildAddUser(record);
+        const silkroad::net::Packet p = smc::security::BuildAddUser(record);
         CHECK(Bytes(p, 0x7401, record));
         CHECK(smc::security::BuildAddUser(std::vector<uint8_t>(smc::security::kUserRecordSize - 1, 0)).opcode == 0);
         CHECK(smc::security::BuildAddUser(std::vector<uint8_t>(smc::security::kUserRecordSize + 1, 0)).opcode == 0);
@@ -97,7 +97,7 @@ int run_smc_security_tests() {
         std::vector<uint8_t> record(smc::security::kUserRecordSize, 0);
         record[smc::security::kRecordSecPrimary] = 3;
         record[smc::security::kRecordSecContent] = 4;
-        const dsf::Packet p = smc::security::BuildChangeUser(record);
+        const silkroad::net::Packet p = smc::security::BuildChangeUser(record);
         CHECK(Bytes(p, 0x7403, record));
         CHECK(smc::security::BuildChangeUser(std::vector<uint8_t>(1, 0)).opcode == 0);
     }

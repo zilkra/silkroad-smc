@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 namespace smc::sr_user_punishment {
 
@@ -68,19 +68,19 @@ struct PunishmentChange {
     // CAPTURE_GATED: the fields inside a date block (the export only copies the picker structure).
     std::array<std::array<uint8_t, 16>, 4> dates{};
 };
-dsf::Packet BuildPunishmentChange(const PunishmentChange &change);
+silkroad::net::Packet BuildPunishmentChange(const PunishmentChange &change);
 
 // The 0x600d frames for an inner message (docs/console-session.md d1): announce
 // [01][u16 chunks][u16 inner opcode], then one data frame [00][<=4090 bytes] per chunk.
-std::vector<dsf::Packet> MassiveFrames(const dsf::Packet &inner);
+std::vector<silkroad::net::Packet> MassiveFrames(const silkroad::net::Packet &inner);
 
 // 0x7407, the punishments of one user id: one [u16 len][bytes] string (:4977-4979).
-dsf::Packet BuildPunishmentQuery(const std::string &user_id);
+silkroad::net::Packet BuildPunishmentQuery(const std::string &user_id);
 
 // 0x7405, the user list for a search string: one byte then the [u16 len][bytes] query (:8443-8445).
 // CAPTURE_GATED: the leading byte's meaning and value -- it is addressed as a byte slot but the value
 // stored into it earlier in FUN_1000a200 is not visible in the export (open question 3).
-dsf::Packet BuildUserListQuery(uint8_t flag, const std::string &query);
+silkroad::net::Packet BuildUserListQuery(uint8_t flag, const std::string &query);
 
 // ---- answers -------------------------------------------------------------------------------------
 
@@ -101,7 +101,7 @@ struct PunishmentListResult {
     bool parsed() const { return result == kPunishmentListOk; }
     bool user_found() const { return parsed() && user_jid != kPunishmentNoUserJid; }
 };
-bool ParsePunishmentList(const dsf::Packet &pkt, PunishmentListResult &out, std::string &why);
+bool ParsePunishmentList(const silkroad::net::Packet &pkt, PunishmentListResult &out, std::string &why);
 
 // 0xb408 register/update result (FUN_10006310 :5982-:6020): [u8 a][u8 b]; when a != 1 a third byte
 // follows with the job/reason index (:6020).
@@ -116,7 +116,7 @@ struct PunishmentResult {
     bool updated() const { return a == kPunishmentJobDone && b == kPunishmentJobUpdate; }
     bool failed() const { return a != kPunishmentJobDone; }
 };
-bool ParsePunishmentResult(const dsf::Packet &pkt, PunishmentResult &out, std::string &why);
+bool ParsePunishmentResult(const silkroad::net::Packet &pkt, PunishmentResult &out, std::string &why);
 
 // 0xb406 user-list page (FUN_1000a3c0 :8525-:8533): [u8 status]; only status == 1 reads a continuation
 // byte and then (0xa5 record, continuation byte)*; any other status ends the body there.
@@ -133,7 +133,7 @@ struct PunishmentUserListResult {
     std::vector<UserListRow> rows;
     bool page() const { return status == kUserListPageCheck; }
 };
-bool ParseUserListPage(const dsf::Packet &pkt, PunishmentUserListResult &out, std::string &why);
+bool ParseUserListPage(const silkroad::net::Packet &pkt, PunishmentUserListResult &out, std::string &why);
 
 // The `list --json` line (no trailing newline); JsonString supplies its own quotes.
 std::string UserListJson(const PunishmentUserListResult &res);

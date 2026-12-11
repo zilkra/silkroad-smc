@@ -6,7 +6,7 @@
 // Request 0x7412 goes straight to the GlobalManager over the console's own link (the plugin sends it
 // through its ISMNet, DAT_10081c90 @ :2951/:2962), so the caller uses Link::Send, not SendToShard.
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 #include <cstdint>
 #include <string>
@@ -18,7 +18,7 @@ namespace smc::concurrent_user_log {
 // CAPTURE_GATED: the period's width. The append at :2958 reads a stack slot the decompiler resolved to
 // `param_1`, so the export fixes neither the width nor even the identity of that slot (inventory open
 // question 1); 1-2 bytes are the shape the two combo indices suggest, and u16 is the best-supported width.
-dsf::Packet BuildGetConcurrentUserLog(uint16_t period, uint8_t shard_index, const std::string &begin_time,
+silkroad::net::Packet BuildGetConcurrentUserLog(uint16_t period, uint8_t shard_index, const std::string &begin_time,
                                       const std::string &end_time);
 
 // The 38-byte record: the ONLY per-row read between the u8 flags (FUN_10014c10(&rec,0x26) at :3083 in the
@@ -50,7 +50,7 @@ struct GetConcurrentUserLogResult {
 
 // False with a reason on a wrong opcode or a truncated body (a header, flag or record the handler would
 // read past the end). Bytes after the period block are accepted, as retail reads leniently.
-bool ParseGetConcurrentUserLog(const dsf::Packet &pkt, GetConcurrentUserLogResult &out, std::string &why);
+bool ParseGetConcurrentUserLog(const silkroad::net::Packet &pkt, GetConcurrentUserLogResult &out, std::string &why);
 
 
 // Opcodes the codec and the verbs both use (one copy, shared here).

@@ -31,7 +31,7 @@ namespace {
 
 struct AnswerState {
     bool got = false;
-    dsf::Packet pkt;
+    silkroad::net::Packet pkt;
 };
 
 std::shared_ptr<AnswerState> WaitFor(Link &link, const std::vector<uint16_t> &ops, int timeout_ms) {
@@ -39,7 +39,7 @@ std::shared_ptr<AnswerState> WaitFor(Link &link, const std::vector<uint16_t> &op
     HandlerScope scope(link);   // Off for every opcode once the wait is over
     for (uint16_t op : ops) {
         scope.Add(op);
-        link.On(op, [state](const dsf::Packet &p) {
+        link.On(op, [state](const silkroad::net::Packet &p) {
             if (!state->got) {
                 state->got = true;
                 state->pkt = p;
@@ -146,7 +146,7 @@ int NoAnswer(Link &link, std::ostream &out, bool json, const char *verb, uint16_
                 "no answer (" + OpcodeText(want) + ") within " + std::to_string(kAnswerTimeoutMs / 1000) + " s", 1);
 }
 
-int RelayFailed(std::ostream &out, bool json, const char *verb, const dsf::Packet &pkt) {
+int RelayFailed(std::ostream &out, bool json, const char *verb, const silkroad::net::Packet &pkt) {
     RelayError f;
     std::string why;
     if (!ParseRelayError(pkt, f, why)) {
@@ -222,7 +222,7 @@ int RunReport(Link &link, const std::vector<std::string> &args, std::ostream &ou
         out << "error: too many arguments for kind " << unsigned(kind) << "\nusage: " << usage << "\n";
         return 2;
     }
-    const dsf::Packet req = BuildStatisticsQuery(q);
+    const silkroad::net::Packet req = BuildStatisticsQuery(q);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "the dates do not fit their u16 length fields", 1);
     }

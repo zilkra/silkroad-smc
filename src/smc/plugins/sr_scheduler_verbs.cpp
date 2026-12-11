@@ -33,7 +33,7 @@ namespace {
 // after the verb returns can never touch a destroyed object.
 struct AnswerState {
     bool got = false;
-    dsf::Packet pkt;
+    silkroad::net::Packet pkt;
 };
 
 std::shared_ptr<AnswerState> WaitFor(Link &link, const std::vector<uint16_t> &ops, int timeout_ms) {
@@ -41,7 +41,7 @@ std::shared_ptr<AnswerState> WaitFor(Link &link, const std::vector<uint16_t> &op
     HandlerScope scope(link);   // Off for every opcode once the wait is over
     for (uint16_t op : ops) {
         scope.Add(op);
-        link.On(op, [state](const dsf::Packet &p) {
+        link.On(op, [state](const silkroad::net::Packet &p) {
             if (!state->got) {
                 state->got = true;
                 state->pkt = p;
@@ -162,7 +162,7 @@ int NoAnswer(Link &link, std::ostream &out, bool json, const char *verb, uint16_
                 "no answer (" + OpcodeText(want) + ") within " + std::to_string(kAnswerTimeoutMs / 1000) + " s", 1);
 }
 
-int RelayFailed(std::ostream &out, bool json, const char *verb, const dsf::Packet &pkt) {
+int RelayFailed(std::ostream &out, bool json, const char *verb, const silkroad::net::Packet &pkt) {
     RelayError f;
     std::string why;
     if (!ParseRelayError(pkt, f, why)) {
@@ -173,7 +173,7 @@ int RelayFailed(std::ostream &out, bool json, const char *verb, const dsf::Packe
 }
 
 // Prints a raw answer, plain or JSON.
-void PrintRaw(std::ostream &out, bool json, const char *verb, const dsf::Packet &pkt) {
+void PrintRaw(std::ostream &out, bool json, const char *verb, const silkroad::net::Packet &pkt) {
     if (json) {
         out << "{\"plugin\":\"sr-scheduler\",\"verb\":\"" << verb << "\",\"ok\":true,\"opcode\":\""
             << OpcodeText(pkt.opcode) << "\",\"bytes\":" << pkt.body.size() << ",\"body\":\"" << Hex(pkt.body)
@@ -189,8 +189,8 @@ void PrintRaw(std::ostream &out, bool json, const char *verb, const dsf::Packet 
 // `sent` is false when the session is closed.
 enum class Wait { kGot, kRelayFailed, kTimeout, kClosed, kBadRequest };
 
-Wait SendAndWait(Link &link, uint16_t body_id, const dsf::Packet &inner, uint16_t want_opcode,
-                 dsf::Packet &answer) {
+Wait SendAndWait(Link &link, uint16_t body_id, const silkroad::net::Packet &inner, uint16_t want_opcode,
+                 silkroad::net::Packet &answer) {
     if (inner.opcode == 0) return Wait::kBadRequest;   // the request did not fit its field widths
     if (!link.SendToShard(body_id, inner)) return Wait::kClosed;
     const auto state = WaitFor(link, {want_opcode, kOpRelayError}, kAnswerTimeoutMs);
@@ -212,7 +212,7 @@ int HandleFailure(Link &link, std::ostream &out, bool json, const char *verb, Wa
 }
 
 // 0x8019 -- the schedule-definition list of one shard.
-int PrintDefineList(std::ostream &out, bool json, const char *verb, const dsf::Packet &pkt) {
+int PrintDefineList(std::ostream &out, bool json, const char *verb, const silkroad::net::Packet &pkt) {
     DefineListResult res;
     std::string why;
     if (!ParseDefineList(pkt, res, why)) {
@@ -257,7 +257,7 @@ int RunDefines(Link &link, const std::vector<std::string> &args, std::ostream &o
         return 2;
     }
     if (!json) out << "note: 0x4019's meaning and payload widths are CAPTURE_GATED\n";
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const Wait w = SendAndWait(link, body_id, BuildScheduleCreate(req), kOpDefineListResult, answer);
     if (w == Wait::kRelayFailed) return RelayFailed(out, json, "defines", answer);
     if (const int rc = HandleFailure(link, out, json, "defines", w, kOpDefineListResult)) return rc;
@@ -280,7 +280,7 @@ int RunUpdate(Link &link, const std::vector<std::string> &args, std::ostream &ou
         out << "error: this verb takes exactly four payload fields\nusage: " << usage << "\n";
         return 2;
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const Wait w = SendAndWait(link, body_id, BuildScheduleUpdate(req), kOpActionResult, answer);
     if (w == Wait::kRelayFailed) return RelayFailed(out, json, "update", answer);
     if (const int rc = HandleFailure(link, out, json, "update", w, kOpActionResult)) return rc;
@@ -301,7 +301,7 @@ int RunSchedules(Link &link, const std::vector<std::string> &args, std::ostream 
     uint32_t define_index = 0;
     if (!PickU16(a, 0, usage, body_id, out)) return 2;
     if (!PickU32(a, 1, usage, define_index, out)) return 2;
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const Wait w = SendAndWait(link, body_id, BuildScheduleList(define_index), kOpScheduleListResult, answer);
     if (w == Wait::kRelayFailed) return RelayFailed(out, json, "schedules", answer);
     if (const int rc = HandleFailure(link, out, json, "schedules", w, kOpScheduleListResult)) return rc;
@@ -329,11 +329,11 @@ int RunLog(Link &link, const std::vector<std::string> &args, std::ostream &out) 
     if (!PickU16(a, 0, usage, body_id, out)) return 2;
     if (!PickText(a, 1, 0xffff, "begin time", usage, begin, out)) return 2;
     if (!PickText(a, 2, 0xffff, "end time", usage, end, out)) return 2;
-    const dsf::Packet req = BuildScheduleLog(begin, end);
+    const silkroad::net::Packet req = BuildScheduleLog(begin, end);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "the time strings do not fit their u16 length fields", 1);
     }
-    dsf::Packet answer;
+    silkroad::net::Packet answer;
     const Wait w = SendAndWait(link, body_id, req, kOpLogResult, answer);
     if (w == Wait::kRelayFailed) return RelayFailed(out, json, "log", answer);
     if (const int rc = HandleFailure(link, out, json, "log", w, kOpLogResult)) return rc;

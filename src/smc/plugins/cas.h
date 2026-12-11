@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 namespace smc {
 namespace cas {
@@ -47,12 +47,12 @@ constexpr size_t kMaxChatChars    = 100;   // "Chatting Message must be smaller 
 
 // ---- requests -----------------------------------------------------------------------------------
 // 0x7203 inner 0x4009: [u16 len][name] (CAS.dll).
-dsf::Packet BuildCharLookup(const std::string &name);
+silkroad::net::Packet BuildCharLookup(const std::string &name);
 
 // 0x7203 inner 0x400a: [u8 flag][u16 len][name] (CAS.dll; the same three appends are at
 // :3542-3546, so this builder covers that site too -- its inner opcode is not visible in the export).
 // CAPTURE_GATED: the 1-byte flag's meaning (the two call sites differ only in "ErrCode : OTR"/"OTT").
-dsf::Packet BuildCharLookupFlagged(uint8_t flag, const std::string &name);
+silkroad::net::Packet BuildCharLookupFlagged(uint8_t flag, const std::string &name);
 
 // 0x7416 chat-session operation. op 0 = invite, 1 = close, 2 = chat line (proven by the result decoder,
 // CAS.dll). Body [u8 op][u32 arg], plus [u16 len][text] for op 2.
@@ -64,13 +64,13 @@ struct ChatSessionOp {
     uint32_t arg = 0;            // GM-call id / record key (CAPTURE_GATED width)
     std::string text;            // chat line; only sent for op 2
 };
-dsf::Packet BuildChatSessionOp(const ChatSessionOp &op);
+silkroad::net::Packet BuildChatSessionOp(const ChatSessionOp &op);
 
 // 0x7418 chat-log request: [u32 key][u16 field][u16 len][account][u16 len][char] (CAS.dll,
 // all four widths literal arguments of FUN_1001c3e0). Retail builds it as a CMassiveMsg (FUN_1001c390 /
 // FUN_1001c790(0x7418) / FUN_1001c600, :6140-6173), so the wire form is the 0x600d multi-part framing:
 // send it with the frames MassiveFrames() returns, never as a plain 0x7418 packet.
-dsf::Packet BuildChatLogRequest(uint32_t key, uint16_t field, const std::string &account,
+silkroad::net::Packet BuildChatLogRequest(uint32_t key, uint16_t field, const std::string &account,
                                 const std::string &char_name);
 
 // 0x7419 search: [u16 len]s1, [u16 len]s2, u8, u8, u32, u32, [u16 len]s3, s4, s5 -- exactly FIVE strings
@@ -92,12 +92,12 @@ struct SearchRequest {
     std::string text4;
     std::string text5;
 };
-dsf::Packet BuildSearch(const SearchRequest &req);
+silkroad::net::Packet BuildSearch(const SearchRequest &req);
 
 // 0x741b free-text search: [u16 category][u8 flag][u16 len]str1, str2, query (CAS.dll).
 // CAPTURE_GATED: the two leading appends are pointer expressions; the u16 is the category combo
 // (FUN_10020ca0() & 0xffff at :7965-7966) and the u8 is the adjacent byte at :7972.
-dsf::Packet BuildSearchQuery(uint16_t category, uint8_t flag, const std::string &str1,
+silkroad::net::Packet BuildSearchQuery(uint16_t category, uint8_t flag, const std::string &str1,
                              const std::string &str2, const std::string &query);
 
 // 0x3414 CAS item action (sent multi-part: 0x600d, CAS.dll, :10338, :10366). Every shape starts
@@ -119,16 +119,16 @@ struct ItemAction {
 };
 constexpr size_t kItemThreeStringShape = 3;
 constexpr size_t kItemTwoStringShape = 2;
-dsf::Packet BuildItemAction(const ItemAction &action);
+silkroad::net::Packet BuildItemAction(const ItemAction &action);
 
 // The 0x600d multi-part frames for an inner message (console-session.md d1): announce
 // [01][u16 chunks][u16 inner opcode], then one data frame [00][<=4090 bytes] per chunk. Empty on overflow.
-std::vector<dsf::Packet> MassiveFrames(const dsf::Packet &inner);
+std::vector<silkroad::net::Packet> MassiveFrames(const silkroad::net::Packet &inner);
 
 // 0x7413 statistics: [u8 category][u16 len]begin, end (CAS.dll).
 // CAPTURE_GATED: the opcode is the dropped argument of the alloc call at :14398; 0x7413 is the only
 // answered 0x7413..0x741b request with no send site (0xb413 is registered at CAS.dll).
-dsf::Packet BuildStatistics(uint8_t category, const std::string &begin, const std::string &end);
+silkroad::net::Packet BuildStatistics(uint8_t category, const std::string &begin, const std::string &end);
 
 // ---- answers ------------------------------------------------------------------------------------
 // 0xb203 relay failure: [u8 02][u16 body id][u16 inner opcode] (console-session.md c3; the success case
@@ -138,7 +138,7 @@ struct RelayError {
     uint16_t opcode = 0;
 };
 // CAS.dll registers the handler; the body is the GM's failure triple above.
-bool ParseRelayError(const dsf::Packet &pkt, RelayError &out, std::string &why);
+bool ParseRelayError(const silkroad::net::Packet &pkt, RelayError &out, std::string &why);
 
 // 0xb416 chat-session result (FUN_10005bf0, CAS.dll FUN_10005bf0): [u8 operation][u8 result] (:6362-6377).
 // result == 2 is the failure (:6379): FUN_10005480(operation) prints the failure text, and for operation 0
@@ -158,7 +158,7 @@ struct ChatSessionResult {
     bool has_text = false;
     std::string text;        // operation 2 only
 };
-bool ParseChatSessionResult(const dsf::Packet &pkt, ChatSessionResult &out, std::string &why);
+bool ParseChatSessionResult(const silkroad::net::Packet &pkt, ChatSessionResult &out, std::string &why);
 
 // 0x3415 GMCall event push: [u8 event][u32 gmcallId] and, for event 3 only, [u16 len]text
 // (CAS.dll FUN_10007600, then FUN_10007600 at :6537). FUN_10007600 (:7584-7590) clamps an over-long length to
@@ -170,21 +170,21 @@ struct ItemEvent {
     bool has_text = false;
     std::string text;
 };
-bool ParseItemEvent(const dsf::Packet &pkt, ItemEvent &out, std::string &why);
+bool ParseItemEvent(const silkroad::net::Packet &pkt, ItemEvent &out, std::string &why);
 
 // Answers whose handler bodies the export never decompiled (CAS.dll are LAB_ labels):
 // opcode is checked, the body is kept verbatim and must be non-truncated by definition.
 struct RawResult {
     std::vector<uint8_t> body;
 };
-bool ParseStatisticsResult(const dsf::Packet &pkt, RawResult &out, std::string &why);      // 0xb413
-bool ParseChatLogResult(const dsf::Packet &pkt, RawResult &out, std::string &why);         // 0xb418
-bool ParseSearchResult(const dsf::Packet &pkt, RawResult &out, std::string &why);          // 0xb419
-bool ParseSearchExtraResult(const dsf::Packet &pkt, RawResult &out, std::string &why);     // 0xb41a
-bool ParseQuerySearchResult(const dsf::Packet &pkt, RawResult &out, std::string &why);     // 0xb41b
-bool ParseItemList(const dsf::Packet &pkt, RawResult &out, std::string &why);              // 0x3417
-bool ParseCharLookup(const dsf::Packet &pkt, RawResult &out, std::string &why);            // 0x8009
-bool ParseCharLookupFlagged(const dsf::Packet &pkt, RawResult &out, std::string &why);     // 0x800a
+bool ParseStatisticsResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);      // 0xb413
+bool ParseChatLogResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);         // 0xb418
+bool ParseSearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);          // 0xb419
+bool ParseSearchExtraResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);     // 0xb41a
+bool ParseQuerySearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);     // 0xb41b
+bool ParseItemList(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);              // 0x3417
+bool ParseCharLookup(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);            // 0x8009
+bool ParseCharLookupFlagged(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);     // 0x800a
 
 }  // namespace cas
 }  // namespace smc

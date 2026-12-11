@@ -27,8 +27,8 @@ void PushStr(std::vector<uint8_t> &b, const std::string &s) {
     b.insert(b.end(), s.begin(), s.end());
 }
 
-dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
@@ -49,7 +49,7 @@ void test_sr_user_punishment_build_change_golden() {
     c.template_text = "t";
     c.shard_id = 0x0102;
     c.text1 = "a";
-    const dsf::Packet p = smc::sr_user_punishment::BuildPunishmentChange(c);
+    const silkroad::net::Packet p = smc::sr_user_punishment::BuildPunishmentChange(c);
     std::vector<uint8_t> want = {0x01,                                     // job
                                  0x44, 0x33, 0x22, 0x11,                   // serialNo
                                  0x88, 0x77, 0x66, 0x55,                   // userJid
@@ -73,7 +73,7 @@ void test_sr_user_punishment_build_change_dates() {
     smc::sr_user_punishment::PunishmentChange c;
     c.dates[0] = {0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
     c.dates[3] = {0xff, 0xee, 0xdd, 0xcc, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-    const dsf::Packet p = smc::sr_user_punishment::BuildPunishmentChange(c);
+    const silkroad::net::Packet p = smc::sr_user_punishment::BuildPunishmentChange(c);
     // 1 + 4 + 4 + 1 + 2 (template) + 2 (shard) + 5*2 (strings) = 24 bytes before the dates.
     check::eq_u(static_cast<unsigned>(p.body.size()), 24u + 64u, "sr_user_punishment dates size");
     if (p.body.size() == 88) {
@@ -87,10 +87,10 @@ void test_sr_user_punishment_build_change_dates() {
 
 // SR_UserPunishment.dll -- announce [01][u16 chunks][u16 0x7408] then one data frame.
 void test_sr_user_punishment_build_massive_frames() {
-    dsf::Packet inner;
+    silkroad::net::Packet inner;
     inner.opcode = 0x7408;
     inner.body = {0xaa, 0xbb, 0xcc};
-    const std::vector<dsf::Packet> frames = smc::sr_user_punishment::MassiveFrames(inner);
+    const std::vector<silkroad::net::Packet> frames = smc::sr_user_punishment::MassiveFrames(inner);
     check::eq_u(static_cast<unsigned>(frames.size()), 2u, "sr_user_punishment massive frame count");
     if (frames.size() == 2) {
         check::eq_u(frames[0].opcode, 0x600d, "sr_user_punishment announce opcode");
@@ -101,15 +101,15 @@ void test_sr_user_punishment_build_massive_frames() {
         check::is_true(Same(frames[1].body, data), "sr_user_punishment data body");
     }
     // An empty body is an announce of zero chunks and nothing else.
-    dsf::Packet empty;
+    silkroad::net::Packet empty;
     empty.opcode = 0x7408;
-    const std::vector<dsf::Packet> one = smc::sr_user_punishment::MassiveFrames(empty);
+    const std::vector<silkroad::net::Packet> one = smc::sr_user_punishment::MassiveFrames(empty);
     check::eq_u(static_cast<unsigned>(one.size()), 1u, "sr_user_punishment empty massive frames");
 }
 
 // SR_UserPunishment.dll -- 0x7407: one [u16 len] user id.
 void test_sr_user_punishment_build_query_golden() {
-    const dsf::Packet p = smc::sr_user_punishment::BuildPunishmentQuery("u1");
+    const silkroad::net::Packet p = smc::sr_user_punishment::BuildPunishmentQuery("u1");
     const std::vector<uint8_t> want = {0x02, 0x00, 'u', '1'};
     check::eq_u(p.opcode, 0x7407, "sr_user_punishment query opcode");
     check::is_true(Same(p.body, want), "sr_user_punishment query body");
@@ -117,7 +117,7 @@ void test_sr_user_punishment_build_query_golden() {
 
 // SR_UserPunishment.dll -- 0x7405: one byte then the [u16 len] query.
 void test_sr_user_punishment_build_user_list_golden() {
-    const dsf::Packet p = smc::sr_user_punishment::BuildUserListQuery(3, "ab");
+    const silkroad::net::Packet p = smc::sr_user_punishment::BuildUserListQuery(3, "ab");
     const std::vector<uint8_t> want = {0x03, 0x02, 0x00, 'a', 'b'};
     check::eq_u(p.opcode, 0x7405, "sr_user_punishment list opcode");
     check::is_true(Same(p.body, want), "sr_user_punishment list body");

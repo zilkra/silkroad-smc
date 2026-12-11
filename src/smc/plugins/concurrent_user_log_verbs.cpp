@@ -82,13 +82,13 @@ void RegisterConcurrentUserLogVerbs() {
                 << "  begin/end are sent as [u16 len] strings, e.g. \"2026-01-02 03:04:05\"\n";
             return 2;
         }
-        const dsf::Packet request = BuildGetConcurrentUserLog(static_cast<uint16_t>(period),
+        const silkroad::net::Packet request = BuildGetConcurrentUserLog(static_cast<uint16_t>(period),
                                                              static_cast<uint8_t>(shard), words[2], words[3]);
-        dsf::Packet answer;
+        silkroad::net::Packet answer;
         bool got = false;
         HandlerScope scope(link);   // the handler below captures this frame
         scope.Add(kOpLogResult);
-        link.On(kOpLogResult, [&](const dsf::Packet &p) {
+        link.On(kOpLogResult, [&](const silkroad::net::Packet &p) {
             if (got) return;
             answer = p;
             got = true;

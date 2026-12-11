@@ -14,14 +14,14 @@ namespace {
 
 #define CHECK(c) check::is_true((c), "smc_cas: " #c)
 
-dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
 }
 
-bool Bytes(const dsf::Packet &p, uint16_t op, const std::vector<uint8_t> &want) {
+bool Bytes(const silkroad::net::Packet &p, uint16_t op, const std::vector<uint8_t> &want) {
     return p.opcode == op && p.body == want;
 }
 
@@ -81,7 +81,7 @@ int run_smc_cas_tests() {
     // 0x7418 / CAS.dll: [u32 key][u16 field][u16 len]account[u16 len]char, built as a CMassiveMsg
     // (FUN_1001c390 / FUN_1001c790(0x7418) / FUN_1001c600, :6140-6173) => 0x600d framing.
     {
-        const dsf::Packet inner = smc::cas::BuildChatLogRequest(0x01020304u, 5, "acc", "Ch");
+        const silkroad::net::Packet inner = smc::cas::BuildChatLogRequest(0x01020304u, 5, "acc", "Ch");
         const std::vector<uint8_t> body = {0x04, 0x03, 0x02, 0x01, 0x05, 0x00, 0x03, 0x00, 'a', 'c', 'c',
                                            0x02, 0x00, 'C', 'h'};
         CHECK(Bytes(inner, 0x7418, body));
@@ -95,7 +95,7 @@ int run_smc_cas_tests() {
             CHECK(Bytes(frames[1], 0x600d, data));
         }
         // a body past one chunk (4090 bytes) is split: 4090 + 10 -> two data frames
-        dsf::Packet big;
+        silkroad::net::Packet big;
         big.opcode = 0x3414;
         big.body.assign(4100, 0xab);
         const auto bf = smc::cas::MassiveFrames(big);

@@ -7,7 +7,7 @@
 // [u16 len][notice]` (:2080-:2085 and :2112-:2116). Link::SendToShard writes that envelope, so the
 // builder here produces the INNER packet and the caller passes the body id separately.
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 #include <cstdint>
 #include <string>
@@ -25,7 +25,7 @@ constexpr size_t kMaxNoticeBytes = 200;
 // `text` must fit the u16 length; the CLI enforces the retail 200-byte limit.
 // CAPTURE_GATED: the export passes the text pointer in a register (:3283), so whether it is sent raw
 // or after a transformation is unproven; raw ANSI is the best-supported reading (open question 3).
-dsf::Packet BuildSendNotice(const std::string &text);
+silkroad::net::Packet BuildSendNotice(const std::string &text);
 
 // 0x8004 handler FUN_10001570: result u8 (:2169), shard id u16 (:2179); when result == 1 it then runs
 // FUN_10002aa0 (:2183, body :2963-:3003) which reads [u16 len][chars] -- the notice text echoed back -- and
@@ -42,6 +42,6 @@ struct SendNoticeResult {
 // False on a wrong opcode, a missing result byte / shard id, or (result 1) a missing u16 length. Like
 // FUN_10002aa0 (:2970-:2985) a length longer than the rest of the body is clamped to what is there, and
 // trailing bytes are ignored.
-bool ParseSendNoticeResult(const dsf::Packet &pkt, SendNoticeResult &out, std::string &why);
+bool ParseSendNoticeResult(const silkroad::net::Packet &pkt, SendNoticeResult &out, std::string &why);
 
 } // namespace smc::sr_notice

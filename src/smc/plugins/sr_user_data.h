@@ -15,7 +15,7 @@
 // the DI load (open question 2), so a selector byte is the best-supported width where the export
 // shows a byte-sized stack slot.
 
-#include "packet.h"
+#include "silkroad/net/packet.h"
 
 #include <cstdint>
 #include <string>
@@ -48,36 +48,36 @@ constexpr size_t kMaxNameBytes = 0x20;
 // (:14319, uStack_cc = 0x32).
 // CAPTURE_GATED: the 4 / 0 / 0x32 widths (FUN_1000fb10's DI is dropped; the stack slots are
 // undefined1, undefined1 and undefined4) -- 1, 1 and 4 bytes are implemented.
-dsf::Packet BuildHistoryBySerial(const std::string &serial);
+silkroad::net::Packet BuildHistoryBySerial(const std::string &serial);
 
 // "Show Detail Information" (:18574-:18578): target body id, 0x4002 (:18573), the page byte
 // (:18576, &stack0xffffffb3), the character name as a C-string append (:18577, FUN_1000fba0), then
 // four raw bytes from auStack_4c (:18578).
 // CAPTURE_GATED: `page` and the four-byte trailer (the inventory read it as a second string; the
 // export shows FUN_1000fb10 over an undefined1[4], i.e. a fixed four-byte field).
-dsf::Packet BuildCharDetail(uint8_t page, const std::string &char_name, uint32_t extra);
+silkroad::net::Packet BuildCharDetail(uint8_t page, const std::string &char_name, uint32_t extra);
 
 // Nickname search on every shard (:21674-:21720): target body id, 0x4008 (:21685), the mode byte
 // (:21694), then [u16 len]nickname (:21701-:21719; a NULL name is sent as a zero length).
-dsf::Packet BuildNickSearch(uint8_t mode, const std::string &nickname);
+silkroad::net::Packet BuildNickSearch(uint8_t mode, const std::string &nickname);
 
 // The one-string searches: character (:13202-:13205, :18137-:18140, :20297-:20300) and guild
 // (:15835-:15838, :19434-:19437, :21218-:21221). Appends: target body id, the two-byte inner opcode,
 // one selector byte, then the [u16 len]name.
 // CAPTURE_GATED: the opcode and the selector value (their stores are missing from the export).
-dsf::Packet BuildNameSearch(uint16_t inner_opcode, uint8_t selector, const std::string &name);
+silkroad::net::Packet BuildNameSearch(uint16_t inner_opcode, uint8_t selector, const std::string &name);
 
 // Item search (:14086-:14090). Appends: target body id, the two-byte inner opcode (&stack0xffffffc0),
 // one selector byte, the [u16 len]key, then &stack0xffffffc0 -- the opcode slot -- again (:14090), so the
 // inner opcode is re-appended as 2 bytes after the key.
 // CAPTURE_GATED: the opcode, the selector, and the width of the re-appended opcode slot (2 bytes assumed).
-dsf::Packet BuildItemSearch(uint16_t inner_opcode, uint8_t selector, const std::string &key);
+silkroad::net::Packet BuildItemSearch(uint16_t inner_opcode, uint8_t selector, const std::string &key);
 
 // Character item-page search (:16257-:16263): target body id, the two-byte inner opcode, one selector
 // byte, the [u16 len]char name and -- only when the page selector is 7 -- the opcode slot
 // (&stack0xffffffc0) re-appended as 2 bytes (:16261-:16263).
 // CAPTURE_GATED: the opcode/selector and the width of the re-appended opcode slot.
-dsf::Packet BuildCharItemSearch(uint16_t inner_opcode, uint8_t selector, const std::string &char_name,
+silkroad::net::Packet BuildCharItemSearch(uint16_t inner_opcode, uint8_t selector, const std::string &char_name,
                                 bool page7);
 
 // Siege-fortress page request (:20012-:20015, guard "please type siege fortress name or select shard"
@@ -85,12 +85,12 @@ dsf::Packet BuildCharItemSearch(uint16_t inner_opcode, uint8_t selector, const s
 // auStack_c (:20015).
 // CAPTURE_GATED: the opcode/selector and the eight-byte field (the inventory read it as four bytes;
 // the export appends undefined1[8]).
-dsf::Packet BuildSiegeSearch(uint16_t inner_opcode, uint8_t selector, uint64_t value);
+silkroad::net::Packet BuildSiegeSearch(uint16_t inner_opcode, uint8_t selector, uint64_t value);
 
 // Three-combo refresh (:21433-:21436): target body id, the two-byte inner opcode, then the two bytes at
 // &stack0xfffffff2 / &stack0xfffffff3.
 // CAPTURE_GATED: the opcode and both bytes (three FUN_1003c9e0 combo reads at :21428-:21431).
-dsf::Packet BuildTwoKeyRefresh(uint16_t inner_opcode, uint8_t first, uint8_t second);
+silkroad::net::Packet BuildTwoKeyRefresh(uint16_t inner_opcode, uint8_t first, uint8_t second);
 
 // ---- answers ------------------------------------------------------------------------------------
 
@@ -146,7 +146,7 @@ struct PageDataResult {
 
 // False on a wrong opcode, a truncated result/error/page byte, or a page-1 body that ends inside a
 // field FUN_1000ea60 reads. Trailing bytes are accepted (retail reads nothing after the page).
-bool ParsePageData(const dsf::Packet &pkt, PageDataResult &out, std::string &why);
+bool ParsePageData(const silkroad::net::Packet &pkt, PageDataResult &out, std::string &why);
 
 // One 0x8008 record: the parser reads 0xc0 = 192 raw bytes (:21984) and copies the first 128 as the
 // character name and the next 64 as the nickname (:21989-:21990), both NUL-terminated.
@@ -167,7 +167,7 @@ struct NickPageResult {
     std::vector<NickEntry> entries;
 };
 
-bool ParseNickPage(const dsf::Packet &pkt, NickPageResult &out, std::string &why);
+bool ParseNickPage(const silkroad::net::Packet &pkt, NickPageResult &out, std::string &why);
 
 // 0x800c (:3556-:3573): result u8; 2 -> error-code byte. Otherwise FUN_1001c140 (:21483-:21494) reads
 // two leading bytes, a continuation byte, then one 0x17 = 23-byte record + continuation byte per entry.
@@ -180,7 +180,7 @@ struct ItemPageResult {
     std::vector<std::vector<uint8_t>> records;   // each 23 raw bytes (CAPTURE_GATED layout)
 };
 
-bool ParseItemPage(const dsf::Packet &pkt, ItemPageResult &out, std::string &why);
+bool ParseItemPage(const silkroad::net::Packet &pkt, ItemPageResult &out, std::string &why);
 
 // The union (alliance) member ranks FUN_10019110 decodes (:19794-:19822): 1 Commander, 2 Vice
 // Commander, 4 Officer, 8 Manufacturer, 0x10 Tamer, 0x20 Engineer, anything else "Unknown".
@@ -213,7 +213,7 @@ struct UnionPageResult {
     std::vector<std::pair<uint8_t, std::string>> siege_entries;
 };
 
-bool ParseUnionPage(const dsf::Packet &pkt, UnionPageResult &out, std::string &why);
+bool ParseUnionPage(const silkroad::net::Packet &pkt, UnionPageResult &out, std::string &why);
 
 // The GlobalManager's own relay failure (console-session.md c3): {u8 02, u16 target, u16 inner opcode}.
 // Link rewrites a successful (result != 2) 0xb203 reply to the inner opcode, so a 0xb203 that reaches
@@ -223,6 +223,6 @@ struct RelayError {
     uint16_t opcode = 0;
 };
 
-bool ParseRelayError(const dsf::Packet &pkt, RelayError &out, std::string &why);
+bool ParseRelayError(const silkroad::net::Packet &pkt, RelayError &out, std::string &why);
 
 }  // namespace smc::sr_user_data

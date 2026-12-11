@@ -15,14 +15,14 @@ namespace {
 
 #define CHECK(c) check::is_true((c), "smc_sr_scheduler: " #c)
 
-dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
 }
 
-bool Bytes(const dsf::Packet &p, uint16_t op, const std::vector<uint8_t> &want) {
+bool Bytes(const silkroad::net::Packet &p, uint16_t op, const std::vector<uint8_t> &want) {
     return p.opcode == op && p.body == want;
 }
 

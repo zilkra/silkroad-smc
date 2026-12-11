@@ -15,8 +15,9 @@ DLL + function or DLL + address (see CONTRIBUTING.md). The retail files are desc
 
 ## Status
 
-- Network core: packet framing, session security, byte transport and a TCP connector.
-- Console session (link, login, keepalive) and multipart transfer.
+- Network core: packet framing, session security, byte transport, a TCP connector and multipart transfer. This
+  lives in `silkroad-net`, which is a git submodule of this repository.
+- Console session (link, login, keepalive).
 - A codec, tests and console verbs for 14 plugins: CAS, ConcurrentUserLog, ModulePatch, Notice,
   SR_Notice, SR_Scheduler, SR_Statistics, SR_UserData, SR_UserEdit, SR_UserLog, SR_UserPunishment,
   Security, ServerControl and UserControl.
@@ -37,6 +38,18 @@ Windows and Linux are supported. The TCP connector uses Winsock on Windows and P
 
 Requires CMake 3.16 or newer and a C++17 compiler (Visual Studio 2019 or newer on Windows, GCC or Clang on Linux).
 
+The wire layer is the `silkroad-net` git submodule at `extern/silkroad-net`, so clone with submodules:
+
+```
+git clone --recursive <url of this repository>
+```
+
+or, in an existing clone:
+
+```
+git submodule update --init
+```
+
 Windows:
 
 ```
@@ -53,7 +66,8 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
-The console is built as `smc` (`smc.exe` on Windows).
+The console is built as `smc` (`smc.exe` on Windows). The wire layer's own tests are part of
+silkroad-net and are not built here.
 
 ## Licence
 

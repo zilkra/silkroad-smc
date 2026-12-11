@@ -48,8 +48,8 @@ void PushStr(std::vector<uint8_t> &b, const std::string &s) {
     b.insert(b.end(), s.begin(), s.end());
 }
 
-dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
-    dsf::Packet p;
+silkroad::net::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
     p.opcode = op;
     p.body = std::move(body);
     return p;
@@ -72,7 +72,7 @@ std::vector<uint8_t> ListBody() {
 void test_notice_build_add_golden() {
     const std::string subject = "hello";
     const std::string text = "article body";
-    const dsf::Packet p = smc::notice::BuildAddNotice(0x04, subject, text);   // content id: ONE byte
+    const silkroad::net::Packet p = smc::notice::BuildAddNotice(0x04, subject, text);   // content id: ONE byte
 
     std::vector<uint8_t> want = {0x04, 0x05, 0x00};
     want.insert(want.end(), subject.begin(), subject.end());
@@ -87,7 +87,7 @@ void test_notice_build_add_golden() {
 void test_notice_build_edit_golden() {
     const std::string subject = "s";
     const std::string text = "tt";
-    const dsf::Packet p = smc::notice::BuildEditNotice(0x0000002a, subject, text);
+    const silkroad::net::Packet p = smc::notice::BuildEditNotice(0x0000002a, subject, text);
 
     std::vector<uint8_t> want = {0x2a, 0x00, 0x00, 0x00, 0x01, 0x00, 0x73, 0x02, 0x00, 0x74, 0x74};
 
@@ -96,7 +96,7 @@ void test_notice_build_edit_golden() {
 }
 
 void test_notice_build_delete_golden() {
-    const dsf::Packet p = smc::notice::BuildDeleteNotice(0x0000002a);
+    const silkroad::net::Packet p = smc::notice::BuildDeleteNotice(0x0000002a);
 
     std::vector<uint8_t> want = {0x2a, 0x00, 0x00, 0x00};
 
@@ -105,7 +105,7 @@ void test_notice_build_delete_golden() {
 }
 
 void test_notice_build_list_golden() {
-    const dsf::Packet p = smc::notice::BuildListNotices(3);
+    const silkroad::net::Packet p = smc::notice::BuildListNotices(3);
     check::eq_u(p.opcode, 0x7206, "notice build list opcode");
     check::eq(Hex(p.body), Hex(std::vector<uint8_t>{0x03}), "notice build list body is the u8 content id");
 }
@@ -203,7 +203,7 @@ void test_notice_parse_write_results() {
 
 void test_notice_list_reports_a_dead_link() {
     smc::notice::RegisterNoticeVerbs();   // SmcConsole's main does this; tests.exe has no main
-    struct DeadTransport : dsf::net::ByteTransport {
+    struct DeadTransport : silkroad::net::ByteTransport {
         bool SendAll(const uint8_t *, int) override { return true; }
         bool RecvAll(uint8_t *, int) override { return false; }
         bool WaitReadable(int) override { return true; }   // readable, then the read fails

@@ -163,7 +163,7 @@ bool PickText(const std::vector<std::string> &a, size_t i, size_t max, const cha
 
 struct Answer {
     bool got = false;
-    dsf::Packet pkt;
+    silkroad::net::Packet pkt;
 };
 
 std::shared_ptr<Answer> WaitFor(Link &link, const std::vector<uint16_t> &ops, int timeout_ms) {
@@ -171,7 +171,7 @@ std::shared_ptr<Answer> WaitFor(Link &link, const std::vector<uint16_t> &ops, in
     HandlerScope scope(link);   // Off for every opcode once the wait is over
     for (uint16_t op : ops) {
         scope.Add(op);
-        link.On(op, [state](const dsf::Packet &p) {
+        link.On(op, [state](const silkroad::net::Packet &p) {
             if (!state->got) {
                 state->got = true;
                 state->pkt = p;
@@ -218,7 +218,7 @@ void PrintUserPage(const UserPage &u, bool json, std::ostream &out) {
 // is read here; any other body is shown raw.
 constexpr uint16_t kOpHistoryAnswer = 0x8001;
 
-int PrintAnswer(const dsf::Packet &pkt, bool json, std::ostream &out) {
+int PrintAnswer(const silkroad::net::Packet &pkt, bool json, std::ostream &out) {
     if (pkt.opcode == kOpHistoryAnswer) {
         const bool failed = pkt.body.size() >= 2 && pkt.body[0] == 2;
         if (json) {
@@ -388,7 +388,7 @@ int PrintAnswer(const dsf::Packet &pkt, bool json, std::ostream &out) {
 
 // Sends one relayed query and prints the first answer among the four pages (or the relay failure).
 int RunQuery(Link &link, const std::vector<std::string> &args, std::ostream &out, const char *verb,
-             uint16_t body_id, const dsf::Packet &inner) {
+             uint16_t body_id, const silkroad::net::Packet &inner) {
     const bool json = HasFlag(args, "--json");
     if (!link.SendToShard(body_id, inner)) {
         return Fail(out, json, nullptr, nullptr, "the session is closed", 1);
