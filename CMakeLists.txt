@@ -19,6 +19,7 @@ add_library(smc STATIC
     src/smc/plugins/module_patch.cpp
     src/smc/plugins/notice.cpp
     src/smc/plugins/security.cpp
+    src/smc/plugins/server_control.cpp
     src/smc/plugins/sr_notice.cpp
     src/smc/plugins/sr_scheduler.cpp
     src/smc/plugins/sr_statistics.cpp
@@ -83,6 +84,13 @@ if(MSVC)
     target_compile_options(test_smc_concurrent_user_log PRIVATE /W3)
 endif()
 add_test(NAME test_smc_concurrent_user_log COMMAND test_smc_concurrent_user_log)
+
+add_executable(test_smc_server_control tests/test_smc_server_control.cpp tests/test_smc_server_control_main.cpp)
+target_link_libraries(test_smc_server_control PRIVATE smc)
+if(MSVC)
+    target_compile_options(test_smc_server_control PRIVATE /W3)
+endif()
+add_test(NAME test_smc_server_control COMMAND test_smc_server_control)
 
 add_executable(test_smc_sr_notice tests/test_smc_sr_notice.cpp tests/test_smc_sr_notice_main.cpp)
 target_link_libraries(test_smc_sr_notice PRIVATE smc)
