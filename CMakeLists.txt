@@ -18,6 +18,7 @@ add_library(smc STATIC
     src/smc/plugins/concurrent_user_log.cpp
     src/smc/plugins/module_patch.cpp
     src/smc/plugins/notice.cpp
+    src/smc/plugins/security.cpp
     src/smc/plugins/sr_notice.cpp
     src/smc/plugins/sr_scheduler.cpp
     src/smc/plugins/sr_statistics.cpp
