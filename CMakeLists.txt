@@ -23,6 +23,7 @@ add_library(smc STATIC
     src/smc/plugins/sr_statistics.cpp
     src/smc/plugins/sr_user_data.cpp
     src/smc/plugins/sr_user_edit.cpp
+    src/smc/plugins/sr_user_log.cpp
     src/smc/version.cpp
 )
 target_include_directories(smc PUBLIC
@@ -94,3 +95,10 @@ if(MSVC)
     target_compile_options(test_smc_sr_user_edit PRIVATE /W3)
 endif()
 add_test(NAME test_smc_sr_user_edit COMMAND test_smc_sr_user_edit)
+
+add_executable(test_smc_sr_user_log tests/test_smc_sr_user_log.cpp tests/test_smc_sr_user_log_main.cpp)
+target_link_libraries(test_smc_sr_user_log PRIVATE smc)
+if(MSVC)
+    target_compile_options(test_smc_sr_user_log PRIVATE /W3)
+endif()
+add_test(NAME test_smc_sr_user_log COMMAND test_smc_sr_user_log)
