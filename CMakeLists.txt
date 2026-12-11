@@ -19,6 +19,7 @@ add_library(smc STATIC
     src/smc/plugins/module_patch.cpp
     src/smc/plugins/notice.cpp
     src/smc/plugins/sr_notice.cpp
+    src/smc/plugins/sr_scheduler.cpp
     src/smc/version.cpp
 )
 target_include_directories(smc PUBLIC
