@@ -1,0 +1,334 @@
+#include "smc/link.h"
+
+#include "logging.h"
+#include "md5.h"
+
+#include <algorithm>
+#include <chrono>
+#include <vector>
+
+namespace smc {
+namespace {
+
+constexpr uint16_t kOpIdent = 0x2001;
+constexpr uint16_t kOpKeepAlive = 0x2002;
+constexpr uint16_t kOpHandshake = 0x5000;
+constexpr uint16_t kOpHandshakeAck = 0x9000;
+constexpr uint16_t kOpLogin = 0x7001;
+constexpr uint16_t kOpShardRelay = 0x7203;
+constexpr uint16_t kOpLoginResult = 0xb001;
+constexpr uint16_t kOpShardReply = 0xb203;
+
+constexpr int kFrameDeadlineMs = 10000;        // a started frame must finish within the 10 s answer window
+
+constexpr uint16_t kLoginVersion = 0x18;       // the u32 after the three strings
+constexpr size_t kMaxCredentialChars = 0x103;  // SMC.exe.c:26013 strcpy_s(..., 0x104, ...)
+const char *const kConsoleName = "ServiceManager";
+const char *const kManagerName = "GlobalManager";
+
+uint64_t SteadyMs() {
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+void PutU16(std::vector<uint8_t> &b, uint16_t v) {
+    b.push_back(static_cast<uint8_t>(v));
+    b.push_back(static_cast<uint8_t>(v >> 8));
+}
+
+void PutStr(std::vector<uint8_t> &b, const std::string &s) {
+    PutU16(b, static_cast<uint16_t>(s.size()));
+    b.insert(b.end(), s.begin(), s.end());
+}
+
+// [u16 len][name][u8 flag] -> name; false when malformed.
+bool ParseIdentName(const std::vector<uint8_t> &body, std::string &name) {
+    if (body.size() < 2) return false;
+    const size_t len = static_cast<size_t>(body[0]) | (static_cast<size_t>(body[1]) << 8);
+    if (body.size() < 2 + len) return false;
+    name.assign(body.begin() + 2, body.begin() + 2 + len);
+    return true;
+}
+
+LoginError MapRefusal(const std::vector<uint8_t> &body) {
+    if (!body.empty() && body[0] == 0x01) return LoginError::None;
+    if (body.size() == 1) return LoginError::Version;         // {02}: no version field
+    if (body.size() >= 2) {
+        switch (body[1]) {
+            case 0x01: return LoginError::Version;            // clone GM: version u32 != 0x18
+            case 0x03: return LoginError::DbError;
+            default:   return LoginError::BadCredentials;     // {02 02}, {02 04} permission refused
+        }
+    }
+    return LoginError::BadCredentials;
+}
+
+} // namespace
+
+Link::Link(dsf::net::ByteTransport &transport) : Link(transport, Options()) {}
+
+Link::Link(dsf::net::ByteTransport &transport, const Options &options)
+    : transport_(transport), options_(options), clock_(SteadyMs) {
+    last_send_ms_ = clock_();
+}
+
+bool Link::Send(const dsf::Packet &packet) { return SendFrame(packet, true); }
+
+// `mark_idle`: refresh the keep-alive idle clock. Retail refreshes it only in its send wrapper FUN_00422fc0
+// (plugin traffic) and after a keep-alive; the ident, 0x7001 and 0x7203 go straight to the net engine
+// (SMC.exe.c:26935-26949 vs :26954-26985, :27420-27426). docs/console-session.md a3.
+bool Link::SendFrame(const dsf::Packet &packet, bool mark_idle) {
+    std::lock_guard<std::mutex> lock(send_mu_);
+    if (!connected_) return false;
+    const std::vector<uint8_t> frame = packet.Frame(secured_ ? &security_ : nullptr, false);
+    if (!transport_.SendAll(frame.data(), static_cast<int>(frame.size()))) {
+        connected_ = false;
+        return false;
+    }
+    if (mark_idle) last_send_ms_ = clock_();
+    return true;
+}
+
+bool Link::SendToShard(uint16_t shard_body_id, const dsf::Packet &inner) {
+    dsf::Packet relay;
+    relay.opcode = kOpShardRelay;
+    PutU16(relay.body, shard_body_id);
+    PutU16(relay.body, inner.opcode);
+    relay.body.insert(relay.body.end(), inner.body.begin(), inner.body.end());
+    return SendFrame(relay, false);
+}
+
+void Link::On(uint16_t opcode, std::function<void(const dsf::Packet &)> handler) {
+    handlers_[opcode] = std::move(handler);
+}
+
+void Link::Off(uint16_t opcode) { handlers_.erase(opcode); }
+
+// Read exactly `len` bytes, giving up at `deadline` (the transport's RecvAll alone would block forever on a
+// peer that sent part of a frame and stalled). One byte per RecvAll after a readable wait: frames are small.
+// The clock is read only when a wait comes back empty.
+bool Link::RecvBounded(uint8_t *data, size_t len, uint64_t deadline) {
+    for (size_t i = 0; i < len; ++i) {
+        while (!transport_.WaitReadable(200)) {
+            if (clock_() >= deadline) {
+                timed_out_ = true;
+                return false;
+            }
+        }
+        if (!transport_.RecvAll(data + i, 1)) return false;
+    }
+    return true;
+}
+
+bool Link::RecvFrame(dsf::Packet &out) {
+    timed_out_ = false;
+    const uint64_t deadline = clock_() + static_cast<uint64_t>(kFrameDeadlineMs);
+    const bool ok = RecvFrameUntil(out, deadline);
+    if (!ok && timed_out_) {   // a stalled peer: drop the link rather than hang
+        connected_ = false;
+        transport_.Close();
+    }
+    return ok;
+}
+
+bool Link::RecvFrameUntil(dsf::Packet &out, uint64_t deadline) {
+    uint8_t size_bytes[2];
+    if (!RecvBounded(size_bytes, 2, deadline)) return false;
+    const uint16_t raw = static_cast<uint16_t>(size_bytes[0] | (size_bytes[1] << 8));
+    const size_t body = raw & 0x7fffu;
+    std::vector<uint8_t> frame(size_bytes, size_bytes + 2);
+    // Plain: opcode(2) count(1) crc(1) body. Flagged: the same 4 + body, zero-padded to 8 and Blowfish'd.
+    size_t rest = 4 + body;
+    if (raw & 0x8000u) rest = (rest + 7u) & ~static_cast<size_t>(7u);
+    frame.resize(2 + rest);
+    if (!RecvBounded(frame.data() + 2, rest, deadline)) return false;
+    if (raw & 0x8000u) {
+        if (!security_.encryption_ready()) return false;
+        out = dsf::Packet::ParseEncrypted(frame, security_);
+        return out.opcode != 0;
+    }
+    out = dsf::Packet::Parse(frame);
+    return true;
+}
+
+Link::Step Link::StepOnce(int timeout_ms) {
+    if (!connected_) return Step::Dead;
+    if (!transport_.WaitReadable(timeout_ms)) return Step::Idle;
+    dsf::Packet packet;
+    if (!RecvFrame(packet)) {
+        connected_ = false;
+        return Step::Dead;
+    }
+    Route(packet);
+    return Step::Got;
+}
+
+void Link::Route(const dsf::Packet &packet) {
+    if (packet.opcode == Multipart::kOpcode) {
+        const size_t discarded_before = multipart_.discarded();
+        const bool accepted = multipart_.Feed(packet);
+        if (!accepted) {
+            ++multipart_drops_;
+            dsf::Log(dsf::LogCategory::Warn, "smc: dropped malformed/unexpected 0x600D frame (%u body bytes)",
+                     static_cast<unsigned>(packet.body.size()));
+        }
+        if (multipart_.discarded() != discarded_before) {
+            multipart_drops_ += multipart_.discarded() - discarded_before;
+            dsf::Log(dsf::LogCategory::Warn, "smc: discarded a half-built massive message");
+        }
+        if (accepted && multipart_.Complete()) {
+            Deliver(multipart_.Take());
+        }
+        return;
+    }
+    Deliver(packet);
+}
+
+void Link::Deliver(const dsf::Packet &packet) {
+    // 0xB203 {u8 result, u16 inner opcode, payload}: the console re-posts a relayed module reply under its
+    // inner opcode (SMC.exe.c:27596-27650); result 02 is the failure {02, u16 body, u16 opcode} and stays 0xB203.
+    if (packet.opcode == kOpShardReply && packet.body.size() >= 3 && packet.body[0] != 0x02) {
+        dsf::Packet inner;
+        inner.opcode = static_cast<uint16_t>(packet.body[1] | (packet.body[2] << 8));
+        inner.body.assign(packet.body.begin() + 3, packet.body.end());
+        DeliverPlain(inner);   // unwrapped once: a nested 0xB203 is not unwrapped again
+        return;
+    }
+    DeliverPlain(packet);
+}
+
+void Link::DeliverPlain(const dsf::Packet &packet) {
+    if (logging_in_) {
+        if (packet.opcode == kOpIdent && !login_sent_) {
+            std::string name;
+            if (ParseIdentName(packet.body, name) && name == kManagerName) {
+                if (!SendLoginRequest()) {
+                    login_done_ = true;
+                    login_result_ = LoginError::Transport;
+                } else {
+                    login_sent_ = true;
+                }
+            } else {
+                login_done_ = true;   // retail closes the session on any other peer
+                login_result_ = LoginError::Transport;
+            }
+        } else if (packet.opcode == kOpLoginResult && login_sent_) {
+            login_done_ = true;
+            login_result_ = MapRefusal(packet.body);
+        }
+    }
+    auto it = handlers_.find(packet.opcode);
+    if (it != handlers_.end() && it->second) it->second(packet);
+    else unhandled_[packet.opcode] = packet;   // last frame per opcode, for TakeUnhandled
+}
+
+bool Link::TakeUnhandled(uint16_t opcode, dsf::Packet &out) {
+    auto it = unhandled_.find(opcode);
+    if (it == unhandled_.end()) return false;
+    out = std::move(it->second);
+    unhandled_.erase(it);
+    return true;
+}
+
+void Link::MaybeKeepAlive() {
+    if (options_.keepalive_idle_ms <= 0 || !connected_ || !keepalive_armed_) return;
+    if (clock_() - last_send_ms_ >= static_cast<uint64_t>(options_.keepalive_idle_ms)) {
+        dsf::Packet ka;
+        ka.opcode = kOpKeepAlive;
+        Send(ka);
+    }
+}
+
+bool Link::Pump(int timeout_ms) {
+    MaybeKeepAlive();
+    return StepOnce(timeout_ms) == Step::Got;
+}
+
+bool Link::SendLoginRequest() {
+    dsf::Packet login;
+    login.opcode = kOpLogin;
+    PutStr(login.body, login_user_);
+    PutStr(login.body, dsf::Md5Hex(login_pass_));
+    PutStr(login.body, dsf::Md5Hex(std::string()));
+    PutU16(login.body, kLoginVersion);
+    PutU16(login.body, 0);
+    if (!SendFrame(login, false)) return false;
+    // Retail sets its connected flag, which gates the keep-alive, right after this send (SMC.exe.c:27428);
+    // the idle clock starts here.
+    last_send_ms_ = clock_();
+    keepalive_armed_ = true;
+    return true;
+}
+
+LoginError Link::Handshake(uint64_t deadline) {
+    auto recv_plain = [&](dsf::Packet &p) {
+        while (true) {
+            const uint64_t now = clock_();
+            if (now >= deadline) return LoginError::Timeout;
+            if (transport_.WaitReadable(static_cast<int>(std::min<uint64_t>(deadline - now, 200)))) break;
+        }
+        return RecvFrame(p) ? LoginError::None : LoginError::Transport;
+    };
+    dsf::Packet hello;
+    LoginError e = recv_plain(hello);
+    if (e != LoginError::None) return e;
+    if (hello.opcode != kOpHandshake) return LoginError::Transport;
+
+    dsf::Packet ack;
+    ack.opcode = kOpHandshakeAck;
+    if (hello.body.size() == 1 && hello.body[0] == 0x01) {   // cleartext variant (certification authority)
+        return Send(ack) ? LoginError::None : LoginError::Transport;
+    }
+    if (!security_.BeginClientHandshake(hello.body.data(), hello.body.size())) return LoginError::Transport;
+    dsf::Packet response;
+    response.opcode = kOpHandshake;
+    response.body = security_.BuildClientResponse();
+    secured_ = true;
+    if (!Send(response)) return LoginError::Transport;
+    dsf::Packet proof;
+    e = recv_plain(proof);
+    if (e != LoginError::None) return e;
+    if (proof.opcode != kOpHandshake || proof.body.size() != 9 || proof.body[0] != 0x10 ||
+        !security_.AcceptServerProof(proof.body.data() + 1, 8)) {
+        return LoginError::Transport;
+    }
+    return Send(ack) ? LoginError::None : LoginError::Transport;
+}
+
+LoginError Link::Login(const std::string &user, const std::string &pass, int timeout_ms) {
+    if (user.size() > kMaxCredentialChars || pass.size() > kMaxCredentialChars) {
+        return LoginError::BadCredentials;   // the console's own input buffers are 0x104 bytes
+    }
+    const uint64_t deadline = clock_() + static_cast<uint64_t>(std::max(timeout_ms, 0));
+    login_user_ = user;
+    login_pass_ = pass;
+    login_sent_ = login_done_ = false;
+    login_result_ = LoginError::Transport;
+
+    if (options_.security_handshake) {
+        const LoginError e = Handshake(deadline);
+        if (e != LoginError::None) return e;
+    }
+
+    dsf::Packet ident;
+    ident.opcode = kOpIdent;
+    PutStr(ident.body, kConsoleName);
+    ident.body.push_back(0x00);
+    if (!SendFrame(ident, false)) return LoginError::Transport;
+
+    logging_in_ = true;
+    LoginError out = LoginError::Timeout;
+    while (!login_done_) {
+        const uint64_t now = clock_();
+        if (now >= deadline) break;
+        MaybeKeepAlive();
+        const Step s = StepOnce(static_cast<int>(std::min<uint64_t>(deadline - now, 200)));
+        if (s == Step::Dead) { out = LoginError::Transport; break; }
+    }
+    if (login_done_) out = login_result_;
+    logging_in_ = false;
+    logged_in_ = (out == LoginError::None);
+    return out;
+}
+
+} // namespace smc

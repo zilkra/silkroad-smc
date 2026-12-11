@@ -12,6 +12,8 @@ add_library(smc STATIC
     src/security/blowfish.cpp
     src/security/md5.cpp
     src/security/sro_security.cpp
+    src/smc/link.cpp
+    src/smc/multipart.cpp
     src/smc/version.cpp
 )
 target_include_directories(smc PUBLIC
