@@ -32,11 +32,21 @@ std::string LogTimestamp() {
     const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
         now.time_since_epoch()) % 1000;
     std::tm parts{};
+#ifdef _WIN32
     if (localtime_s(&parts, &seconds) != 0) return std::string();
+#else
+    if (localtime_r(&seconds, &parts) == nullptr) return std::string();
+#endif
     char stamp[24] = {};
+#ifdef _WIN32
     const int written = _snprintf_s(stamp, sizeof(stamp), _TRUNCATE, "[%02d:%02d:%02d.%03d] ",
                                     parts.tm_hour, parts.tm_min, parts.tm_sec,
                                     static_cast<int>(milliseconds.count()));
+#else
+    const int written = std::snprintf(stamp, sizeof(stamp), "[%02d:%02d:%02d.%03d] ",
+                                      parts.tm_hour, parts.tm_min, parts.tm_sec,
+                                      static_cast<int>(milliseconds.count()));
+#endif
     if (written < 0) return std::string();
     return std::string(stamp);
 }
@@ -66,8 +76,12 @@ std::string FormatLogV(LogCategory category,
                        const char *format,
                        va_list arguments) {
     char buffer[0x2000] = {};
+#ifdef _WIN32
     const int result = _vsnprintf_s(
         buffer, sizeof(buffer), _TRUNCATE, format, arguments);
+#else
+    const int result = std::vsnprintf(buffer, sizeof(buffer), format, arguments);
+#endif
     if (result < 0) {
         buffer[sizeof(buffer) - 1] = '\0';
     }
@@ -138,7 +152,11 @@ void OpenReportLog(const std::string &path) {
         g_report_log = nullptr;
     }
     if (!path.empty()) {
+#ifdef _WIN32
         fopen_s(&g_report_log, path.c_str(), "a");
+#else
+        g_report_log = std::fopen(path.c_str(), "a");
+#endif
     }
 }
 

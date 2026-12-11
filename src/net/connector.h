@@ -4,6 +4,7 @@
 
 #include "byte_transport.h"
 
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -11,6 +12,10 @@
 #define NOMINMAX
 #endif
 #include <winsock2.h>
+#else
+typedef int SOCKET;
+constexpr SOCKET INVALID_SOCKET = -1;
+#endif
 
 namespace dsf {
 namespace net {

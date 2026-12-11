@@ -16,14 +16,15 @@
 // binary that links the handshake auto-links bcrypt.lib with zero per-target build wiring (the same
 // BCryptGenRandom + system-preferred-RNG approach already proven in gatewayserver/ibuv.cpp).
 //
-// Linux port (v1.1): swap the SecureRandomBytes body for getrandom()/arc4random_buf -- the callers, and the
-// non-zero/u32 constraint helpers below, do not change.
+// On Linux the same function reads getrandom() (falling back to /dev/urandom only when the call is missing); the
+// callers and the non-zero/u32 constraint helpers below are identical on both platforms.
 
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN   // keep winsock.h(v1) out of windows.h so this never fights winsock2.h
 #endif
@@ -33,6 +34,12 @@
 #include <windows.h>
 #include <bcrypt.h>
 #pragma comment(lib, "bcrypt.lib")   // auto-link for every TU that includes this (no build.ps1 link edits)
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/random.h>
+#include <unistd.h>
+#endif
 
 namespace dsf {
 namespace security {
@@ -46,8 +53,48 @@ inline bool SecureRandomBytes(std::uint8_t* out, std::size_t len) {
     if (out == nullptr || len > 0xffffffffull) {
         return false;
     }
+#ifdef _WIN32
     return BCryptGenRandom(nullptr, out, static_cast<ULONG>(len),
                            BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
+#else
+    // getrandom() first; /dev/urandom only when the call is missing (ENOSYS). Any other failure is final.
+    std::size_t done = 0;
+    bool use_device = false;
+    while (done < len) {
+        const ssize_t n = ::getrandom(out + done, len - done, 0);
+        if (n > 0) {
+            done += static_cast<std::size_t>(n);
+        } else if (n < 0 && errno == EINTR) {
+            continue;
+        } else if (n < 0 && errno == ENOSYS) {
+            use_device = true;
+            break;
+        } else {
+            return false;
+        }
+    }
+    if (!use_device) {
+        return true;
+    }
+    const int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    bool ok = true;
+    while (done < len) {
+        const ssize_t n = ::read(fd, out + done, len - done);
+        if (n > 0) {
+            done += static_cast<std::size_t>(n);
+        } else if (n < 0 && errno == EINTR) {
+            continue;
+        } else {
+            ok = false;
+            break;
+        }
+    }
+    ::close(fd);
+    return ok;
+#endif
 }
 
 // Fail-closed refill: a server that cannot obtain OS entropy must NOT proceed with a predictable session
@@ -57,7 +104,7 @@ inline bool SecureRandomBytes(std::uint8_t* out, std::size_t len) {
 inline void SecureRandomOrDie(std::uint8_t* out, std::size_t len) {
     if (!SecureRandomBytes(out, len)) {
         std::fprintf(stderr,
-                     "FATAL: OS CSPRNG (BCryptGenRandom) failed -- aborting rather than "
+                     "FATAL: OS CSPRNG failed -- aborting rather than "
                      "deriving a predictable session key\n");
         std::abort();
     }
