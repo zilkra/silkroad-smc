@@ -18,6 +18,7 @@ add_library(smc STATIC
     src/smc/plugins/concurrent_user_log.cpp
     src/smc/plugins/module_patch.cpp
     src/smc/plugins/notice.cpp
+    src/smc/plugins/sr_notice.cpp
     src/smc/version.cpp
 )
 target_include_directories(smc PUBLIC
@@ -75,3 +76,10 @@ if(MSVC)
     target_compile_options(test_smc_concurrent_user_log PRIVATE /W3)
 endif()
 add_test(NAME test_smc_concurrent_user_log COMMAND test_smc_concurrent_user_log)
+
+add_executable(test_smc_sr_notice tests/test_smc_sr_notice.cpp tests/test_smc_sr_notice_main.cpp)
+target_link_libraries(test_smc_sr_notice PRIVATE smc)
+if(MSVC)
+    target_compile_options(test_smc_sr_notice PRIVATE /W3)
+endif()
+add_test(NAME test_smc_sr_notice COMMAND test_smc_sr_notice)
