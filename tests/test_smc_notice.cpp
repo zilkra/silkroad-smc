@@ -72,9 +72,9 @@ std::vector<uint8_t> ListBody() {
 void test_notice_build_add_golden() {
     const std::string subject = "hello";
     const std::string text = "article body";
-    const dsf::Packet p = smc::notice::BuildAddNotice(0x01020304, subject, text);
+    const dsf::Packet p = smc::notice::BuildAddNotice(0x04, subject, text);   // content id: ONE byte
 
-    std::vector<uint8_t> want = {0x04, 0x03, 0x02, 0x01, 0x05, 0x00};
+    std::vector<uint8_t> want = {0x04, 0x05, 0x00};
     want.insert(want.end(), subject.begin(), subject.end());
     want.push_back(0x0c);
     want.push_back(0x00);
@@ -105,9 +105,9 @@ void test_notice_build_delete_golden() {
 }
 
 void test_notice_build_list_golden() {
-    const dsf::Packet p = smc::notice::BuildListNotices();
+    const dsf::Packet p = smc::notice::BuildListNotices(3);
     check::eq_u(p.opcode, 0x7206, "notice build list opcode");
-    check::eq_u(static_cast<unsigned>(p.body.size()), 0, "notice build list body is empty");
+    check::eq(Hex(p.body), Hex(std::vector<uint8_t>{0x03}), "notice build list body is the u8 content id");
 }
 
 void test_notice_parse_list_golden() {

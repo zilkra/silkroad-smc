@@ -14,8 +14,8 @@
 
 namespace smc::notice {
 
-// 0x7207 add notice article (:3203, send :3207): id, subject, text.
-dsf::Packet BuildAddNotice(uint32_t id, const std::string &subject, const std::string &text);
+// 0x7207 add notice article (:3203, send :3207): content id (ONE byte, fixed by the retail GlobalManager reader), subject, text.
+dsf::Packet BuildAddNotice(uint8_t content_id, const std::string &subject, const std::string &text);
 
 // 0x7209 edit notice article (:3121, send :3125): id, subject, text. (Its id slot is object+0x4008c, the
 // same as delete's :3039; add's id slot is +0x40088, :3204.)
@@ -24,10 +24,9 @@ dsf::Packet BuildEditNotice(uint32_t id, const std::string &subject, const std::
 // 0x7208 delete notice article (:3038, send :3040): id only.
 dsf::Packet BuildDeleteNotice(uint32_t id);
 
-// 0x7206 list notice articles. CAPTURE_GATED: this DLL registers the 0xb206 answer (:2740) but has no
-// 0x7206 send site (inventory open question 1); the opcode is 0xb206 - 0x4000 and the body is assumed
-// empty, since the tab that sends it lives outside the plugin.
-dsf::Packet BuildListNotices();
+// 0x7206 list notice articles. This DLL registers the 0xb206 answer (:2740) but has no 0x7206 send site; the
+// request is [u8 content id], read by the retail GlobalManager (sub_449a20, :94536-94553).
+dsf::Packet BuildListNotices(uint8_t content_id = 0);
 
 // One list row (:2857-:2861): id u32, flag u8, subject, text, then 16 bytes.
 struct NoticeArticle {

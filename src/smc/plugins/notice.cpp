@@ -91,11 +91,13 @@ void PutId(std::vector<uint8_t> &b, uint32_t id) { PutU32(b, id); }
 
 } // namespace
 
-// FUN_10002170 @ Notice.dll FUN_10002170: 0x7207, id, subject, text.
-dsf::Packet BuildAddNotice(uint32_t id, const std::string &subject, const std::string &text) {
+// FUN_10002170 @ Notice.dll FUN_10002170: 0x7207, content id, subject, text. The first field is ONE byte: the retail
+// GlobalManager reads it with the u8 reader (GlobalManager.exe.bn.c sub_449a90 -> sub_411110, :94557-94633) and
+// answers 0xb207 (live check 2026-12-11). Notice.dll's own append width is not shown by its export.
+dsf::Packet BuildAddNotice(uint8_t content_id, const std::string &subject, const std::string &text) {
     dsf::Packet p;
     p.opcode = kOpAddNotice;
-    PutId(p.body, id);
+    p.body.push_back(content_id);
     PutStr(p.body, subject);
     PutStr(p.body, text);
     return p;
@@ -119,10 +121,13 @@ dsf::Packet BuildDeleteNotice(uint32_t id) {
     return p;
 }
 
-// CAPTURE_GATED: inferred request (see the header); no body is known from this export.
-dsf::Packet BuildListNotices() {
+// The request is [u8 content id]: GlobalManager.exe.bn.c sub_449a20 (:94536-94553) reads one byte and selects
+// "_Notice where ContentID = %d". An empty body made the retail GlobalManager close the session (live check
+// 2026-12-11); with the byte it answers 0xb206.
+dsf::Packet BuildListNotices(uint8_t content_id) {
     dsf::Packet p;
     p.opcode = kOpListNotices;
+    p.body.push_back(content_id);
     return p;
 }
 

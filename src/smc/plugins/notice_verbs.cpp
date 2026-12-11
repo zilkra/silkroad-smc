@@ -125,8 +125,11 @@ void RegisterNoticeVerbs() {
     list.name = "list";
     list.writes = false;
     list.run = [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
-        for (const std::string &a : args) if (a != "--json") {
-            out << "usage: notice list\n";
+        std::vector<std::string> words;
+        for (const std::string &a : args) if (a != "--json") words.push_back(a);
+        unsigned long long content = 0;
+        if (words.size() > 1 || (words.size() == 1 && !ParseUnsigned(words[0], 0xff, content))) {
+            out << "usage: notice list [content-id:0-255]\n";
             return 2;
         }
         dsf::Packet answer;
@@ -138,7 +141,7 @@ void RegisterNoticeVerbs() {
             answer = p;
             got = true;
         });
-        if (!link.Send(BuildListNotices())) {
+        if (!link.Send(BuildListNotices(static_cast<uint8_t>(content)))) {
             return Fail(out, HasFlag(args, "--json"), nullptr, nullptr, "the session is closed", 1);
         }
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kAnswerTimeoutMs);
@@ -169,8 +172,8 @@ void RegisterNoticeVerbs() {
         std::vector<std::string> words;
         for (const std::string &a : args) if (a != "--json") words.push_back(a);
         unsigned long long id = 0;
-        if (words.size() != 3 || !ParseUnsigned(words[0], 0xffffffffULL, id)) {
-            out << "usage: notice add <id:0-4294967295> <subject> <text>\n";
+        if (words.size() != 3 || !ParseUnsigned(words[0], 0xff, id)) {
+            out << "usage: notice add <content-id:0-255> <subject> <text>\n";
             return 2;
         }
         if (words[1].size() > kMaxSubjectBytes) {
@@ -179,7 +182,7 @@ void RegisterNoticeVerbs() {
         if (words[2].size() > kMaxTextBytes) {
             return Fail(out, HasFlag(args, "--json"), nullptr, nullptr, Cat("article text length must be under ", kMaxTextBytes, " bytes"), 1);
         }
-        return RunWrite(link, kOpAddResult, kOpAddResult, BuildAddNotice(static_cast<uint32_t>(id), words[1], words[2]), "notice add",
+        return RunWrite(link, kOpAddResult, kOpAddResult, BuildAddNotice(static_cast<uint8_t>(id), words[1], words[2]), "notice add",
                         args, out, ParseAddNoticeResult);
     };
     RegisterVerb(std::move(add));
