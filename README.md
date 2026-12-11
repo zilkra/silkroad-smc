@@ -31,18 +31,29 @@ still unconfirmed. A GUI is planned.
 
 ## Platform
 
-Windows is the primary platform. The TCP connector is Winsock only;
-there is no POSIX implementation.
+Windows and Linux are supported. The TCP connector uses Winsock on Windows and POSIX sockets on Linux.
 
 ## Build
 
-Requires CMake 3.16 or newer and a C++17 compiler (Visual Studio 2019 or newer on Windows).
+Requires CMake 3.16 or newer and a C++17 compiler (Visual Studio 2019 or newer on Windows, GCC or Clang on Linux).
+
+Windows:
 
 ```
 cmake -S . -B build
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
+
+Linux:
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+The console is built as `smc` (`smc.exe` on Windows).
 
 ## Licence
 
