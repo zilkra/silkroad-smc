@@ -24,6 +24,7 @@ add_library(smc STATIC
     src/smc/plugins/sr_user_data.cpp
     src/smc/plugins/sr_user_edit.cpp
     src/smc/plugins/sr_user_log.cpp
+    src/smc/plugins/sr_user_punishment.cpp
     src/smc/version.cpp
 )
 target_include_directories(smc PUBLIC
