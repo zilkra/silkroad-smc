@@ -213,7 +213,26 @@ void PrintUserPage(const UserPage &u, bool json, std::ostream &out) {
         << "  aa/ab/ac: " << u.aa << ' ' << u.ab << ' ' << u.ac << "\n";
 }
 
+// The retail shard answers a 0x4001 history query with 0x8001 (live check 2026-12-11: `{02 07}` for a serial it does
+// not know). The retail plugin has no handler for it (SR_UserData.md), so only the failure shape {02, error code}
+// is read here; any other body is shown raw.
+constexpr uint16_t kOpHistoryAnswer = 0x8001;
+
 int PrintAnswer(const dsf::Packet &pkt, bool json, std::ostream &out) {
+    if (pkt.opcode == kOpHistoryAnswer) {
+        const bool failed = pkt.body.size() >= 2 && pkt.body[0] == 2;
+        if (json) {
+            out << "{\"opcode\":\"0x8001\",\"ok\":" << (failed ? "false" : "true");
+            if (failed) out << ",\"errorCode\":" << static_cast<unsigned>(pkt.body[1]);
+            else out << ",\"payload\":\"" << Hex(pkt.body) << "\"";
+            out << "}\n";
+        } else if (failed) {
+            out << "history request failed, error code " << static_cast<unsigned>(pkt.body[1]) << "\n";
+        } else {
+            out << "0x8001 history answer, " << pkt.body.size() << " byte(s): " << Hex(pkt.body) << "\n";
+        }
+        return failed ? 1 : 0;
+    }
     if (pkt.opcode == kOpRelayError) {
         RelayError f;
         std::string why;
@@ -375,7 +394,7 @@ int RunQuery(Link &link, const std::vector<std::string> &args, std::ostream &out
         return Fail(out, json, nullptr, nullptr, "the session is closed", 1);
     }
     const auto answer =
-        WaitFor(link, {kOpPageData, kOpNickPage, kOpItemPage, kOpUnionPage, kOpRelayError}, kAnswerTimeoutMs);
+        WaitFor(link, {kOpPageData, kOpNickPage, kOpItemPage, kOpUnionPage, kOpHistoryAnswer, kOpRelayError}, kAnswerTimeoutMs);
     if (!answer->got) {
         if (!link.connected()) return Fail(out, json, "sr-user-data", verb, "the session is closed", 1);
         return Fail(out, json, "sr-user-data", verb, Cat("no answer within ", kAnswerTimeoutMs / 1000, " s"), 1);
@@ -406,7 +425,7 @@ void RegisterSrUserDataVerbs() {
         std::string serial;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
         if (!PickText(a, 1, 0xffff, "serial", usage, serial, out)) return 2;
-        // CAPTURE_GATED: no 0x8001 slot exists (:3189-:3193); 0x4001's data arrives as one of the pages.
+        // The plugin registers no 0x8001 slot (:3189-:3193), but the retail shard answers 0x8001 (live check).
         return RunQuery(link, args, out, "history", body_id, BuildHistoryBySerial(serial));
     }));
 

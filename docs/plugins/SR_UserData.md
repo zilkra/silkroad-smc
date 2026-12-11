@@ -114,6 +114,20 @@ Result / error codes the export fixes:
   `"^2Cannot find item name !!! (Item Code Name : %s)^0"`,
   `"^2Can not find Upper reinforce code name!!! (Item ID : %d)^0"`, `"No Detail Information exists.."`.
 
+## Live check on the retail test server (2026-12-11)
+
+Label: accepted by retail server (the shard on the test server answered; no byte-identical retail capture).
+
+
+* `0x4001` history by serial is answered by the shard with **`0x8001 {02, 07}`** inside `0xb203` for a serial it does not
+  know. The plugin has no `0x8001` handler (open question 3 below), so retail SMC ignores this answer. `SmcConsole`
+  now waits for it and prints "history request failed, error code 7" instead of timing out.
+* `0x4002` page request: page 0 -> `0x8002 {02, 0b}` (error 11), pages 1, 2, 3 -> data for an existing character
+  (page 1 = the user/character page, 2 and 3 undecoded payloads of 356 and 2552 bytes).
+* `0x4008` nickname modes 1 and 3 -> `0x8008 {02, 07}`, mode 2 -> a list (`test3 : RyuzakiW`...).
+* Still CAPTURE_GATED: the meaning of the page 2/3 payloads, of `char` / `guild` / `item` selectors, and the `0x8001` success body.
+
+
 ## Open questions
 
 1. **The inner opcode of 10 of the 14 send sites.** Only `0x4001`, `0x4002` and `0x4008`
