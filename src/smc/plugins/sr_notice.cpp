@@ -42,7 +42,7 @@ bool ParseSendNoticeResult(const dsf::Packet &pkt, SendNoticeResult &out, std::s
         why = "truncated shard body id";
         return false;
     }
-    out.shard_body_id = static_cast<uint16_t>(pkt.body[1] | (pkt.body[2] << 8));
+    out.shard_id = static_cast<uint16_t>(pkt.body[1] | (pkt.body[2] << 8));
     if (out.result == 1) {
         if (pkt.body.size() < 5) {
             why = "truncated notice text length";

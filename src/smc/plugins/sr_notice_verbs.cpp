@@ -62,7 +62,6 @@ void RegisterSrNoticeVerbs() {
             SendNoticeResult candidate;
             std::string why;
             if (!ParseSendNoticeResult(p, candidate, why)) return;
-            if (candidate.shard_body_id != shard) return;
             result = candidate;
             got = true;
         });
@@ -76,16 +75,16 @@ void RegisterSrNoticeVerbs() {
             }
         }
         if (!got) {
-            return Fail(out, HasFlag(args, "--json"), nullptr, nullptr, Cat("no 0x8004 answer for shard body ", shard, " within ", (kAnswerTimeoutMs / 1000), " s"), 1);
+            return Fail(out, HasFlag(args, "--json"), nullptr, nullptr, Cat("no 0x8004 answer from shard body ", shard, " within ", (kAnswerTimeoutMs / 1000), " s"), 1);
         }
         if (HasFlag(args, "--json")) {
-            out << "{\"opcode\":\"0x8004\",\"shardBodyId\":" << result.shard_body_id
+            out << "{\"opcode\":\"0x8004\",\"shardId\":" << result.shard_id
                 << ",\"result\":" << static_cast<unsigned>(result.result) << ",\"ok\":"
                 << (result.result == 1 ? "true" : "false") << ",\"text\":" << JsonString(result.text) << "}\n";
         } else if (result.result == 1) {
-            out << "successfully sent notice [shard " << result.shard_body_id << "] : " << SafeText(result.text) << "\n";
+            out << "successfully sent notice [shard " << result.shard_id << "] : " << SafeText(result.text) << "\n";
         } else {
-            out << "failed to send notice [shard " << result.shard_body_id << "] result "
+            out << "failed to send notice [shard " << result.shard_id << "] result "
                 << static_cast<unsigned>(result.result) << "\n";
         }
         return result.result == 1 ? 0 : 1;

@@ -55,7 +55,7 @@ void test_sr_notice_parse_golden() {
     check::is_true(smc::sr_notice::ParseSendNoticeResult(Pkt(0x8004, body), r, why), "sr_notice parse golden");
     check::eq(why, "", "sr_notice parse golden reason");
     check::eq_u(r.result, 1, "sr_notice result");
-    check::eq_u(r.shard_body_id, 0x1234, "sr_notice shard body id");
+    check::eq_u(r.shard_id, 0x1234, "sr_notice shard id");
     check::eq(r.text, "hi", "sr_notice echoed text");
 }
 
@@ -87,7 +87,7 @@ void test_sr_notice_parse_failure_result() {
     std::string why;
     check::is_true(smc::sr_notice::ParseSendNoticeResult(Pkt(0x8004, body), r, why), "sr_notice parse result 0");
     check::eq_u(r.result, 0, "sr_notice result 0 value");
-    check::eq_u(r.shard_body_id, 2, "sr_notice result 0 shard");
+    check::eq_u(r.shard_id, 2, "sr_notice result 0 shard");
 }
 
 void test_sr_notice_parse_wrong_opcode() {

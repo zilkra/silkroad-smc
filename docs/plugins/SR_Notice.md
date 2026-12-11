@@ -62,6 +62,15 @@ Result codes the export fixes:
   come from the plugin's own server list: the shard record must exist (`+0x226` body id resolvable) and its
   state field at `+0x10` must equal `5`.
 
+## Live check on the retail test server (2026-12-11)
+
+Label: accepted by retail server.
+
+| Request | Answer | Finding |
+|---|---|---|
+| `0x7203` -> body 7, inner `0x4004`, `[u16 len]"T20_LIVE_CHECK notice"` | `0xb203 {01, 0x8004, 01, 03 00, [u16 len]text}` | The shard answers `0x8004` with result 1, **shard id `3`** (not the relay body id 7) and the notice text echoed. Open question 1 is settled for this field: the u16 in `0x8004` is the shard id. `SmcConsole` used to drop the answer because it compared that u16 with the body id it had sent; it now takes the first `0x8004`. |
+
+
 ## Open questions
 
 1. **`targetBodyId` vs. startup server.** The value written into the envelope is the shard record's `+0x226` word
