@@ -1,0 +1,561 @@
+// cas: the CLI verbs of this plugin (argument parsing, answer waiting, printing). The wire codec is in cas.cpp.
+
+#include "smc/plugins/cas.h"
+#include "smc/plugins/cas_verbs.h"
+
+#include "smc/cli.h"
+#include "smc/link.h"
+#include "smc/text_safe.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <ostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace smc {
+
+namespace cas {
+
+namespace {
+
+constexpr int kAnswerTimeoutMs = 10000;
+
+}  // namespace
+
+namespace {
+
+// The shared "one answer" state. The handlers hold a copy of the shared_ptr, so a handler left
+// registered after the verb returns can never touch a destroyed object.
+struct AnswerState {
+    bool got = false;
+    dsf::Packet pkt;
+};
+
+std::shared_ptr<AnswerState> WaitFor(Link &link, const std::vector<uint16_t> &ops, int timeout_ms) {
+    auto state = std::make_shared<AnswerState>();
+    HandlerScope scope(link);   // Off for every opcode once the wait is over
+    for (uint16_t op : ops) {
+        scope.Add(op);
+        link.On(op, [state](const dsf::Packet &p) {
+            if (!state->got) {
+                state->got = true;
+                state->pkt = p;
+            }
+        });
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    while (!state->got && link.connected() && std::chrono::steady_clock::now() < deadline) {
+        link.Pump(20);
+    }
+    return state;
+}
+
+// Sends an inner message as retail's CMassiveMsg (0x600D) family: 0x3414 (CAS.dll / :10338 /
+// :10366) and 0x7418 (:6140-6173).
+bool SendMassive(Link &link, const dsf::Packet &inner) {
+    const std::vector<dsf::Packet> frames = MassiveFrames(inner);
+    if (frames.empty()) return false;
+    for (const dsf::Packet &f : frames) {
+        if (!link.Send(f)) return false;
+    }
+    return true;
+}
+
+// The verb's own arguments without the "--json" flag RunCli appends, so an optional trailing
+// positional can never swallow it.
+std::vector<std::string> Positional(const std::vector<std::string> &args) {
+    std::vector<std::string> out;
+    for (const std::string &a : args) {
+        if (a != "--json") out.push_back(a);
+    }
+    return out;
+}
+
+std::string Hex(const std::vector<uint8_t> &b) {
+    static const char *digits = "0123456789abcdef";
+    std::string s;
+    for (size_t i = 0; i < b.size(); ++i) {
+        if (i) s.push_back(' ');
+        s.push_back(digits[b[i] >> 4]);
+        s.push_back(digits[b[i] & 0xf]);
+    }
+    return s;
+}
+
+std::string OpcodeText(uint16_t op) {
+    static const char *digits = "0123456789abcdef";
+    std::string s = "0x";
+    for (int shift = 12; shift >= 0; shift -= 4) s.push_back(digits[(op >> shift) & 0xf]);
+    return s;
+}
+
+// Positional decimal argument -> value, with a usage line on failure.
+bool PickU64(const std::vector<std::string> &args, size_t i, uint64_t max, const char *usage,
+             uint64_t &out, std::ostream &os) {
+    if (i >= args.size() || args[i].empty()) {
+        os << "usage: " << usage << "\n";
+        return false;
+    }
+    uint64_t v = 0;
+    for (char c : args[i]) {
+        if (c < '0' || c > '9') {
+            os << "error: '" << args[i] << "' is not a non-negative decimal number\nusage: " << usage << "\n";
+            return false;
+        }
+        v = v * 10 + static_cast<uint64_t>(c - '0');
+        if (v > max) {
+            os << "error: " << args[i] << " does not fit the field\nusage: " << usage << "\n";
+            return false;
+        }
+    }
+    out = v;
+    return true;
+}
+
+bool PickU8(const std::vector<std::string> &args, size_t i, const char *usage, uint8_t &out,
+            std::ostream &os) {
+    uint64_t v = 0;
+    if (!PickU64(args, i, 0xff, usage, v, os)) return false;
+    out = static_cast<uint8_t>(v);
+    return true;
+}
+
+bool PickU16(const std::vector<std::string> &args, size_t i, const char *usage, uint16_t &out,
+             std::ostream &os) {
+    uint64_t v = 0;
+    if (!PickU64(args, i, 0xffff, usage, v, os)) return false;
+    out = static_cast<uint16_t>(v);
+    return true;
+}
+
+bool PickU32(const std::vector<std::string> &args, size_t i, const char *usage, uint32_t &out,
+             std::ostream &os) {
+    uint64_t v = 0;
+    if (!PickU64(args, i, 0xffffffffu, usage, v, os)) return false;
+    out = static_cast<uint32_t>(v);
+    return true;
+}
+
+// A string argument, bounded by both the u16 length prefix and the retail UI's limit.
+bool PickText(const std::vector<std::string> &args, size_t i, size_t max, const char *what,
+              const char *usage, std::string &out, std::ostream &os) {
+    if (i >= args.size()) {
+        os << "usage: " << usage << "\n";
+        return false;
+    }
+    if (args[i].size() > max) {
+        os << "error: " << what << " must be at most " << max << " bytes\nusage: " << usage << "\n";
+        return false;
+    }
+    out = args[i];
+    return true;
+}
+
+std::string EventText(uint8_t event) {
+    switch (event) {
+    case 0: return "accepted";
+    case 1: return "denied";
+    case 2: return "closed by user";
+    case 3: return "open chat";
+    default: return "unknown";
+    }
+}
+
+std::string OperationText(uint8_t op) {
+    switch (op) {
+    case 0: return "invite";
+    case 1: return "close";
+    case 2: return "chat line";
+    default: return "unknown";
+    }
+}
+
+// Prints a raw answer, plain or JSON.
+void PrintRaw(std::ostream &out, bool json, const char *verb, const dsf::Packet &pkt) {
+    if (json) {
+        out << "{\"plugin\":\"cas\",\"verb\":\"" << verb << "\",\"ok\":true,\"opcode\":\""
+            << OpcodeText(pkt.opcode) << "\",\"bytes\":" << pkt.body.size() << ",\"body\":\""
+            << Hex(pkt.body) << "\"}\n";
+    } else {
+        out << "cas " << verb << ": " << pkt.body.size() << " byte(s) from " << OpcodeText(pkt.opcode) << "\n";
+        if (!pkt.body.empty()) out << "  body: " << Hex(pkt.body) << "\n";
+    }
+}
+
+// The wait ended without the answer: the link closing under it is reported as such, not as a missing answer.
+int NoAnswer(Link &link, std::ostream &out, bool json, const char *verb, uint16_t want) {
+    if (!link.connected()) return Fail(out, json, "cas", verb, "the session is closed", 1);
+    return Fail(out, json, "cas", verb,
+                "no answer (" + OpcodeText(want) + ") within " + std::to_string(kAnswerTimeoutMs / 1000) + " s", 1);
+}
+
+// Reports a 0xb203 relay failure in the verb's output.
+int RelayFailed(std::ostream &out, bool json, const char *verb, const dsf::Packet &pkt) {
+    RelayError f;
+    std::string why;
+    if (!ParseRelayError(pkt, f, why)) {
+        return Fail(out, json, nullptr, nullptr, Cat("malformed relay failure: ", why), 1);
+    }
+    return Fail(out, json, nullptr, nullptr,
+                Cat("the GlobalManager could not relay ", OpcodeText(f.opcode), " to body ", f.body_id), 1);
+}
+
+Verb Make(const std::string &name, bool writes,
+          std::function<int(Link &, const std::vector<std::string> &, std::ostream &)> run) {
+    Verb v;
+    v.plugin = "cas";
+    v.name = name;
+    v.writes = writes;
+    v.run = std::move(run);
+    return v;
+}
+
+// Sends one relayed inner request and prints the raw answer that arrives (0x8009 / 0x800a).
+int RunRelayVerb(Link &link, const std::vector<std::string> &args, std::ostream &out, const char *verb,
+                 uint16_t want_result) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    const std::string usage = std::string("cas ") + verb + " <body-id> ...";
+    uint16_t body_id = 0;
+    if (!PickU16(a, 0, usage.c_str(), body_id, out)) return 2;
+    dsf::Packet inner;
+    if (std::string(verb) == "char") {
+        std::string name;
+        if (!PickText(a, 1, 0xffff, "character name", usage.c_str(), name, out)) return 2;
+        inner = BuildCharLookup(name);
+    } else {
+        uint8_t flag = 0;
+        std::string name;
+        if (!PickU8(a, 1, usage.c_str(), flag, out)) return 2;
+        if (!PickText(a, 2, 0xffff, "character name", usage.c_str(), name, out)) return 2;
+        inner = BuildCharLookupFlagged(flag, name);
+    }
+    if (inner.opcode == 0) {
+        return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
+    }
+    if (!link.SendToShard(body_id, inner)) {
+        return Fail(out, json, nullptr, nullptr, "the session is closed", 1);
+    }
+    const auto answer = WaitFor(link, {want_result, kOpRelayError}, kAnswerTimeoutMs);
+    if (!answer->got) return NoAnswer(link, out, json, verb, want_result);
+    if (answer->pkt.opcode == kOpRelayError) return RelayFailed(out, json, verb, answer->pkt);
+    PrintRaw(out, json, verb, answer->pkt);
+    return 0;
+}
+
+int RunChatLog(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    const char *usage = "cas chat-log <key-u32> <field-u16> <account> <character>";
+    uint32_t key = 0;
+    uint16_t field = 0;
+    std::string account, character;
+    if (!PickU32(a, 0, usage, key, out)) return 2;
+    if (!PickU16(a, 1, usage, field, out)) return 2;
+    if (!PickText(a, 2, kMaxAccountChars, "account", usage, account, out)) return 2;
+    if (!PickText(a, 3, kMaxNameChars, "character name", usage, character, out)) return 2;
+    const dsf::Packet req = BuildChatLogRequest(key, field, account, character);
+    if (req.opcode == 0) {
+        return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
+    }
+    if (!SendMassive(link, req)) {
+        out << (MassiveFrames(req).empty() ? "error: request too large to send\n" : "error: the session is closed\n");
+        return 1;
+    }
+    const auto answer = WaitFor(link, {kOpChatLogResult}, kAnswerTimeoutMs);
+    if (!answer->got) return NoAnswer(link, out, json, "chat-log", kOpChatLogResult);
+    PrintRaw(out, json, "chat-log", answer->pkt);
+    return 0;
+}
+
+int RunSearch(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    const char *usage =
+        "cas search <text1> <text2> <flag1-u8> <flag2-u8> <value1-u32> <value2-u32> [text3] [text4] [text5]"
+        " (the five string slots of 0x7419; their meanings are CAPTURE_GATED)";
+    SearchRequest req;
+    if (!PickText(a, 0, 0xffff, "text1", usage, req.text1, out)) return 2;
+    if (!PickText(a, 1, 0xffff, "text2", usage, req.text2, out)) return 2;
+    if (!PickU8(a, 2, usage, req.flag1, out)) return 2;
+    if (!PickU8(a, 3, usage, req.flag2, out)) return 2;
+    if (!PickU32(a, 4, usage, req.value1, out)) return 2;
+    if (!PickU32(a, 5, usage, req.value2, out)) return 2;
+    if (a.size() > 6 && !PickText(a, 6, 0xffff, "text3", usage, req.text3, out)) return 2;
+    if (a.size() > 7 && !PickText(a, 7, 0xffff, "text4", usage, req.text4, out)) return 2;
+    if (a.size() > 8 && !PickText(a, 8, 0xffff, "text5", usage, req.text5, out)) return 2;
+    const dsf::Packet pkt = BuildSearch(req);
+    if (pkt.opcode == 0) {
+        return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
+    }
+    if (!link.Send(pkt)) {
+        return Fail(out, json, nullptr, nullptr, "the session is closed", 1);
+    }
+    const auto answer = WaitFor(link, {kOpSearchResult}, kAnswerTimeoutMs);
+    if (!answer->got) return NoAnswer(link, out, json, "search", kOpSearchResult);
+    PrintRaw(out, json, "search", answer->pkt);
+    return 0;
+}
+
+int RunQuery(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    const char *usage = "cas query <category-u16> <flag-u8> <string1> <string2> <query>";
+    uint16_t category = 0;
+    uint8_t flag = 0;
+    std::string s1, s2, query;
+    if (!PickU16(a, 0, usage, category, out)) return 2;
+    if (!PickU8(a, 1, usage, flag, out)) return 2;
+    if (!PickText(a, 2, 0xffff, "string1", usage, s1, out)) return 2;
+    if (!PickText(a, 3, 0xffff, "string2", usage, s2, out)) return 2;
+    if (!PickText(a, 4, 0xffff, "query", usage, query, out)) return 2;
+    const dsf::Packet pkt = BuildSearchQuery(category, flag, s1, s2, query);
+    if (pkt.opcode == 0) {
+        return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
+    }
+    if (!link.Send(pkt)) {
+        return Fail(out, json, nullptr, nullptr, "the session is closed", 1);
+    }
+    const auto answer = WaitFor(link, {kOpQuerySearchResult}, kAnswerTimeoutMs);
+    if (!answer->got) return NoAnswer(link, out, json, "query", kOpQuerySearchResult);
+    PrintRaw(out, json, "query", answer->pkt);
+    return 0;
+}
+
+int RunStats(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    const char *usage = "cas stats <category-u8> <begin> <end>";
+    uint8_t category = 0;
+    std::string begin, end;
+    if (!PickU8(a, 0, usage, category, out)) return 2;
+    if (!PickText(a, 1, 0xffff, "begin", usage, begin, out)) return 2;
+    if (!PickText(a, 2, 0xffff, "end", usage, end, out)) return 2;
+    const dsf::Packet pkt = BuildStatistics(category, begin, end);
+    if (pkt.opcode == 0) {
+        return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
+    }
+    if (!link.Send(pkt)) {
+        return Fail(out, json, nullptr, nullptr, "the session is closed", 1);
+    }
+    if (!json) out << "note: CAPTURE_GATED opcode 0x7413 (a guess; the export lost the alloc argument)\n";
+    const auto answer = WaitFor(link, {kOpStatisticsResult}, kAnswerTimeoutMs);
+    if (!answer->got) return NoAnswer(link, out, json, "stats", kOpStatisticsResult);
+    PrintRaw(out, json, "stats", answer->pkt);
+    return 0;
+}
+
+int RunChat(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    const char *usage = "cas chat <op-u8: 0 invite | 1 close | 2 chat line> <gmcall-id-u32> [text]";
+    ChatSessionOp op;
+    if (!PickU8(a, 0, usage, op.op, out)) return 2;
+    if (op.op > 2) {
+        out << "error: op must be 0 (invite), 1 (close) or 2 (chat line)\nusage: " << usage << "\n";
+        return 2;
+    }
+    if (!PickU32(a, 1, usage, op.arg, out)) return 2;
+    if (op.op == 2) {
+        if (!PickText(a, 2, kMaxChatChars, "chat line", usage, op.text, out)) return 2;
+    } else if (a.size() > 2) {
+        out << "error: op " << unsigned(op.op) << " takes no chat text\nusage: " << usage << "\n";
+        return 2;
+    }
+    const dsf::Packet pkt = BuildChatSessionOp(op);
+    if (pkt.opcode == 0) {
+        return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
+    }
+    if (!link.Send(pkt)) {
+        return Fail(out, json, nullptr, nullptr, "the session is closed", 1);
+    }
+    const auto answer = WaitFor(link, {kOpChatSessionResult}, kAnswerTimeoutMs);
+    if (!answer->got) return NoAnswer(link, out, json, "chat", kOpChatSessionResult);
+    ChatSessionResult res;
+    std::string why;
+    if (!ParseChatSessionResult(answer->pkt, res, why)) {
+        return Fail(out, json, nullptr, nullptr, Cat("malformed 0xb416 answer: ", why), 1);
+    }
+    const bool failed = res.result == 2;
+    if (json) {
+        out << "{\"plugin\":\"cas\",\"verb\":\"chat\",\"ok\":" << (failed ? "false" : "true")
+            << ",\"operation\":" << unsigned(res.operation) << ",\"result\":" << unsigned(res.result);
+        if (res.has_tail) {
+            out << ",\"id\":" << res.id1;
+            if (res.operation == 0) out << ",\"id2\":" << res.id2;
+            if (res.has_text) out << ",\"text\":" << JsonString(res.text);
+        }
+        out << "}\n";
+    } else {
+        out << "cas chat: operation " << unsigned(res.operation) << " (" << OperationText(res.operation)
+            << ") result " << unsigned(res.result) << (failed ? " (failed)" : " (ok)");
+        if (res.has_tail) {
+            out << " id " << res.id1;
+            if (res.operation == 0) out << " id2 " << res.id2;
+            if (res.has_text) out << " text \"" << SafeText(res.text) << "\"";
+        }
+        out << "\n";
+    }
+    return failed ? 1 : 0;
+}
+
+enum class ActionShape { kNoTail, kFlag, kThreeText, kTwoText };
+
+int RunAction(Link &link, const std::vector<std::string> &args, std::ostream &out, ActionShape shape) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    const char *verb = shape == ActionShape::kThreeText ? "action-3text"
+                       : shape == ActionShape::kTwoText ? "action-2text"
+                       : shape == ActionShape::kFlag    ? "action-flag"
+                                                        : "action";
+    std::string usage = "cas ";
+    usage += verb;
+    size_t strings = 0;
+    if (shape == ActionShape::kThreeText) {
+        strings = kItemThreeStringShape;
+        usage += " <action-u8> <cas-index-u32> <s1> <s2> <s3>   (action value <-> shape is CAPTURE_GATED)";
+    } else if (shape == ActionShape::kTwoText) {
+        strings = kItemTwoStringShape;
+        usage += " <action-u8> <cas-index-u32> <s1> <s2>   (action value <-> shape is CAPTURE_GATED)";
+    } else if (shape == ActionShape::kFlag) {
+        usage += " <action-u8> <cas-index-u32> <flag-u8>   (action value <-> shape is CAPTURE_GATED)";
+    } else {
+        usage += " <cas-index-u32>   (sends action 2 with no tail, FUN_1000be90 :10362)";
+    }
+    ItemAction action;
+    if (shape == ActionShape::kNoTail) {
+        action.action = 2;   // FUN_1000be90 writes the literal 2 (CAS.dll FUN_1000be90)
+        if (!PickU32(a, 0, usage.c_str(), action.cas_index, out)) return 2;
+    } else {
+        if (!PickU8(a, 0, usage.c_str(), action.action, out)) return 2;
+        if (!PickU32(a, 1, usage.c_str(), action.cas_index, out)) return 2;
+    }
+    if (shape == ActionShape::kFlag) {
+        action.has_flag = true;
+        if (!PickU8(a, 2, usage.c_str(), action.flag, out)) return 2;
+    }
+    if (strings) {
+        if (a.size() != 2 + strings) {
+            out << "error: this shape takes exactly " << strings << " strings\nusage: " << usage << "\n";
+            return 2;
+        }
+        for (size_t i = 0; i < strings; ++i) {
+            std::string str;
+            if (!PickText(a, 2 + i, 0xffff, "string", usage.c_str(), str, out)) return 2;
+            action.strings.push_back(str);
+        }
+    }
+    const dsf::Packet pkt = BuildItemAction(action);
+    if (pkt.opcode == 0) {
+        return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 1);
+    }
+    if (!SendMassive(link, pkt)) {
+        out << (MassiveFrames(pkt).empty() ? "error: request too large to send\n" : "error: the session is closed\n");
+        return 1;
+    }
+    const auto answer = WaitFor(link, {kOpItemList, kOpItemEvent}, kAnswerTimeoutMs);
+    if (!answer->got) return NoAnswer(link, out, json, verb, kOpItemList);
+    if (answer->pkt.opcode == kOpItemEvent) {
+        ItemEvent ev;
+        std::string why;
+        if (!ParseItemEvent(answer->pkt, ev, why)) {
+            return Fail(out, json, nullptr, nullptr, Cat("malformed 0x3415 answer: ", why), 1);
+        }
+        if (json) {
+            out << "{\"plugin\":\"cas\",\"verb\":\"" << verb << "\",\"ok\":true,\"event\":" << unsigned(ev.event)
+                << ",\"gmcall_id\":" << ev.gmcall_id << "}\n";
+        } else {
+            out << "cas " << verb << ": event " << unsigned(ev.event) << " (" << EventText(ev.event)
+                << ") GMCall[" << ev.gmcall_id << "]\n";
+        }
+        return 0;
+    }
+    PrintRaw(out, json, verb, answer->pkt);
+    return 0;
+}
+
+// The handlers capture only this shared state, so a handler still registered after the verb returns
+// can never touch a destroyed stack frame (same pattern as WaitFor).
+struct EventsState {
+    std::ostream *out = nullptr;
+    bool json = false;
+    size_t events = 0;
+    bool active = true;
+};
+
+int RunEvents(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    const char *usage = "cas events <seconds>";
+    uint64_t seconds = 0;
+    if (!PickU64(a, 0, 86400, usage, seconds, out)) return 2;
+    auto st = std::make_shared<EventsState>();
+    st->out = &out;
+    st->json = json;
+    link.On(kOpItemEvent, [st](const dsf::Packet &p) {
+        if (!st->active) return;
+        std::ostream &o = *st->out;
+        ItemEvent ev;
+        std::string why;
+        ++st->events;
+        if (!ParseItemEvent(p, ev, why)) {
+            o << "cas events: malformed 0x3415 push: " << why << "\n";
+            return;
+        }
+        if (st->json) {
+            o << "{\"plugin\":\"cas\",\"verb\":\"events\",\"event\":" << unsigned(ev.event) << ",\"gmcall_id\":"
+              << ev.gmcall_id << ",\"text\":" << JsonString(ev.text) << "}\n";
+        } else {
+            o << "cas events: event " << unsigned(ev.event) << " (" << EventText(ev.event) << ") GMCall["
+              << ev.gmcall_id << "]" << (ev.has_text ? " \"" + SafeText(ev.text) + "\"" : "") << "\n";
+        }
+    });
+    link.On(kOpItemList, [st](const dsf::Packet &p) {
+        if (!st->active) return;
+        ++st->events;
+        PrintRaw(*st->out, st->json, "events", p);
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+    while (link.connected() && std::chrono::steady_clock::now() < deadline) link.Pump(50);
+    st->active = false;   // the verb is done: late pushes must not write to `out`
+    if (!json) out << "cas events: " << st->events << " push(es) in " << seconds << " s\n";
+    return 0;
+}
+
+}  // namespace
+
+void RegisterCasVerbs() {
+    RegisterVerb(Make("char", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        return RunRelayVerb(link, args, out, "char", kOpCharLookupResult);
+    }));
+    RegisterVerb(Make("char-flag", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        return RunRelayVerb(link, args, out, "char-flag", kOpCharLookupFlaggedResult);
+    }));
+    RegisterVerb(Make("chat-log", false, RunChatLog));
+    RegisterVerb(Make("search", false, RunSearch));
+    RegisterVerb(Make("query", false, RunQuery));
+    RegisterVerb(Make("stats", false, RunStats));
+    RegisterVerb(Make("events", false, RunEvents));
+    RegisterVerb(Make("chat", true, RunChat));
+    RegisterVerb(Make("action", true, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        return RunAction(link, args, out, ActionShape::kNoTail);
+    }));
+    RegisterVerb(Make("action-flag", true, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        return RunAction(link, args, out, ActionShape::kFlag);
+    }));
+    RegisterVerb(Make("action-3text", true, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        return RunAction(link, args, out, ActionShape::kThreeText);
+    }));
+    RegisterVerb(Make("action-2text", true, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        return RunAction(link, args, out, ActionShape::kTwoText);
+    }));
+}
+
+}  // namespace cas
+
+}  // namespace smc
