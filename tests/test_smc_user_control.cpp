@@ -1,0 +1,165 @@
+// UserControl plugin codec: layout, truncation and string-edge cases for both parsers. The
+// golden bodies are written out by hand from the retail export UserControl.dll lines cited at each test, never from
+// the parser's output. The plugin sends nothing, so it has no builders.
+#include "check.h"
+#include "smc/plugins/user_control.h"
+#include "smc/text_safe.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace {
+
+#define CHECK(c) check::is_true((c), "smc_user_control: " #c)
+
+dsf::Packet Pkt(uint16_t op, std::vector<uint8_t> body) {
+    dsf::Packet p;
+    p.opcode = op;
+    p.body = std::move(body);
+    return p;
+}
+
+// One wire row exactly as FUN_100022b0 reads it (:3538-3545):
+//   account u32, char u32, u8, [u16 len]text, u8, u16, 16-byte IP.
+std::vector<uint8_t> Row() {
+    return {0x04, 0x03, 0x02, 0x01,                                  // account id 0x01020304
+            0x08, 0x07, 0x06, 0x05,                                  // char id 0x05060708
+            0x07,                                                    // +0x28 byte
+            0x02, 0x00, 'g', 'm',                                    // the row string
+            0x09,                                                    // +0x24 byte
+            0x34, 0x12,                                              // +0x26 u16
+            '1', '0', '.', '0', '.', '0', '.', '7', 0, 0, 0, 0, 0, 0, 0, 0};   // 16-byte client IP
+}
+
+}  // namespace
+
+int run_smc_user_control_tests() {
+    int mark = check::g_failures;
+    auto done = [&](const char *name) {
+        if (check::g_failures == mark) std::printf("PASS %s\n", name);
+        mark = check::g_failures;
+    };
+    std::string why;
+
+    // 0xB200 / UserControl.dll: result byte, row flag, row, flag.
+    {
+        std::vector<uint8_t> body = {0x01, 0x01};
+        const std::vector<uint8_t> row = Row();
+        body.insert(body.end(), row.begin(), row.end());
+        body.push_back(0x00);
+        smc::user_control::UserListResult page;
+        CHECK(smc::user_control::ParseUserList(Pkt(0xb200, body), page, why));
+        CHECK(page.page() && page.result == 1 && page.rows.size() == 1);
+        if (page.rows.size() == 1) {
+            const smc::user_control::UserRow &r = page.rows[0];
+            check::eq_u(r.account_id, 0x01020304u, "smc_user_control: row account id");
+            check::eq_u(r.char_id, 0x05060708u, "smc_user_control: row char id");
+            check::eq_u(r.grade, 7u, "smc_user_control: row grade byte");
+            check::eq(r.text, "gm", "smc_user_control: row string");
+            check::eq_u(r.class_byte, 9u, "smc_user_control: row class byte");
+            check::eq_u(r.tariff, 0x1234u, "smc_user_control: row u16");
+            check::eq_u(static_cast<unsigned>(r.ip.size()), 16u, "smc_user_control: row ip width");
+            check::eq(r.ip.substr(0, 8), "10.0.0.7", "smc_user_control: row ip text");
+        }
+        // an empty page
+        CHECK(smc::user_control::ParseUserList(Pkt(0xb200, {0x01, 0x00}), page, why) && page.rows.empty());
+        // two rows in one page
+        std::vector<uint8_t> two = {0x01, 0x01};
+        two.insert(two.end(), row.begin(), row.end());
+        two.push_back(0x01);
+        two.insert(two.end(), row.begin(), row.end());
+        two.push_back(0x00);
+        CHECK(smc::user_control::ParseUserList(Pkt(0xb200, two), page, why) && page.rows.size() == 2);
+        // a non-page result: one further byte is read and the list is untouched (:3494-3496)
+        CHECK(smc::user_control::ParseUserList(Pkt(0xb200, {0x00, 0x2a}), page, why));
+        CHECK(!page.page() && page.extra == 0x2a && page.rows.empty());
+        CHECK(smc::user_control::ParseUserList(Pkt(0xb200, {0x02, 0x00}), page, why) && !page.page());
+    }
+    done("test_smc_user_control_parse_user_list");
+
+    // Truncation of every field the parser reads fails; trailing bytes after the final flag are ignored.
+    {
+        smc::user_control::UserListResult page;
+        CHECK(!smc::user_control::ParseUserList(Pkt(0xb200, {}), page, why));
+        CHECK(!smc::user_control::ParseUserList(Pkt(0xb200, {0x01}), page, why));       // no row flag
+        CHECK(!smc::user_control::ParseUserList(Pkt(0xb200, {0x00}), page, why));       // no extra byte
+        const std::vector<uint8_t> row = Row();
+        std::vector<uint8_t> body = {0x01, 0x01};
+        body.insert(body.end(), row.begin(), row.end() - 1);                            // 15-byte IP field
+        CHECK(!smc::user_control::ParseUserList(Pkt(0xb200, body), page, why));
+        std::vector<uint8_t> no_flag = {0x01, 0x01};
+        no_flag.insert(no_flag.end(), row.begin(), row.end());                           // row, no flag
+        CHECK(!smc::user_control::ParseUserList(Pkt(0xb200, no_flag), page, why));
+        // a truncated fixed field before the string
+        CHECK(!smc::user_control::ParseUserList(Pkt(0xb200, {0x01, 0x01, 0x04, 0x03}), page, why));
+        // wrong opcode
+        CHECK(!smc::user_control::ParseUserList(Pkt(0xb201, {0x01, 0x00}), page, why));
+        // retail returns after the loop, so trailing bytes are not an error (:3555)
+        std::vector<uint8_t> trailing = {0x01, 0x00, 0xde, 0xad};
+        CHECK(smc::user_control::ParseUserList(Pkt(0xb200, trailing), page, why) && page.rows.empty());
+    }
+    done("test_smc_user_control_parse_user_list_truncated");
+
+    // String edge: a [u16 len] past the end of the body fails (:4514 reads the length, :4527/:4530 the bytes).
+    {
+        smc::user_control::UserListResult page;
+        std::vector<uint8_t> body = {0x01, 0x01};
+        body.insert(body.end(), 9, 0x00);   // account(4) + char(4) + the +0x28 byte(1)
+        body.push_back(0x00);               // [u16 len] = 0x2000
+        body.push_back(0x20);
+        body.insert(body.end(), 3, 'a');    // only three bytes left
+        CHECK(!smc::user_control::ParseUserList(Pkt(0xb200, body), page, why));
+        check::is_true(why.find("string length") != std::string::npos, "smc_user_control: string reason");
+        // a zero-length string is legal
+        std::vector<uint8_t> empty_text = {0x01, 0x01};
+        empty_text.insert(empty_text.end(), 9, 0x00);   // account(4) + char(4) + the +0x28 byte(1)
+        empty_text.push_back(0x00);                     // [u16 len] = 0
+        empty_text.push_back(0x00);
+        empty_text.push_back(0x00);                     // the +0x24 byte
+        empty_text.push_back(0x07);                     // the +0x26 u16 = 0x0007
+        empty_text.push_back(0x00);
+        empty_text.insert(empty_text.end(), 16, 0x00);  // 16-byte IP
+        empty_text.push_back(0x00);                     // final flag
+        CHECK(smc::user_control::ParseUserList(Pkt(0xb200, empty_text), page, why) && page.rows.size() == 1);
+        if (page.rows.size() == 1) {
+            check::is_true(page.rows[0].text.empty(), "smc_user_control: empty row string");
+            check::eq_u(page.rows[0].tariff, 0x0007u, "smc_user_control: row u16 after an empty string");
+        }
+    }
+    done("test_smc_user_control_parse_string_edge");
+
+    // 0xB201 / UserControl.dll: [u8 result] and, when result == 2, [u8 reason].
+    {
+        smc::user_control::BanResult ban;
+        CHECK(smc::user_control::ParseBanResult(Pkt(0xb201, {0x01}), ban, why) && !ban.failed());
+        CHECK(smc::user_control::ParseBanResult(Pkt(0xb201, {0x02, 0x01}), ban, why) && ban.failed() &&
+              ban.reason == 1);
+        check::eq(std::string(smc::user_control::BanReasonText(ban.reason)), "cannot find user",
+                  "smc_user_control: ban reason 1");
+        CHECK(smc::user_control::ParseBanResult(Pkt(0xb201, {0x02, 0x02}), ban, why) && ban.reason == 2);
+        check::eq(std::string(smc::user_control::BanReasonText(ban.reason)), "relay failed",
+                  "smc_user_control: ban reason 2");
+        CHECK(!*smc::user_control::BanReasonText(7));
+        // any other result byte is the success text (:3604)
+        CHECK(smc::user_control::ParseBanResult(Pkt(0xb201, {0x05}), ban, why) && !ban.failed());
+        // truncation and wrong opcode
+        CHECK(!smc::user_control::ParseBanResult(Pkt(0xb201, {}), ban, why));
+        CHECK(!smc::user_control::ParseBanResult(Pkt(0xb201, {0x02}), ban, why));
+        CHECK(!smc::user_control::ParseBanResult(Pkt(0xb200, {0x01}), ban, why));
+        // trailing bytes are ignored
+        CHECK(smc::user_control::ParseBanResult(Pkt(0xb201, {0x01, 0xff}), ban, why) && !ban.failed());
+    }
+    done("test_smc_user_control_parse_ban_result");
+
+    // Server-provided row text is neutralised for the console.
+    {
+        smc::user_control::UserRow row;
+        row.text = "\x1b[31m";
+        row.ip = "10.0.0.7";
+        check::eq(smc::SafeText(row.text), "\\x1b[31m", "smc_user_control: safe text");
+    }
+    done("test_smc_user_control_safe_text");
+
+    return 0;
+}
