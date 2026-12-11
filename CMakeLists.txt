@@ -16,6 +16,7 @@ add_library(smc STATIC
     src/smc/multipart.cpp
     src/smc/plugins/cas.cpp
     src/smc/plugins/concurrent_user_log.cpp
+    src/smc/plugins/module_patch.cpp
     src/smc/version.cpp
 )
 target_include_directories(smc PUBLIC
