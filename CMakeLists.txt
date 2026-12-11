@@ -21,6 +21,7 @@ add_library(smc STATIC
     src/smc/plugins/sr_notice.cpp
     src/smc/plugins/sr_scheduler.cpp
     src/smc/plugins/sr_statistics.cpp
+    src/smc/plugins/sr_user_data.cpp
     src/smc/version.cpp
 )
 target_include_directories(smc PUBLIC
