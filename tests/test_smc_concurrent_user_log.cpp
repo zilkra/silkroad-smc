@@ -104,6 +104,9 @@ void test_concurrent_user_log_parse_wrong_opcode() {
 
 void test_concurrent_user_log_parse_every_truncation_fails() {
     const std::vector<uint8_t> full = FullBody();
+    // The one cut that is a complete answer: right after the per-shard block (header 2 + flag 1 + record 38 +
+    // flag 1). The retail GlobalManager sends exactly that for header 0 (live check 2026-12-11).
+    const size_t shard_block_end = 2 + 1 + 38 + 1;
     int accepted = 0;
     for (size_t cut = 0; cut < full.size(); ++cut) {
         smc::concurrent_user_log::GetConcurrentUserLogResult r;
@@ -111,9 +114,26 @@ void test_concurrent_user_log_parse_every_truncation_fails() {
         if (smc::concurrent_user_log::ParseGetConcurrentUserLog(
                 Pkt(0xb412, std::vector<uint8_t>(full.begin(), full.begin() + cut)), r, why)) {
             ++accepted;
+            check::eq_u(static_cast<unsigned>(cut), static_cast<unsigned>(shard_block_end),
+                        "concurrent_user_log only the per-shard block end is a complete cut");
         }
     }
-    check::eq_u(static_cast<unsigned>(accepted), 0, "concurrent_user_log truncated bodies accepted");
+    check::eq_u(static_cast<unsigned>(accepted), 1, "concurrent_user_log truncated bodies accepted");
+}
+
+// Live finding: for header 0 the retail answer has no per-period block (ends after the per-shard block).
+void test_concurrent_user_log_parse_header0_without_period_block() {
+    std::vector<uint8_t> body;
+    PushU16(body, 0);
+    body.push_back(1);
+    PushRecord(body, 1);
+    body.push_back(0);
+    smc::concurrent_user_log::GetConcurrentUserLogResult r;
+    std::string why;
+    check::is_true(smc::concurrent_user_log::ParseGetConcurrentUserLog(Pkt(0xb412, body), r, why),
+                   "concurrent_user_log header 0 without period block");
+    check::eq_u(static_cast<unsigned>(r.shards.size()), 1, "concurrent_user_log header 0 shard rows");
+    check::eq_u(static_cast<unsigned>(r.periods.size()), 0, "concurrent_user_log header 0 period rows");
 }
 
 // Retail reads only what the handler consumes: bytes after the period block are ignored.
@@ -159,6 +179,7 @@ int run_smc_concurrent_user_log_tests() {
     test_concurrent_user_log_parse_wrong_opcode(); done("test_concurrent_user_log_parse_wrong_opcode");
     test_concurrent_user_log_parse_every_truncation_fails(); done("test_concurrent_user_log_parse_every_truncation_fails");
     test_concurrent_user_log_parse_trailing_bytes_accepted(); done("test_concurrent_user_log_parse_trailing_bytes_accepted");
+    test_concurrent_user_log_parse_header0_without_period_block(); done("test_concurrent_user_log_parse_header0_without_period_block");
     test_concurrent_user_log_two_rows_are_38_bytes_apart(); done("test_concurrent_user_log_two_rows_are_38_bytes_apart");
     return 0;
 }

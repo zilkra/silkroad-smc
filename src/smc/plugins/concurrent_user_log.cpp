@@ -42,6 +42,7 @@ public:
         at_ += n;
         return true;
     }
+    bool AtEnd() const { return at_ >= body_.size(); }
 
 private:
     const std::vector<uint8_t> &body_;
@@ -102,6 +103,9 @@ bool ParseGetConcurrentUserLog(const dsf::Packet &pkt, GetConcurrentUserLogResul
             }
         }
     }
+    // Live finding (retail GlobalManager, 2026-12-11): for header 0 the answer ends right after the per-shard
+    // block, with no per-period flag at all. That is an empty per-period block, not a truncated answer.
+    if (out.header == 0 && r.AtEnd()) return true;
     uint8_t more = 0;
     if (!r.U8(more)) {
         why = "truncated per-period flag";

@@ -49,9 +49,19 @@ The handler checks **no result/error code at all**. `FUN_100016d0` starts by emp
 straight into rows; there is no error branch, no message box and no status string anywhere in it. The only "counts" it honours are the `u8` continuation flags described above, so a
 failure is expressed by the server sending an empty log rather than by a result byte.
 
+## Live check on the retail test server (2026-12-11)
+
+Label: accepted by retail server (our `0x7412` request, retail GlobalManager on the test server).
+
+
+| Request | Answer | Finding |
+|---|---|---|
+| period 0, shard 0, a full year | `0xb412`, 683283 bytes in 168 massive chunks | header `0`, then the per-shard block (17520 rows of 38 bytes) and **nothing after it**: the answer ends with the per-shard `more = 0` byte. There is no per-period flag. `ParseGetConcurrentUserLog` used to fail this with "truncated per-period flag"; it now reads a missing per-period block as empty when the header is 0. |
+| period 1, 2, 3, shard 0 or 1 or 3 | `0xb412` | header echoes the period (1, 2, 3), no per-shard block, then the per-period flag. This also supports a `u16` period in the request (open question 1): a `u8` period would have shifted the shard byte into the header. |
+
 ## Open questions
 
-1. **First send field.** `FUN_10001510` collects two combo indices (`uVar2 & 0xffff`, one byte)
+1. **First send field.** (Live check: the answers fit a `u16` period, see above.) `FUN_10001510` collects two combo indices (`uVar2 & 0xffff`, one byte)
    but appends a stack slot (`&local_5c`) whose width the export does not show. Whether the
    period is sent as `u8` or `u16` — and whether the appended slot is the period at all — needs a capture
    or a better decompile of `FUN_10005060`'s `EDI` at that call site.
