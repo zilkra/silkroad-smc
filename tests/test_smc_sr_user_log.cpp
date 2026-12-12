@@ -62,7 +62,7 @@ void test_sr_user_log_build_game_golden() {
     check::is_true(Same(p.body, want), "sr_user_log game body");
 }
 
-// SR_UserLog.dll -- has_marker (the :15900 site) appends the u16 marker 0x0032.
+// SR_UserLog.dll -- has_marker (the :15900 site) appends the u32 marker 0x00000032 (ShardManager reads four bytes for type 4).
 void test_sr_user_log_build_game_type4_marker() {
     smc::sr_user_log::GameLogQuery q;
     q.selector_a = 4;
@@ -70,7 +70,7 @@ void test_sr_user_log_build_game_type4_marker() {
     q.has_marker = true;
     const silkroad::net::Packet p = smc::sr_user_log::BuildGameLogQuery(q);
     const std::vector<uint8_t> want = {0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                                       0x32, 0x00};
+                                       0x32, 0x00, 0x00, 0x00};
     check::is_true(Same(p.body, want), "sr_user_log game type-4 marker");
 }
 
@@ -88,10 +88,10 @@ void test_sr_user_log_build_game_limit() {
     check::is_true(Same(p.body, want), "sr_user_log game limit");
 }
 
-// SR_UserLog.dll -- u32, u16, u8 then two strings.
+// SR_ShardManager sub_47b390 reader: u32, u32, u8 then two strings.
 void test_sr_user_log_build_event_golden() {
     const silkroad::net::Packet p = smc::sr_user_log::BuildServerEventLogQuery(0x01020304u, 2, 3, "a", "b");
-    const std::vector<uint8_t> want = {0x04, 0x03, 0x02, 0x01, 0x02, 0x00, 0x03,
+    const std::vector<uint8_t> want = {0x04, 0x03, 0x02, 0x01, 0x02, 0x00, 0x00, 0x00, 0x03,
                                        0x01, 0x00, 'a', 0x01, 0x00, 'b'};
     check::eq_u(p.opcode, 0x4018, "sr_user_log event opcode");
     check::is_true(Same(p.body, want), "sr_user_log event body");
@@ -105,10 +105,10 @@ void test_sr_user_log_build_siege_golden() {
     check::is_true(Same(p.body, want), "sr_user_log siege body");
 }
 
-// SR_UserLog.dll -- direct 0x7404: string, u32, string, string.
+// GlobalManager sub_448030 reader -- direct 0x7404: string, u8 category, string, string.
 void test_sr_user_log_build_smlog_golden() {
-    const silkroad::net::Packet p = smc::sr_user_log::BuildSmLogQuery("u", 0x11223344u, "c", "d");
-    const std::vector<uint8_t> want = {0x01, 0x00, 'u', 0x44, 0x33, 0x22, 0x11,
+    const silkroad::net::Packet p = smc::sr_user_log::BuildSmLogQuery("u", 0x44, "c", "d");
+    const std::vector<uint8_t> want = {0x01, 0x00, 'u', 0x44,
                                        0x01, 0x00, 'c', 0x01, 0x00, 'd'};
     check::eq_u(p.opcode, 0x7404, "sr_user_log smlog opcode");
     check::is_true(Same(p.body, want), "sr_user_log smlog body");
@@ -284,8 +284,8 @@ std::vector<uint8_t> EventRecord() {
     std::vector<uint8_t> b;
     PushU32(b, 0x11);
     for (int i = 0; i < 16; ++i) b.push_back(static_cast<uint8_t>(i));
-    b.push_back(3);
-    b.push_back(4);
+    PushU32(b, 3);   // ServerEventID
+    b.push_back(4);  // LogType
     PushStr(b, "hi");
     return b;
 }
@@ -304,8 +304,8 @@ void test_sr_user_log_parse_event_golden() {
     if (r.records.size() == 2) {
         check::eq_u(r.records[0].id, 0x11u, "sr_user_log event id");
         check::eq_u(static_cast<unsigned>(r.records[0].data.size()), 16u, "sr_user_log event data size");
-        check::eq_u(r.records[0].kind, 3, "sr_user_log event kind");
-        check::eq_u(r.records[0].flag, 4, "sr_user_log event flag");
+        check::eq_u(r.records[0].server_event_id, 3, "sr_user_log event server event id");
+        check::eq_u(r.records[0].log_type, 4, "sr_user_log event log type");
         check::eq(r.records[0].text, "hi", "sr_user_log event text");
     }
     check::is_true(r.has_tail, "sr_user_log event tail flag");
@@ -361,11 +361,11 @@ void test_sr_user_log_parse_siege_golden() {
     check::eq_u(static_cast<unsigned>(r.count), 2u, "sr_user_log siege count");
     check::eq_u(static_cast<unsigned>(r.extra), 5u, "sr_user_log siege header byte");
     if (r.records.size() == 2) {
-        check::eq_u(r.records[0].id, 0x99u, "sr_user_log siege id");
+        check::eq_u(r.records[0].fortress_id, 0x99u, "sr_user_log siege id");
         check::eq_u(static_cast<unsigned>(r.records[0].event), 9u, "sr_user_log siege event");
-        check::eq_u(r.records[0].a, 1u, "sr_user_log siege a");
-        check::eq_u(r.records[0].b, 2u, "sr_user_log siege b");
-        check::eq_u(r.records[0].c, 3u, "sr_user_log siege c");
+        check::eq_u(r.records[0].char_id, 1u, "sr_user_log siege a");
+        check::eq_u(r.records[0].data1, 2u, "sr_user_log siege b");
+        check::eq_u(r.records[0].data2, 3u, "sr_user_log siege c");
         check::eq(r.records[0].text, "guild", "sr_user_log siege text");
     }
     check::is_true(r.has_tail && r.tail == "note", "sr_user_log siege tail");
@@ -393,13 +393,74 @@ void test_sr_user_log_parse_siege_truncated() {
     check::is_true(!smc::sr_user_log::ParseSiegeLog(Pkt(0x8018, body), r, why), "sr_user_log siege wrong opcode");
 }
 
+// ---- game-log record fields (live, retail ShardManager 2026-12-12) ----------------------------------
+
+std::vector<uint8_t> Bytes(std::initializer_list<int> v) {
+    std::vector<uint8_t> out;
+    for (int x : v) out.push_back(static_cast<uint8_t>(x));
+    return out;
+}
+
+// A type-1 record as the retail ShardManager sent it: 2026-10-27 11:37:45.377, EventID 1, Data1 3, Data2 2030151872.
+void test_sr_user_log_decode_char_event_live() {
+    smc::sr_user_log::GameLogRecord rec;
+    rec.type = 1;
+    rec.head = Bytes({0xea, 0x07, 0x0a, 0x00, 0x1b, 0x00, 0x0b, 0x00, 0x25, 0x00, 0x2d, 0x00, 0x40, 0x90, 0x78, 0x16,
+                      0x01, 0x03, 0x00, 0x00, 0x00, 0xc0, 0xa8, 0x01, 0x79});
+    smc::sr_user_log::CharEventFields f;
+    check::is_true(smc::sr_user_log::DecodeCharEvent(rec, f), "sr_user_log char event decodes");
+    check::eq_u(f.time.year, 2026u, "char event year");
+    check::eq_u(f.time.month, 10u, "char event month");
+    check::eq_u(f.time.day, 27u, "char event day");
+    check::eq_u(f.time.hour, 11u, "char event hour");
+    check::eq_u(f.time.minute, 37u, "char event minute");
+    check::eq_u(f.time.second, 45u, "char event second");
+    check::eq_u(f.time.fraction_ns, 377000000u, "char event fraction");
+    check::eq_u(f.event_id, 1u, "char event id");
+    check::eq_u(f.data1, 3u, "char event data1");
+    check::eq_u(f.data2, 2030151872u, "char event data2");
+    rec.type = 2;
+    check::is_true(!smc::sr_user_log::DecodeCharEvent(rec, f), "char event refuses an item record type");
+}
+
+// A type-2 record: serial 72339069015688434, 2026-12-04 14:20:12.673, item 6331, dwData 1, op 30, slot 255 -> 20, gold 0.
+void test_sr_user_log_decode_item_event_live() {
+    smc::sr_user_log::GameLogRecord rec;
+    rec.type = 2;
+    rec.head = Bytes({0xf2, 0x04, 0x10, 0x00, 0x00, 0x00, 0x01, 0x01, 0xea, 0x07, 0x0c, 0x00, 0x04, 0x00, 0x0e, 0x00,
+                      0x14, 0x00, 0x0c, 0x00, 0x40, 0x2a, 0x1d, 0x28, 0xbb, 0x18, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+                      0x00, 0x1e, 0xff, 0x14});
+    rec.tail = Bytes({0, 0, 0, 0, 0, 0, 0, 0});
+    smc::sr_user_log::ItemEventFields f;
+    check::is_true(smc::sr_user_log::DecodeItemEvent(rec, f), "sr_user_log item event decodes");
+    check::is_true(f.serial == 72339069015688434ull, "item event serial");
+    check::eq_u(f.time.year, 2026u, "item event year");
+    check::eq_u(f.time.month, 12u, "item event month");
+    check::eq_u(f.time.second, 12u, "item event second");
+    check::eq_u(f.time.fraction_ns, 673000000u, "item event fraction");
+    check::eq_u(f.item_ref_id, 6331u, "item event ref id");
+    check::eq_u(f.data, 1u, "item event data");
+    check::eq_u(f.target_storage, 0u, "item event storage");
+    check::eq_u(f.operation, 30u, "item event operation");
+    check::eq_u(f.slot_from, 255u, "item event slot from");
+    check::eq_u(f.slot_to, 20u, "item event slot to");
+    check::is_true(f.gold == 0, "item event gold");
+    rec.tail.clear();
+    check::is_true(!smc::sr_user_log::DecodeItemEvent(rec, f), "item event refuses a missing tail");
+}
+
 // ---- 0xb404 SM log ------------------------------------------------------------------------------
 
 void test_sr_user_log_parse_smlog_golden() {
     std::vector<uint8_t> body = {0x01, 0x01};
     std::vector<uint8_t> rec(0x191, 0x00);
+    rec[0] = 'a';
+    rec[1] = 'd';
     rec[0x80] = 5;
     rec[0x81] = 'x';
+    rec[0x181] = 0xea;   // 2026-12-12 02:42:45.077, as the retail GlobalManager sent it
+    rec[0x182] = 0x07;
+    rec[0x183] = 0x0c;
     body.insert(body.end(), rec.begin(), rec.end());
     body.push_back(0x00);
     smc::sr_user_log::SmLogResult r;
@@ -409,6 +470,10 @@ void test_sr_user_log_parse_smlog_golden() {
     if (!r.records.empty()) {
         check::eq_u(static_cast<unsigned>(r.records[0].category), 5u, "sr_user_log smlog category");
         check::eq_u(static_cast<unsigned>(r.records[0].raw.size()), 0x191u, "sr_user_log smlog record size");
+        check::is_true(r.records[0].user_id == "ad", "sr_user_log smlog user id");
+        check::is_true(r.records[0].text == "x", "sr_user_log smlog text");
+        check::eq_u(r.records[0].time.year, 2026u, "sr_user_log smlog year");
+        check::eq_u(r.records[0].time.month, 12u, "sr_user_log smlog month");
     }
     smc::sr_user_log::SmLogResult failed;
     check::is_true(smc::sr_user_log::ParseSmLog(Pkt(0xb404, {0x02}), failed, why), "sr_user_log smlog failed page");
@@ -458,6 +523,8 @@ int run_smc_sr_user_log_tests() {
     test_sr_user_log_build_event_golden(); done("test_sr_user_log_build_event_golden");
     test_sr_user_log_build_siege_golden(); done("test_sr_user_log_build_siege_golden");
     test_sr_user_log_build_smlog_golden(); done("test_sr_user_log_build_smlog_golden");
+    test_sr_user_log_decode_char_event_live(); done("test_sr_user_log_decode_char_event_live");
+    test_sr_user_log_decode_item_event_live(); done("test_sr_user_log_decode_item_event_live");
     test_sr_user_log_parse_cash_golden(); done("test_sr_user_log_parse_cash_golden");
     test_sr_user_log_parse_cash_truncated(); done("test_sr_user_log_parse_cash_truncated");
     test_sr_user_log_parse_game_golden(); done("test_sr_user_log_parse_game_golden");

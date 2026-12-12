@@ -105,7 +105,7 @@ silkroad::net::Packet BuildCashLogQuery(const std::string &text1, const std::str
     return p;
 }
 
-// SR_UserLog.dll -- inner 0x4001: [u8 a][u8 b] four strings, an optional u16 0x32 marker
+// SR_UserLog.dll -- inner 0x4001: [u8 a][u8 b] four strings, an optional u32 0x32 marker
 // (has_marker, the :15900 site only), and an optional u32 record limit (:16149 / :23211).
 silkroad::net::Packet BuildGameLogQuery(const GameLogQuery &q) {
     silkroad::net::Packet p;
@@ -116,18 +116,18 @@ silkroad::net::Packet BuildGameLogQuery(const GameLogQuery &q) {
     if (!PutStr(p.body, q.text2)) return silkroad::net::Packet{};
     if (!PutStr(p.body, q.text3)) return silkroad::net::Packet{};
     if (!PutStr(p.body, q.text4)) return silkroad::net::Packet{};
-    if (q.has_marker) PutU16(p.body, 0x0032);        // :15902, only the :15900 site
+    if (q.has_marker) PutU32(p.body, 0x00000032);    // :15902, only the :15900 site; u32 per the ShardManager reader (type 4)
     if (q.has_limit) PutU32(p.body, q.limit);        // :16149 / :23211
     return p;
 }
 
-// SR_UserLog.dll -- inner 0x4018: u32, u16, u8 then two [u16 len] strings.
-silkroad::net::Packet BuildServerEventLogQuery(uint32_t field1, uint16_t field2, uint8_t field3,
+// inner 0x4018: u32, u32, u8 then two [u16 len] strings (ShardManager reader sub_47b390).
+silkroad::net::Packet BuildServerEventLogQuery(uint32_t field1, uint32_t field2, uint8_t field3,
                                      const std::string &text1, const std::string &text2) {
     silkroad::net::Packet p;
     p.opcode = kInnerServerEventLog;
     PutU32(p.body, field1);   // paging cursor, u32 record id (:24587)
-    PutU16(p.body, field2);   // shard id, masked to 16 bits (:24412)
+    PutU32(p.body, field2);   // server event id, u32 (ShardManager reader sub_47b390: u32, u32, u8, str, str)
     PutU8(p.body, field3);    // stored as a byte (:24405)
     if (!PutStr(p.body, text1)) return silkroad::net::Packet{};
     if (!PutStr(p.body, text2)) return silkroad::net::Packet{};
@@ -135,26 +135,26 @@ silkroad::net::Packet BuildServerEventLogQuery(uint32_t field1, uint16_t field2,
 }
 
 // SR_UserLog.dll -- inner 0x400e: u32, u8, two [u16 len] strings.
-silkroad::net::Packet BuildSiegeLogQuery(uint32_t field1, uint8_t field2, const std::string &text1,
-                               const std::string &text2) {
+silkroad::net::Packet BuildSiegeLogQuery(uint32_t fortress_id, uint8_t category, const std::string &from,
+                               const std::string &to) {
     silkroad::net::Packet p;
     p.opcode = kInnerSiegeLog;
-    PutU32(p.body, field1);
-    PutU8(p.body, field2);
-    if (!PutStr(p.body, text1)) return silkroad::net::Packet{};
-    if (!PutStr(p.body, text2)) return silkroad::net::Packet{};
+    PutU32(p.body, fortress_id);
+    PutU8(p.body, category);
+    if (!PutStr(p.body, from)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, to)) return silkroad::net::Packet{};
     return p;
 }
 
-// SR_UserLog.dll -- 0x7404: string, u32, string, string.
-silkroad::net::Packet BuildSmLogQuery(const std::string &text1, uint32_t field, const std::string &text2,
-                            const std::string &text3) {
+// GlobalManager reader sub_448030 -- 0x7404: string, u8 category, string, string.
+silkroad::net::Packet BuildSmLogQuery(const std::string &user_id, uint8_t category, const std::string &begin,
+                            const std::string &end) {
     silkroad::net::Packet p;
     p.opcode = kOpSmLog;
-    if (!PutStr(p.body, text1)) return silkroad::net::Packet{};
-    PutU32(p.body, field);
-    if (!PutStr(p.body, text2)) return silkroad::net::Packet{};
-    if (!PutStr(p.body, text3)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, user_id)) return silkroad::net::Packet{};
+    PutU8(p.body, category);   // GlobalManager reader (sub_448030): one byte, the _GetSMLog @nCatagory
+    if (!PutStr(p.body, begin)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, end)) return silkroad::net::Packet{};
     return p;
 }
 
@@ -263,6 +263,58 @@ bool ParseGameLog(const silkroad::net::Packet &pkt, GameLogResult &out, std::str
     return true;
 }
 
+namespace {
+uint16_t Le16(const std::vector<uint8_t> &b, size_t o) {
+    return static_cast<uint16_t>(b[o] | (b[o + 1] << 8));
+}
+uint32_t Le32(const std::vector<uint8_t> &b, size_t o) {
+    return static_cast<uint32_t>(Le16(b, o)) | (static_cast<uint32_t>(Le16(b, o + 2)) << 16);
+}
+uint64_t Le64(const std::vector<uint8_t> &b, size_t o) {
+    return static_cast<uint64_t>(Le32(b, o)) | (static_cast<uint64_t>(Le32(b, o + 4)) << 32);
+}
+LogTimestamp TimeAt(const std::vector<uint8_t> &b, size_t o) {
+    LogTimestamp t;
+    t.year = Le16(b, o);
+    t.month = Le16(b, o + 2);
+    t.day = Le16(b, o + 4);
+    t.hour = Le16(b, o + 6);
+    t.minute = Le16(b, o + 8);
+    t.second = Le16(b, o + 10);
+    t.fraction_ns = Le32(b, o + 12);
+    return t;
+}
+}  // namespace
+
+LogTimestamp DecodeLogTimestamp(const std::vector<uint8_t> &bytes, size_t offset) {
+    if (offset + 16 > bytes.size()) return LogTimestamp{};
+    return TimeAt(bytes, offset);
+}
+
+bool DecodeCharEvent(const GameLogRecord &rec, CharEventFields &out) {
+    if ((rec.type != 1 && rec.type != 3) || rec.head.size() != 25) return false;
+    out.time = TimeAt(rec.head, 0);
+    out.event_id = rec.head[16];
+    out.data1 = Le32(rec.head, 17);
+    out.data2 = Le32(rec.head, 21);
+    return true;
+}
+
+bool DecodeItemEvent(const GameLogRecord &rec, ItemEventFields &out) {
+    if ((rec.type != 2 && rec.type != 4) || rec.head.size() != 36 || rec.tail.size() != 8) return false;
+    out.serial = Le64(rec.head, 0);
+    out.time = TimeAt(rec.head, 8);
+    out.item_ref_id = Le32(rec.head, 24);
+    out.data = Le32(rec.head, 28);
+    out.target_storage = rec.head[32];
+    out.operation = rec.head[33];
+    out.slot_from = rec.head[34];
+    out.slot_to = rec.head[35];
+    out.gold = Le64(rec.tail, 0);
+    return true;
+}
+
+
 // SR_UserLog.dll -- [u8 result]; on 2 stop; else [u8 x][u8 count], records, trailing string.
 bool ParseServerEventLog(const silkroad::net::Packet &pkt, ServerEventLogResult &out, std::string &why) {
     out = ServerEventLogResult{};
@@ -280,8 +332,8 @@ bool ParseServerEventLog(const silkroad::net::Packet &pkt, ServerEventLogResult 
     }
     for (uint8_t i = 0; i < out.count; ++i) {
         ServerEventLogRecord rec;
-        if (!r.U32(rec.id) || !r.Bytes(0x10, rec.data) || !r.U8(rec.kind) || !r.U8(rec.flag) ||
-            !r.Str(rec.text)) {   // :24587-24591
+        if (!r.U32(rec.id) || !r.Bytes(0x10, rec.data) || !r.U32(rec.server_event_id) || !r.U8(rec.log_type) ||
+            !r.Str(rec.text)) {   // live: u32 id, 16, u32 server event id, u8 log type, string
             why = "truncated log record";
             return false;
         }
@@ -314,8 +366,8 @@ bool ParseSiegeLog(const silkroad::net::Packet &pkt, SiegeLogResult &out, std::s
     }
     for (uint16_t i = 0; i < out.count; ++i) {
         SiegeLogRecord rec;
-        if (!r.U32(rec.id) || !r.Bytes(0x10, rec.data) || !r.U8(rec.event) || !r.U32(rec.a) || !r.U32(rec.b) ||
-            !r.U32(rec.c) || !r.Str(rec.text)) {   // :25289-25295
+        if (!r.U32(rec.fortress_id) || !r.Bytes(0x10, rec.data) || !r.U8(rec.event) || !r.U32(rec.char_id) || !r.U32(rec.data1) ||
+            !r.U32(rec.data2) || !r.Str(rec.text)) {   // :25289-25295
             why = "truncated log record";
             return false;
         }
@@ -354,6 +406,16 @@ bool ParseSmLog(const silkroad::net::Packet &pkt, SmLogResult &out, std::string 
             return false;
         }
         if (rec.raw.size() > 0x80) rec.category = rec.raw[0x80];   // :26462
+        if (rec.raw.size() == kSmLogRecordBytes) {
+            auto cstr = [&](size_t off, size_t max) {
+                size_t n = 0;
+                while (n < max && rec.raw[off + n] != 0) ++n;
+                return std::string(reinterpret_cast<const char *>(rec.raw.data()) + off, n);
+            };
+            rec.user_id = cstr(0, 0x80);
+            rec.text = cstr(0x81, 0x100);
+            rec.time = TimeAt(rec.raw, 0x181);
+        }
         out.records.push_back(std::move(rec));
         if (!r.U8(more)) {
             why = "truncated continuation flag";

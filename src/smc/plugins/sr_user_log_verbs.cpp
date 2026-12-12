@@ -183,7 +183,7 @@ int RunCashLog(Link &link, const std::vector<std::string> &args, std::ostream &o
     CashLogResult res;
     std::string why;
     if (!ParseCashLog(answer, res, why)) {
-        return Fail(out, json, nullptr, nullptr, Cat("malformed 0x800b answer: ", why), 1);
+        return Fail(out, json, nullptr, nullptr, Cat("malformed 0x800b answer: ", why, " [body ", Hex(answer.body, 96), "]"), 1);
     }
     if (json) {
         out << "{\"plugin\":\"sr-user-log\",\"verb\":\"cash\",\"opcode\":\"0x800b\",\"result\":"
@@ -208,6 +208,13 @@ int RunCashLog(Link &link, const std::vector<std::string> &args, std::ostream &o
         }
     }
     return res.result == kQueryFailed ? 1 : 0;
+}
+
+std::string FormatLogTime(const LogTimestamp &t) {
+    char buf[40];
+    std::snprintf(buf, sizeof(buf), "%04u-%02u-%02u %02u:%02u:%02u.%03u", t.year, t.month, t.day, t.hour, t.minute,
+                  t.second, t.fraction_ns / 1000000u);
+    return buf;
 }
 
 int RunGameLog(Link &link, const std::vector<std::string> &args, std::ostream &out) {
@@ -239,7 +246,7 @@ int RunGameLog(Link &link, const std::vector<std::string> &args, std::ostream &o
     GameLogResult res;
     std::string why;
     if (!ParseGameLog(answer, res, why)) {
-        return Fail(out, json, nullptr, nullptr, Cat("malformed 0x8001 answer: ", why), 1);
+        return Fail(out, json, nullptr, nullptr, Cat("malformed 0x8001 answer: ", why, " [body ", Hex(answer.body, 96), "]"), 1);
     }
     if (json) {
         out << "{\"plugin\":\"sr-user-log\",\"verb\":\"game\",\"opcode\":\"0x8001\",\"result\":"
@@ -252,7 +259,21 @@ int RunGameLog(Link &link, const std::vector<std::string> &args, std::ostream &o
             if (i) out << ',';
             out << "{\"type\":" << static_cast<unsigned>(rec.type) << ",\"head\":\"" << Hex(rec.head)
                 << "\",\"text1\":" << JsonString(rec.text1) << ",\"text2\":" << JsonString(rec.text2)
-                << ",\"tail\":\"" << Hex(rec.tail) << "\"}";
+                << ",\"tail\":\"" << Hex(rec.tail) << "\"";
+            CharEventFields ce;
+            ItemEventFields ie;
+            if (DecodeCharEvent(rec, ce)) {
+                out << ",\"time\":\"" << FormatLogTime(ce.time) << "\",\"event_id\":" << static_cast<unsigned>(ce.event_id)
+                    << ",\"data1\":" << ce.data1 << ",\"data2\":" << ce.data2;
+            } else if (DecodeItemEvent(rec, ie)) {
+                out << ",\"time\":\"" << FormatLogTime(ie.time) << "\",\"serial\":" << ie.serial
+                    << ",\"item_ref_id\":" << ie.item_ref_id << ",\"data\":" << ie.data
+                    << ",\"storage\":" << static_cast<unsigned>(ie.target_storage)
+                    << ",\"operation\":" << static_cast<unsigned>(ie.operation)
+                    << ",\"slot_from\":" << static_cast<unsigned>(ie.slot_from)
+                    << ",\"slot_to\":" << static_cast<unsigned>(ie.slot_to) << ",\"gold\":" << ie.gold;
+            }
+            out << "}";
         }
         out << "],\"tail\":" << (res.has_tail ? JsonString(res.tail) : std::string("null")) << "}\n";
     } else if (res.result == kQueryFailed) {
@@ -262,7 +283,19 @@ int RunGameLog(Link &link, const std::vector<std::string> &args, std::ostream &o
             << "\n";
         for (size_t i = 0; i < res.records.size(); ++i) {
             const GameLogRecord &rec = res.records[i];
-            out << "  " << i << ": " << SafeText(rec.text1);
+            out << "  " << i << ": ";
+            CharEventFields ce;
+            ItemEventFields ie;
+            if (DecodeCharEvent(rec, ce)) {
+                out << FormatLogTime(ce.time) << " event " << static_cast<unsigned>(ce.event_id) << " data " << ce.data1
+                    << ' ' << ce.data2 << " | ";
+            } else if (DecodeItemEvent(rec, ie)) {
+                out << FormatLogTime(ie.time) << " serial " << ie.serial << " item " << ie.item_ref_id << " data "
+                    << ie.data << " storage " << static_cast<unsigned>(ie.target_storage) << " op "
+                    << static_cast<unsigned>(ie.operation) << " slot " << static_cast<unsigned>(ie.slot_from) << "->"
+                    << static_cast<unsigned>(ie.slot_to) << " gold " << ie.gold << " | ";
+            }
+            out << SafeText(rec.text1);
             if (!rec.text2.empty()) out << " | " << SafeText(rec.text2);
             out << "\n";
         }
@@ -275,14 +308,14 @@ int RunServerEventLog(Link &link, const std::vector<std::string> &args, std::ost
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
     const std::string usage =
-        "sr-user-log event <body-id-u16> <cursor-u32> <shard-u16> <field3-u8> <text1> <text2>";
-    uint16_t body_id = 0, f2 = 0;
-    uint32_t f1 = 0;
+        "sr-user-log event <body-id-u16> <cursor-u32> <server-event-id-u32> <field3-u8> <from-time> <to-time>";
+    uint16_t body_id = 0;
+    uint32_t f1 = 0, f2 = 0;
     uint8_t f3 = 0;
     std::string t1, t2;
     if (!PickU16(a, 0, usage, body_id, out)) return 2;
     if (!PickU32(a, 1, usage, f1, out)) return 2;
-    if (!PickU16(a, 2, usage, f2, out)) return 2;
+    if (!PickU32(a, 2, usage, f2, out)) return 2;
     if (!PickU8(a, 3, usage, f3, out)) return 2;
     if (!PickText(a, 4, usage, t1, out)) return 2;
     if (!PickText(a, 5, usage, t2, out)) return 2;
@@ -296,7 +329,7 @@ int RunServerEventLog(Link &link, const std::vector<std::string> &args, std::ost
     ServerEventLogResult res;
     std::string why;
     if (!ParseServerEventLog(answer, res, why)) {
-        return Fail(out, json, nullptr, nullptr, Cat("malformed 0x8018 answer: ", why), 1);
+        return Fail(out, json, nullptr, nullptr, Cat("malformed 0x8018 answer: ", why, " [body ", Hex(answer.body, 96), "]"), 1);
     }
     if (json) {
         out << "{\"plugin\":\"sr-user-log\",\"verb\":\"event\",\"opcode\":\"0x8018\",\"result\":"
@@ -305,8 +338,8 @@ int RunServerEventLog(Link &link, const std::vector<std::string> &args, std::ost
         for (size_t i = 0; i < res.records.size(); ++i) {
             const ServerEventLogRecord &rec = res.records[i];
             if (i) out << ',';
-            out << "{\"id\":" << rec.id << ",\"data\":\"" << Hex(rec.data) << "\",\"kind\":"
-                << static_cast<unsigned>(rec.kind) << ",\"flag\":" << static_cast<unsigned>(rec.flag)
+            out << "{\"id\":" << rec.id << ",\"data\":\"" << Hex(rec.data) << "\",\"time\":\"" << FormatLogTime(DecodeLogTimestamp(rec.data, 0)) << "\",\"serverEventId\":"
+                << rec.server_event_id << ",\"logType\":" << static_cast<unsigned>(rec.log_type)
                 << ",\"text\":" << JsonString(rec.text) << "}";
         }
         out << "],\"tail\":" << (res.has_tail ? JsonString(res.tail) : std::string("null")) << "}\n";
@@ -315,8 +348,8 @@ int RunServerEventLog(Link &link, const std::vector<std::string> &args, std::ost
     } else {
         out << "server event log: " << res.records.size() << " record(s)\n";
         for (const ServerEventLogRecord &rec : res.records) {
-            out << "  " << rec.id << ": [" << static_cast<unsigned>(rec.kind) << ']' << ' '
-                << SafeText(rec.text) << "\n";
+            out << "  " << rec.id << ": " << FormatLogTime(DecodeLogTimestamp(rec.data, 0)) << " event " << rec.server_event_id
+                << " type " << static_cast<unsigned>(rec.log_type) << " | " << SafeText(rec.text) << "\n";
         }
         if (res.has_tail) out << "  note: " << SafeText(res.tail) << "\n";
     }
@@ -326,7 +359,7 @@ int RunServerEventLog(Link &link, const std::vector<std::string> &args, std::ost
 int RunSiegeLog(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const std::string usage = "sr-user-log siege <body-id-u16> <cursor-u32> <field2-u8> <text1> <text2>";
+    const std::string usage = "sr-user-log siege <body-id-u16> <fortress-id-u32> <category-u8> <from-time> <to-time>";
     uint16_t body_id = 0;
     uint32_t f1 = 0;
     uint8_t f2 = 0;
@@ -346,7 +379,7 @@ int RunSiegeLog(Link &link, const std::vector<std::string> &args, std::ostream &
     SiegeLogResult res;
     std::string why;
     if (!ParseSiegeLog(answer, res, why)) {
-        return Fail(out, json, nullptr, nullptr, Cat("malformed 0x800e answer: ", why), 1);
+        return Fail(out, json, nullptr, nullptr, Cat("malformed 0x800e answer: ", why, " [body ", Hex(answer.body, 96), "]"), 1);
     }
     if (json) {
         out << "{\"plugin\":\"sr-user-log\",\"verb\":\"siege\",\"opcode\":\"0x800e\",\"result\":"
@@ -355,8 +388,9 @@ int RunSiegeLog(Link &link, const std::vector<std::string> &args, std::ostream &
         for (size_t i = 0; i < res.records.size(); ++i) {
             const SiegeLogRecord &rec = res.records[i];
             if (i) out << ',';
-            out << "{\"id\":" << rec.id << ",\"data\":\"" << Hex(rec.data) << "\",\"event\":"
-                << static_cast<unsigned>(rec.event) << ",\"a\":" << rec.a << ",\"b\":" << rec.b << ",\"c\":" << rec.c
+            out << "{\"fortressId\":" << rec.fortress_id << ",\"time\":\"" << FormatLogTime(DecodeLogTimestamp(rec.data, 0))
+                << "\",\"data\":\"" << Hex(rec.data) << "\",\"event\":" << static_cast<unsigned>(rec.event)
+                << ",\"charId\":" << rec.char_id << ",\"data1\":" << rec.data1 << ",\"data2\":" << rec.data2
                 << ",\"text\":" << JsonString(rec.text) << "}";
         }
         out << "],\"tail\":" << (res.has_tail ? JsonString(res.tail) : std::string("null")) << "}\n";
@@ -365,8 +399,9 @@ int RunSiegeLog(Link &link, const std::vector<std::string> &args, std::ostream &
     } else {
         out << "siege log: " << res.records.size() << " record(s)\n";
         for (const SiegeLogRecord &rec : res.records) {
-            out << "  " << rec.id << ": event " << static_cast<unsigned>(rec.event) << ' ' << SafeText(rec.text)
-                << "\n";
+            out << "  fortress " << rec.fortress_id << ' ' << FormatLogTime(DecodeLogTimestamp(rec.data, 0)) << " event "
+                << static_cast<unsigned>(rec.event) << " char " << rec.char_id << " data " << rec.data1 << ' ' << rec.data2
+                << " | " << SafeText(rec.text) << "\n";
         }
         if (res.has_tail) out << "  note: " << SafeText(res.tail) << "\n";
     }
@@ -376,11 +411,11 @@ int RunSiegeLog(Link &link, const std::vector<std::string> &args, std::ostream &
 int RunSmLog(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const std::string usage = "sr-user-log smlog <text1> <field-u32> <text2> <text3>";
+    const std::string usage = "sr-user-log smlog <user-id> <category-u8> <begin-time> <end-time>   (empty user id = every user; category 0 = all)";
     std::string t1, t2, t3;
-    uint32_t field = 0;
+    uint8_t field = 0;
     if (!PickText(a, 0, usage, t1, out)) return 2;
-    if (!PickU32(a, 1, usage, field, out)) return 2;
+    if (!PickU8(a, 1, usage, field, out)) return 2;
     if (!PickText(a, 2, usage, t2, out)) return 2;
     if (!PickText(a, 3, usage, t3, out)) return 2;
     const silkroad::net::Packet req = BuildSmLogQuery(t1, field, t2, t3);
@@ -393,7 +428,7 @@ int RunSmLog(Link &link, const std::vector<std::string> &args, std::ostream &out
     SmLogResult res;
     std::string why;
     if (!ParseSmLog(answer, res, why)) {
-        return Fail(out, json, nullptr, nullptr, Cat("malformed 0xb404 answer: ", why), 1);
+        return Fail(out, json, nullptr, nullptr, Cat("malformed 0xb404 answer: ", why, " [body ", Hex(answer.body, 96), "]"), 1);
     }
     if (json) {
         out << "{\"plugin\":\"sr-user-log\",\"verb\":\"smlog\",\"opcode\":\"0xb404\",\"result\":"
@@ -402,8 +437,9 @@ int RunSmLog(Link &link, const std::vector<std::string> &args, std::ostream &out
         for (size_t i = 0; i < res.records.size(); ++i) {
             const SmLogRecord &rec = res.records[i];
             if (i) out << ',';
-            out << "{\"category\":" << static_cast<unsigned>(rec.category) << ",\"raw\":\"" << Hex(rec.raw)
-                << "\"}";
+            out << "{\"user\":" << JsonString(rec.user_id) << ",\"category\":" << static_cast<unsigned>(rec.category)
+                << ",\"text\":" << JsonString(rec.text) << ",\"time\":\"" << FormatLogTime(rec.time)
+                << "\",\"raw\":\"" << Hex(rec.raw) << "\"}";
         }
         out << "]}\n";
     } else if (res.result == kQueryFailed) {
@@ -412,8 +448,8 @@ int RunSmLog(Link &link, const std::vector<std::string> &args, std::ostream &out
         out << "SMLog: " << res.records.size() << " record(s)\n";
         for (size_t i = 0; i < res.records.size(); ++i) {
             const SmLogRecord &rec = res.records[i];
-            out << "  " << i << ": category " << static_cast<unsigned>(rec.category) << " ("
-                << rec.raw.size() << " bytes)\n";
+            out << "  " << i << ": " << FormatLogTime(rec.time) << " " << SafeText(rec.user_id) << " category "
+                << static_cast<unsigned>(rec.category) << ": " << SafeText(rec.text) << "\n";
         }
     }
     return res.result == kQueryFailed ? 1 : 0;
