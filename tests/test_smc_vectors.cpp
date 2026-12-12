@@ -3,6 +3,7 @@
 // s2c cases decode the body and compare every field.
 #include "check.h"
 #include "smc/link.h"
+#include "smc/plugins/concurrent_user_log.h"
 #include "smc/plugins/notice.h"
 #include "smc/plugins/sr_notice.h"
 #include "smc/plugins/user_control.h"
@@ -421,6 +422,47 @@ void NoticeCase(const Case &c) {
     }
 }
 
+void ConcurrentUserLogCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    if (kind == "request") {
+        CheckBuilt(v, smc::concurrent_user_log::BuildGetConcurrentUserLog(static_cast<uint16_t>(v.Num("period_u16")),
+                                                                          static_cast<uint8_t>(v.Num("shard_u8")),
+                                                                          v.Str("begin"), v.Str("end")));
+    } else if (kind == "log_result") {
+        smc::concurrent_user_log::GetConcurrentUserLogResult r;
+        std::string why;
+        const bool ok = smc::concurrent_user_log::ParseGetConcurrentUserLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("header_u16", r.header, v.Num("header_u16"));
+            v.SameNum("shards", static_cast<unsigned>(r.shards.size()), v.Dec("shards"));
+            v.SameNum("periods", static_cast<unsigned>(r.periods.size()), v.Dec("periods"));
+            for (size_t i = 0; i < r.shards.size() && i < v.Dec("shards"); ++i) {
+                const std::string p = "s" + std::to_string(i) + "_raw";
+                v.SameBytes(p.c_str(), Bytes(r.shards[i].record.raw, r.shards[i].record.raw + sizeof(r.shards[i].record.raw)),
+                            v.Hex(p));
+            }
+            for (size_t i = 0; i < r.periods.size() && i < v.Dec("periods"); ++i) {
+                const std::string p = "p" + std::to_string(i) + "_raw";
+                v.SameBytes(p.c_str(), Bytes(r.periods[i].record.raw, r.periods[i].record.raw + sizeof(r.periods[i].record.raw)),
+                            v.Hex(p));
+            }
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "log_result") value = smc::concurrent_user_log::kOpLogResult;
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
 // A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
 void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
     const std::vector<Case> cases = Load(file);
@@ -444,6 +486,7 @@ int run_smc_vectors_tests() {
     RunFile("usercontrol.txt", 44, UserControlCase);
     RunFile("sr_notice.txt", 21, SrNoticeCase);
     RunFile("notice.txt", 49, NoticeCase);
+    RunFile("concurrent_user_log.txt", 21, ConcurrentUserLogCase);
     if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
     return 0;
 }

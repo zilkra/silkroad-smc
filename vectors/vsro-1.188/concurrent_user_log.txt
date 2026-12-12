@@ -1,0 +1,232 @@
+# ConcurrentUserLog vectors, game build vsro-1.188. Format: see ../README.md.
+# build: vsro-1.188
+#
+# The concurrent-user log viewer: one 0x7412 request and the 0xB412 answer. c2s cases are checked
+# by building the message from the fields, s2c cases by decoding the body.
+#
+# kind = request        direction = c2s, opcode_u16, period_u16, shard_u8, begin and end (plain
+#                       text, '-' = empty), result (ok | refused), and for ok body:
+#                       [u16 period][u8 shard][u16 len]begin[u16 len]end.
+# kind = log_result     direction = s2c, opcode_u16, body, result (ok | refused), and for ok
+#                       header_u16 (first two body bytes), shards (decimal), periods (decimal),
+#                       and for each row N from 0: sN_raw / pN_raw (the 38 record bytes).
+#                       Header 0 is followed by the per-shard block [u8 more] then
+#                       (38-byte record, u8 more)*; a header 0 answer that ends right after the
+#                       per-shard block is complete. The per-period block has the same shape and
+#                       always follows, except for that complete header 0 cut. Bytes after the
+#                       per-period block are ignored.
+# kind = constant       name (log_result) and value_u32.
+#
+# Byte sources: request_golden, log_full and the record bytes 01..26 / 65..8a are the C++ test's
+# hand-written bytes; every other body is derived from them by layout (records 33..58, empty
+# blocks, cuts at each field boundary).
+
+case constant_log_result
+kind = constant
+name = log_result
+value_u32 = 0000b412
+end
+
+case request_golden
+kind = request
+direction = c2s
+opcode_u16 = 7412
+period_u16 = 0002
+shard_u8 = 03
+begin = 2026-01-02 03:04:05
+end = 2026-01-02 04:05:06
+result = ok
+body = 0200031300323032362d30312d30322030333a30343a30351300323032362d30312d30322030343a30353a3036
+end
+
+case request_boundary
+kind = request
+direction = c2s
+opcode_u16 = 7412
+period_u16 = ffff
+shard_u8 = ff
+begin = -
+end = -
+result = ok
+body = ffffff00000000
+end
+
+case request_short_strings
+kind = request
+direction = c2s
+opcode_u16 = 7412
+period_u16 = 0000
+shard_u8 = 00
+begin = a
+end = bc
+result = ok
+body = 00000001006102006263
+end
+
+case log_full
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 0000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526000165666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a00
+result = ok
+header_u16 = 0000
+shards = 1
+periods = 1
+s0_raw = 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526
+p0_raw = 65666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a
+end
+
+case log_header_nonzero
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 010000
+result = ok
+header_u16 = 0001
+shards = 0
+periods = 0
+end
+
+case log_header0_shard_block_only
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 0000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252600
+result = ok
+header_u16 = 0000
+shards = 1
+periods = 0
+s0_raw = 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526
+end
+
+case log_header0_empty_shard_with_period
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 00000001333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50515253545556575800
+result = ok
+header_u16 = 0000
+shards = 0
+periods = 1
+p0_raw = 333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758
+end
+
+case log_header0_both_empty
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 000000
+result = ok
+header_u16 = 0000
+shards = 0
+periods = 0
+end
+
+case log_two_period_rows
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 0100010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252601333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f50515253545556575800
+result = ok
+header_u16 = 0001
+shards = 0
+periods = 2
+p0_raw = 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526
+p1_raw = 333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758
+end
+
+case log_trailing_bytes
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 0000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526000165666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a00ffee
+result = ok
+header_u16 = 0000
+shards = 1
+periods = 1
+s0_raw = 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526
+p0_raw = 65666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a
+end
+
+case log_header_nonzero_trailing
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 010000aabb
+result = ok
+header_u16 = 0001
+shards = 0
+periods = 0
+end
+
+case log_wrong_opcode
+kind = log_result
+direction = s2c
+opcode_u16 = 7412
+body = 000000
+result = refused
+end
+
+case log_empty_body
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = -
+result = refused
+end
+
+case log_cut_header_1
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 00
+result = refused
+end
+
+case log_cut_shard_flag
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 0000
+result = refused
+end
+
+case log_cut_shard_record
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 0000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425
+result = refused
+end
+
+case log_cut_shard_continuation
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 0000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526
+result = refused
+end
+
+case log_cut_period_flag
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 0000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425260001
+result = refused
+end
+
+case log_cut_period_record
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 0000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526000165666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283848586878889
+result = refused
+end
+
+case log_cut_period_continuation
+kind = log_result
+direction = s2c
+opcode_u16 = b412
+body = 0000010102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526000165666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a
+result = refused
+end
