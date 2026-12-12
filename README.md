@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/zilkra/silkroad-smc/actions/workflows/build.yml/badge.svg)](https://github.com/zilkra/silkroad-smc/actions/workflows/build.yml)
 
-A C++17 library and command-line console for the vSRO 1.188 Service Manager (SMC) protocol,
-covering all 17 retail SMC plugins:
+The vSRO 1.188 Service Manager (SMC) protocol: a C++17 library, a command-line console and a .NET library.
+It covers all 17 retail SMC plugins:
 
 CAS, ConcurrentUserLog, IPBlock, ModulePatch, Notice, SR_Notice, SR_Scheduler, SR_Statistics,
 SR_UserBlock, SR_UserData, SR_UserEdit, SR_UserLog, SR_UserPunishment, Security, ServerControl,
@@ -14,6 +14,18 @@ silkroad-smc started as internal tooling at Zilkra and is now open source.
 Every packet layout in this project is derived from the retail binaries and cited as
 DLL + function or DLL + address (see CONTRIBUTING.md). The retail files are described by hash in
 [docs/BINARIES.md](docs/BINARIES.md) and are not distributed here.
+
+## What is where
+
+| Folder | What it holds |
+|---|---|
+| `cpp/include/silkroad/smc/`, `cpp/src/` | The C++17 library: the console session and one codec per plugin |
+| `cpp/app/` | `smc`, the command-line console |
+| `cpp/tests/` | The C++ tests |
+| `dotnet/` | The .NET library `Silkroad.Smc` and its tests |
+| `vectors/` | Test cases that the C++ and the .NET tests both read |
+| `docs/` | The command guide, the state of every operation and the protocol notes |
+| `extern/silkroad-net` | The wire layer, a git submodule |
 
 ## Status
 
@@ -67,7 +79,7 @@ git submodule update --init
 Windows:
 
 ```
-cmake -S . -B build
+cmake -S cpp -B build
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
@@ -75,7 +87,7 @@ ctest --test-dir build -C Release --output-on-failure
 Linux:
 
 ```
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
@@ -83,13 +95,28 @@ ctest --test-dir build --output-on-failure
 The console is built as `smc` (`smc.exe` on Windows). The wire layer's own tests are part of
 silkroad-net and are not built here.
 
+To use the library in your own CMake project, add this repository as a submodule with its own submodule:
+
+```cmake
+add_subdirectory(extern/silkroad-smc/cpp)
+target_link_libraries(my_program PRIVATE silkroad::smc)
+```
+
+```cpp
+#include "silkroad/smc/link.h"
+#include "silkroad/smc/plugins/notice.h"
+```
+
+The console and the tests are not built then. Set `SILKROAD_SMC_BUILD_APP=ON` or `SILKROAD_SMC_BUILD_TESTS=ON` to build them.
+If your project already has the target `silkroad::net`, that one is used.
+
 ## .NET library
 
 `dotnet/` holds `Silkroad.Smc`, a .NET library (netstandard2.1 and net8.0) with the same protocol: the console
 session (connect, login, keep-alive, request and answer queue) and the plugin codecs, with an async API. It is
 being ported plugin by plugin; [dotnet/PORTING.md](dotnet/PORTING.md) describes how. Done so far: UserControl,
-SR_Notice, Notice, ConcurrentUserLog, SR_UserPunishment, SR_UserLog and SR_UserData. The C++ and the .NET code are
-kept identical by the test vectors in [vectors/](vectors/README.md), which both test suites read. It builds on the
+SR_Notice, Notice, ConcurrentUserLog, SR_UserPunishment, SR_UserLog and SR_UserData. The test vectors in
+[vectors/](vectors/README.md), which both test suites read, keep the C++ and the .NET codecs in step. It builds on the
 .NET wire layer of the same `silkroad-net` submodule.
 
 The session and all seven plugins have been run against a retail server (2026-12-12). Text outside ASCII needs an encoding:

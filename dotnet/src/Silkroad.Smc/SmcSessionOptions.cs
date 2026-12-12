@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 
 namespace Silkroad.Smc
 {
@@ -13,6 +14,12 @@ namespace Silkroad.Smc
         /// the keep-alive off. The default is 5 seconds.
         /// </summary>
         public TimeSpan KeepAliveIdle { get; set; } = TimeSpan.FromMilliseconds(5000);
+
+        /// <summary>
+        /// The encoding of the user name and the password. Null (the default) accepts ASCII only. The login sends a hash of the
+        /// password bytes, so it must be the code page the account was created with.
+        /// </summary>
+        public Encoding? CredentialEncoding { get; set; }
 
         /// <summary>Send the architecture request (0x7002) right after a successful login, as the retail console does.</summary>
         public bool RequestArchitecture { get; set; } = true;

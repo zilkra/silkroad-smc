@@ -233,6 +233,58 @@ namespace Silkroad.Smc.Tests
         }
 
         [Fact]
+        public async Task ACancelledLoginSendsNoCredentialsLater()
+        {
+            (PipeTransport client, PipeTransport serverEnd) = PipeTransport.CreatePair();
+            ServerPeer server = new ServerPeer(serverEnd);
+            using (SmcSession session = new SmcSession(client, new SmcSessionOptions { SecurityHandshake = false }))
+            using (CancellationTokenSource cancel = new CancellationTokenSource())
+            {
+                Task<LoginError> login = session.LoginAsync("operator", "pa55word", cancel.Token);
+                server.Expect(SessionCodec.OpIdent);
+                cancel.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => login);
+                server.Send(SessionCodec.OpIdent, GlobalManagerIdent);
+                Assert.Null(server.Read(500));
+            }
+        }
+
+        [Fact]
+        public async Task ABrokenTransportDuringTheHandshakeIsATransportError()
+        {
+            using (SmcSession session = new SmcSession(new ThrowingTransport()))
+            {
+                Assert.Equal(LoginError.Transport, await session.LoginAsync("operator", "pa55word"));
+            }
+        }
+
+        private sealed class ThrowingTransport : IByteTransport
+        {
+            public bool SendAll(ReadOnlySpan<byte> data) => throw new IOException("broken");
+
+            public bool RecvAll(Span<byte> data) => throw new IOException("broken");
+
+            public bool WaitReadable(int timeoutMs) => true;
+
+            public void Close()
+            {
+            }
+
+            public void Dispose()
+            {
+            }
+        }
+
+        [Fact]
+        public async Task AnInfiniteLoginTimeoutWaits()
+        {
+            using (Rig rig = await LoggedIn(new SmcSessionOptions { LoginTimeout = Timeout.InfiniteTimeSpan, FrameTimeout = Timeout.InfiniteTimeSpan }))
+            {
+                Assert.True(rig.Session.IsLoggedIn);
+            }
+        }
+
+        [Fact]
         public async Task ASecondLoginIsRefused()
         {
             using (Rig rig = await LoggedIn())
@@ -486,6 +538,7 @@ namespace Silkroad.Smc.Tests
             {
                 await Assert.ThrowsAsync<ArgumentException>(() => rig.Session.RequestFromShardAsync(5, new Packet(), 0xb779));
                 await Assert.ThrowsAsync<ArgumentException>(() => rig.Session.SendToShardAsync(5, new Packet()));
+                await Assert.ThrowsAsync<ArgumentException>(() => rig.Session.SendAsync(new Packet()));
                 await Assert.ThrowsAsync<ArgumentException>(() => rig.Session.RequestMassiveAsync(new Packet(), 0xb779));
             }
         }

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Silkroad.Net;
@@ -124,11 +125,12 @@ namespace Silkroad.Smc
         /// <see cref="OperationCanceledException"/> when <paramref name="cancellationToken"/> is cancelled, and
         /// <see cref="InvalidOperationException"/> when a login was already started on this session. A user name or
         /// password longer than <see cref="SessionCodec.MaxCredentialBytes"/> bytes is <see cref="LoginError.BadCredentials"/>
-        /// without any traffic.
+        /// without any traffic. Text outside ASCII needs <see cref="SmcSessionOptions.CredentialEncoding"/>; without it an
+        /// <see cref="ArgumentException"/> is thrown.
         /// </summary>
         public async Task<LoginError> LoginAsync(string user, string password, CancellationToken cancellationToken = default)
         {
-            Packet login = SessionCodec.BuildLoginRequest(user, password);
+            Packet login = SessionCodec.BuildLoginRequest(user, password, _options.CredentialEncoding);
             if (login.Opcode == 0)
             {
                 return LoginError.BadCredentials;
@@ -138,7 +140,7 @@ namespace Silkroad.Smc
                 throw new InvalidOperationException("A login was already started on this session.");
             }
 
-            long deadline = NowMs() + (long)_options.LoginTimeout.TotalMilliseconds;
+            long deadline = DeadlineAfter(_options.LoginTimeout);
             LoginError outcome;
             using (CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetimeToken))
             {
@@ -154,20 +156,26 @@ namespace Silkroad.Smc
                     }
                     _ = Task.Factory.StartNew(ReaderLoop, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-                    int remaining = (int)Math.Max(0, Math.Min(deadline - NowMs(), int.MaxValue));
-                    Task first = await Task.WhenAny(done.Task, Task.Delay(remaining, ct)).ConfigureAwait(false);
-                    if (first == done.Task)
+                    try
                     {
-                        outcome = done.Task.Result;
+                        int remaining = (int)Math.Max(0, Math.Min(deadline - NowMs(), int.MaxValue));
+                        Task first = await Task.WhenAny(done.Task, Task.Delay(remaining, ct)).ConfigureAwait(false);
+                        if (first == done.Task)
+                        {
+                            outcome = done.Task.Result;
+                        }
+                        else
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            outcome = LoginError.Timeout;
+                        }
                     }
-                    else
+                    finally
                     {
-                        ct.ThrowIfCancellationRequested();
-                        outcome = LoginError.Timeout;
-                    }
-                    lock (_stateLock)
-                    {
-                        _loginRequest = null;
+                        lock (_stateLock)
+                        {
+                            _loginRequest = null;   // a late ident must not send the credentials of a login that was given up
+                        }
                     }
                 }
             }
@@ -183,10 +191,7 @@ namespace Silkroad.Smc
         /// <summary>Sends one message as plugin traffic (this restarts the keep-alive idle time). Throws <see cref="IOException"/> when the link is gone.</summary>
         public async Task SendAsync(Packet packet, CancellationToken cancellationToken = default)
         {
-            if (packet == null)
-            {
-                throw new ArgumentNullException(nameof(packet));
-            }
+            CheckBuilt(packet, nameof(packet));
             if (!await Task.Run(() => SendFrame(packet, true), cancellationToken).ConfigureAwait(false))
             {
                 throw new IOException("The packet was not sent: the connection is closed or the body is too long.");
@@ -538,15 +543,22 @@ namespace Silkroad.Smc
 
         private LoginError HandshakeAndIdent(long deadline, CancellationToken ct)
         {
-            if (_options.SecurityHandshake)
+            try
             {
-                LoginError error = Handshake(deadline, ct);
-                if (error != LoginError.None)
+                if (_options.SecurityHandshake)
                 {
-                    return error;
+                    LoginError error = Handshake(deadline, ct);
+                    if (error != LoginError.None)
+                    {
+                        return error;
+                    }
                 }
+                return SendFrame(SessionCodec.BuildIdentRequest(), false) ? LoginError.None : LoginError.Transport;
             }
-            return SendFrame(SessionCodec.BuildIdentRequest(), false) ? LoginError.None : LoginError.Transport;
+            catch (Exception e) when (e is IOException || e is SocketException || e is ObjectDisposedException)
+            {
+                return LoginError.Transport;   // a transport that throws instead of returning false
+            }
         }
 
         // Client side of the security handshake: the GlobalManager's hello, our response, its proof, our ack.
@@ -623,7 +635,7 @@ namespace Silkroad.Smc
                     {
                         continue;
                     }
-                    long frameDeadline = NowMs() + (long)_options.FrameTimeout.TotalMilliseconds;
+                    long frameDeadline = DeadlineAfter(_options.FrameTimeout);
                     if (ReadFrame(frameDeadline, _lifetimeToken, out Packet packet) != FrameStatus.Ok)
                     {
                         break;
@@ -897,7 +909,11 @@ namespace Silkroad.Smc
             }
         }
 
-        private static long NowMs() => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
+        // In double: the tick count times 1000 does not fit a long after some months of uptime with a 1 GHz clock.
+        private static long NowMs() => (long)(Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency));
+
+        private static long DeadlineAfter(TimeSpan timeout) =>
+            timeout == Timeout.InfiniteTimeSpan ? long.MaxValue : NowMs() + (long)timeout.TotalMilliseconds;
 
         private void RemoveHandler(ushort opcode, Action<Packet> handler)
         {

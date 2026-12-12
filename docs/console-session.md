@@ -1,6 +1,6 @@
-# SMC console session core (smc::Link)
+# SMC console session core (silkroad::smc::Link)
 
-The console end of the SMC <-> GlobalManager session, as implemented by `src/smc/link.{h,cpp}` and
+The console end of the SMC <-> GlobalManager session, as implemented by `cpp/include/silkroad/smc/link.h` and `cpp/src/link.cpp` and
 `silkroad/net/multipart.{h,cpp}` (the silkroad-net submodule). Evidence: the decompiled retail console and the retail GlobalManager reader, plus
 captured session vectors.
 HIGH = fixed by a decompiled line (or a captured vector); CAPTURE_GATED = the decompile does not fix it, the best-supported
@@ -32,7 +32,7 @@ value is implemented and named here.
 | b6 | Credential buffers are `0x104` bytes (`strcpy_s(.., 0x104,..)`), so user/pass longer than 259 chars cannot be sent | HIGH | `SMC.exe.c:26019-26026` |
 | b7 | The console sends `0x7001` when the peer ident name equals `"GlobalManager"` (`CompareStringA == 2`); any other peer is closed | HIGH | `SMC.exe.c:27369-27447` (name compare `:27416`) FUN_00423960 |
 | b8 | `0xB001` success: first body byte `01`. Refusals: `{02}` no version field/version, `{02 02}` JID 0 bad credentials, `{02 03}` SQL failure; not captured from a retail server: `{02 01}` version u32 mismatch, `{02 04}` SMC_Login permission refused | HIGH (`{02}`,`{02 02}`,`{02 03}` retail), unconfirmed for the other two | `GlobalManager.exe.bn.c:89613-89618` (`{02}`) |
-| b9 | Mapping: `{02}`->Version, `{02 01}`->Version, `{02 02}`->BadCredentials, `{02 03}`->DbError, `{02 04}`->BadCredentials, anything else starting `02`->BadCredentials | implementation choice | `src/smc/link.cpp` MapRefusal |
+| b9 | Mapping: `{02}`->Version, `{02 01}`->Version, `{02 02}`->BadCredentials, `{02 03}`->DbError, `{02 04}`->BadCredentials, anything else starting `02`->BadCredentials | implementation choice | `cpp/src/link.cpp` MapRefusal |
 | c1 | Shard relay: opcode `0x7203`, body `[u16 target body id][u16 inner opcode][inner payload]`, payload = the inner message's remaining bytes. The GM reads two u16 (`var_8` target, `var_c` opcode), builds the forwarded frame with opcode `var_c` and the rest of the body verbatim, and routes to body `var_8` | HIGH | GM sub_446770 `GlobalManager.exe.bn.c:92159-92215` (reads `:92164-92180`, forward `:92189-92200`); console writer `SMC.exe.c:26954-26985` FUN_00423020 (`0x7203` at `:26976`) |
 | c2 | The first u16 is a ServerBody id (the console resolves shard -> ShardManager body before sending); `Link::SendToShard` takes the body id, the plugin layer resolves it | HIGH (GM routes on it as a body id), CAPTURE_GATED (the console's shard->body lookup table, FUN_00408670/FUN_00407a40) | `SMC.exe.c:26960-26975`, `GlobalManager.exe.bn.c:92200` |
 | c3 | Relay failure: GM answers `0xB203 {02, u16 target, u16 opcode}` when it cannot dispatch | HIGH | `GlobalManager.exe.bn.c:92210-92216` (`0xb203` at `:92210`, then 1 + 2 + 2 byte appends) |
@@ -63,4 +63,4 @@ parsed strictly (accepted by retail server): `0xB204` = leading byte 22, three z
 
 ## Not in the core (recorded for the plugin tasks)
 
-`0x7003` catalog request after login, `0x7005`/`0x7009`/`0x7012` sweeps (`src/smc/plugins/server_control.h`).
+`0x7003` catalog request after login, `0x7005`/`0x7009`/`0x7012` sweeps (`cpp/include/silkroad/smc/plugins/server_control.h`).

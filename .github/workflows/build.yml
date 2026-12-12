@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Existing release tag to attach the Windows and Linux archives to (for example v0.4.0). Leave empty to only build and keep the archives as workflow artifacts."
+        description: "Existing release tag to attach the Windows and Linux archives to (for example v0.5.0). Leave empty to only build and keep the archives as workflow artifacts."
         required: false
         default: ""
         type: string
@@ -20,7 +20,7 @@ jobs:
         with:
           submodules: recursive
       - name: Configure
-        run: cmake -S . -B build
+        run: cmake -S cpp -B build
       - name: Build
         run: cmake --build build --config Release
       - name: Test
@@ -32,7 +32,7 @@ jobs:
         with:
           submodules: recursive
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build -j
       - name: Test
@@ -62,9 +62,9 @@ jobs:
         with:
           submodules: recursive
       - name: Configure (x64, C runtime linked into the program)
-        run: cmake -S . -B build-release -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+        run: cmake -S cpp -B build-release -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - name: Build
-        run: cmake --build build-release --config Release --target smc_console
+        run: cmake --build build-release --config Release --target smc
       - name: Package
         shell: pwsh
         run: |
@@ -89,9 +89,9 @@ jobs:
         with:
           submodules: recursive
       - name: Configure (x64, C++ runtime linked into the program)
-        run: cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+        run: cmake -S cpp -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
       - name: Build
-        run: cmake --build build-release -j --target smc_console
+        run: cmake --build build-release -j --target smc
       - name: Package
         run: |
           version="$(./build-release/smc --version | cut -d' ' -f2)"

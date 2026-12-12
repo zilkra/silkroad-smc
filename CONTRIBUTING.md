@@ -49,7 +49,9 @@ opcodes, lengths and structure. Say how the capture was made and which build pro
 ## C++ style
 
 - C++17 only. No compiler extensions.
-- Windows is the primary platform; do not add partial POSIX code paths.
+- Windows and Linux are both supported. CI builds and tests on both.
+- Public headers are in `cpp/include/silkroad/smc/`, in the namespace `silkroad::smc`. Code that only the console
+  needs is in `cpp/app/`. The library never includes it.
 - 4-space indent, no tabs, braces on the same line, `#pragma once` in headers.
 - Types are `PascalCase`, functions `PascalCase`, locals and members `snake_case`.
 - Wire integers use fixed-width types from `<cstdint>`; parsers bounds-check every read.

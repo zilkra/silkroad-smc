@@ -65,7 +65,7 @@ sites it is appended from a stack slot. `"H"` below = `bodyId + 0x4007`, `bN` = 
 selector bytes, so `bN` in the older rows counts the opcode append as one byte. The clearest evidence is the
 item-edit site, where the opcode is a separate literal append and THREE bytes follow it
 (`&uStack_38` = `0x4007`); the sites written as "b3" therefore carry two selector bytes. What each selector *contains* stays CAPTURE_GATED (open
-question 2), so `src/smc/plugins/sr_user_edit.cpp` takes them as arguments.
+question 2), so `cpp/src/plugins/sr_user_edit.cpp` takes them as arguments.
 
 | Direction | Opcode | Name (descriptive, from the nearest UI guard/status text) | Body layout | Export function + line | Confidence |
 |---|---|---|---|---|---|

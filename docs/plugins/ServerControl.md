@@ -1,8 +1,8 @@
 # ServerControl.dll — message inventory
 
 Source: `ServerControl.dll` (Ghidra export of the retail `SMPlugins\ServerControl.dll`).
-Every line number below was read in that export. Code: `src/smc/plugins/server_control.{h,cpp}` (the console half that was
-verified first lives in `namespace glob`, the rest in `smc::server_control`; tests `tests/test_smc_server_control.cpp`
+Every line number below was read in that export. Code: `cpp/include/silkroad/smc/plugins/server_control.h` and `cpp/src/plugins/server_control.cpp` (the console half that was
+verified first, and the rest of it, live in `silkroad::smc::server_control`; tests `cpp/tests/test_smc_server_control.cpp`
 and `tests/cpp/test_w3k_small_binaries.cpp`).
 
 Framework facts used here:
@@ -82,7 +82,7 @@ Read: `faculty <node>`, `perf <machine-node>`, `shard-services`, `topology` (wai
 `suspect-show <shard-body-id>`. Write (need `--yes`): `launch`, `shutdown`, `kill` (forced), `start-service`,
 `stop-service`, `rename-shard <shard> <name>`, `set-max-user <shard> <n>`, `set-service-type <shard> <0|1|2>`,
 `refresh-article`, `refresh-franchise-ip`, `suspect-register <shard-body-id> <jid>...`,
-`suspect-unregister <shard-body-id> <jid>...`. Server-provided text goes through `smc::SafeText`; JSON escaping covers
+`suspect-unregister <shard-body-id> <jid>...`. Server-provided text goes through `silkroad::smc::SafeText`; JSON escaping covers
 bytes below 0x20 and 0x7f.
 
 ## Request → answer pairing

@@ -113,10 +113,11 @@ namespace Silkroad.Smc
 
         /// <summary>
         /// The login request: [u16 len]user, [u16 len]MD5 hex of the password, [u16 len]MD5 hex of the empty text, u32 0x18.
-        /// Text is UTF-8. Returns an empty packet when the user or the password is longer than
+        /// Text outside ASCII needs <paramref name="encoding"/>: the hash is made of the bytes, so it must be the code page the
+        /// account was created with. Returns an empty packet when the user or the password is longer than
         /// <see cref="MaxCredentialBytes"/> bytes. The password itself never leaves this call.
         /// </summary>
-        public static Packet BuildLoginRequest(string user, string password)
+        public static Packet BuildLoginRequest(string user, string password, Encoding? encoding = null)
         {
             if (user == null)
             {
@@ -126,8 +127,8 @@ namespace Silkroad.Smc
             {
                 throw new ArgumentNullException(nameof(password));
             }
-            byte[] userBytes = Encoding.UTF8.GetBytes(user);
-            byte[] passwordBytes = Encoding.UTF8.GetBytes(password);
+            byte[] userBytes = WireText.Encode(user, encoding, nameof(user));
+            byte[] passwordBytes = WireText.Encode(password, encoding, nameof(password));
             if (userBytes.Length > MaxCredentialBytes || passwordBytes.Length > MaxCredentialBytes)
             {
                 return new Packet();

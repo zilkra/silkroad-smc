@@ -32,6 +32,15 @@ namespace Silkroad.Smc.Tests
         }
 
         [Fact]
+        public void CredentialsFollowTheSameRule()
+        {
+            Assert.Throws<ArgumentException>(() => SessionCodec.BuildLoginRequest("operator", Turkish));
+            Packet packet = SessionCodec.BuildLoginRequest("operator", Turkish, Encoding.GetEncoding(1254));
+            string hash = Md5.Hex(new byte[] { 0xde, 0x65, 0x68, 0x69, 0x72 });
+            Assert.Contains(hash, Encoding.ASCII.GetString(packet.Body));
+        }
+
+        [Fact]
         public void ACharacterTheEncodingDoesNotHaveIsAnError()
         {
             Assert.Throws<EncoderFallbackException>(() => SrNoticeCodec.BuildSendNotice(Turkish, Encoding.GetEncoding(1256)));

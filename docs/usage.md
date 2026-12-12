@@ -31,7 +31,8 @@ smc --gm <host:port> --user <name> --pass-env <VARIABLE> <plugin> <verb> [argume
 | `--json` | Print the result as JSON (see below). |
 
 The options can stand anywhere in the command. An argument that contains spaces must be quoted, as your shell
-requires.
+requires. Put `--` before an argument that starts with dashes. Options must then come before it:
+`sr-notice send --yes 7 -- "--- restart ---"`.
 
 ### Why the password is not a command-line option
 
@@ -53,7 +54,8 @@ read -rs SMC_PASS && export SMC_PASS
 ```
 
 `smc` logs in with the account, runs the one command, and closes the connection. Each command waits up to 10
-seconds to log in and up to 10 seconds for the server's answer.
+seconds to log in and up to 10 seconds for the server's answer. `module-patch upload` goes on as long as the server
+keeps sending something at least every 10 seconds.
 
 ## Find a command
 
@@ -72,7 +74,9 @@ By default `smc` prints plain text for people to read.
 
 With `--json`, `smc` prints one JSON object per line. Check the exit code first, then the object.
 
-- A failure is always `{"plugin":"cas","verb":"chat","ok":false,"error":"..."}`.
+- A failure has `"ok":false`. When the command was wrong, the connection failed or the answer could not be used, it is
+  `{"plugin":"cas","verb":"chat","ok":false,"error":"..."}`. When the server answered with a failure, most verbs print
+  their own fields instead, such as the server's reason.
 - A success is one object per line, or one per record when a verb returns several records. The fields depend on
   the verb. Most objects have `"ok":true`. Some carry the answer's opcode (for example `"opcode":"0xb206"`)
   instead of a plugin and verb name.
@@ -84,7 +88,7 @@ With `--json`, `smc` prints one JSON object per line. Check the exit code first,
 |---|---|
 | 0 | The command ran and the server answered it as expected. |
 | 1 | It could not connect or log in, the login was refused, the server did not answer in time, the session closed, or the server reported that the command failed. |
-| 2 | The command line is wrong: an unknown plugin or verb, a missing or bad argument, a write verb without `--yes`, or an environment variable that is not set. Nothing was sent to the server. |
+| 2 | The command line is wrong: an unknown plugin or verb, a missing or bad argument, a write verb without `--yes`, or an environment variable that is not set. The command was not sent to the server. `smc` may have logged in before it found the mistake. |
 
 ## Examples
 
@@ -137,6 +141,8 @@ if ! ./smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS session pin
 - A text is sent as the bytes your shell passes to `smc`. The servers do not convert it, and the game client reads it with
   the code page of the player's Windows. For non-English notices those two must match. On Windows `smc` uses your system's
   ANSI code page. On Linux the shell gives UTF-8, so convert the text first, for example with `iconv -t CP1254`.
+- A read command refuses a `'` in its arguments. The GlobalManager puts search texts between quotes in a database command,
+  so a quote could change that command. The libraries do not check this: remove quotes from text you got from somebody else.
 - A number written `u8`, `u16` or `u32` must fit in 8, 16 or 32 bits. `smc` rejects a larger value.
 
 ## Commands
@@ -200,7 +206,7 @@ The subject is at most 80 bytes and the text at most 1024 bytes.
 
 | Verb | Arguments | Kind |
 |---|---|---|
-| `query` | `<query statement>` (at most 128 bytes) | read |
+| `query` | `<account name>` (at most 128 bytes; `%` stands for any text) | read |
 | `add-desc` | `<name> <description>` (name up to 64 bytes, description up to 256) | write |
 | `del-desc` | `<description-id>` | write |
 | `assign-desc` | `<group-id 0-255> <description-id>` | write |

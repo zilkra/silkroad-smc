@@ -1,0 +1,1115 @@
+// Runs the shared SMC test vectors (one folder per game build, format in the README of the vectors folder) against the
+// C++ codecs. The .NET library reads the same files. c2s cases build a message from the fields and compare the bytes;
+// s2c cases decode the body and compare every field.
+#include "check.h"
+#include "silkroad/smc/link.h"
+#include "silkroad/smc/plugins/concurrent_user_log.h"
+#include "silkroad/smc/plugins/notice.h"
+#include "silkroad/smc/plugins/sr_notice.h"
+#include "silkroad/smc/plugins/sr_user_data.h"
+#include "silkroad/smc/plugins/sr_user_log.h"
+#include "silkroad/smc/plugins/sr_user_punishment.h"
+#include "silkroad/smc/plugins/user_control.h"
+
+#include <cstring>
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace {
+
+typedef std::vector<uint8_t> Bytes;
+
+const char *const kBuild = "vsro-1.188";
+
+struct Case {
+    std::string file;
+    std::string name;
+    std::map<std::string, std::string> fields;
+};
+
+std::string Trim(const std::string &s) {
+    size_t b = 0, e = s.size();
+    while (b < e && (s[b] == ' ' || s[b] == '\t' || s[b] == '\r')) ++b;
+    while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\t' || s[e - 1] == '\r')) --e;
+    return s.substr(b, e - b);
+}
+
+std::string VectorsRoot() {
+#ifdef SMC_VECTORS_DIR
+    return SMC_VECTORS_DIR;
+#else
+    // Tests run from the repository root.
+    return "tests/vectors/smc";
+#endif
+}
+
+void Fail(const std::string &where, const std::string &what) {
+    std::printf("FAIL %s: %s\n", where.c_str(), what.c_str());
+    ++check::g_failures;
+}
+
+// Reads one vector file. A malformed file is reported as a failure and gives no cases.
+std::vector<Case> Load(const std::string &file) {
+    std::vector<Case> cases;
+    const std::string path = VectorsRoot() + "/" + kBuild + "/" + file;
+    std::ifstream in(path.c_str());
+    if (!in) {
+        Fail(file, "cannot open " + path);
+        return cases;
+    }
+    Case cur;
+    bool open = false, build_seen = false;
+    std::string raw;
+    while (std::getline(in, raw)) {
+        const std::string line = Trim(raw);
+        if (line.empty()) continue;
+        if (line[0] == '#') {
+            if (line == std::string("# build: ") + kBuild) build_seen = true;
+            continue;
+        }
+        if (line.compare(0, 5, "case ") == 0) {
+            if (open) { Fail(file, "case '" + cur.name + "' has no end"); return std::vector<Case>(); }
+            cur = Case();
+            cur.file = file;
+            cur.name = Trim(line.substr(5));
+            open = true;
+        } else if (line == "end") {
+            if (!open) { Fail(file, "'end' outside a case"); return std::vector<Case>(); }
+            cases.push_back(cur);
+            open = false;
+        } else if (open) {
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos) { Fail(file, "bad line '" + line + "'"); return std::vector<Case>(); }
+            cur.fields[Trim(line.substr(0, eq))] = Trim(line.substr(eq + 1));
+        } else {
+            Fail(file, "line outside a case: '" + line + "'");
+            return std::vector<Case>();
+        }
+    }
+    if (open) { Fail(file, "case '" + cur.name + "' has no end"); return std::vector<Case>(); }
+    if (!build_seen) Fail(file, std::string("the '# build: ") + kBuild + "' line is missing");
+    return cases;
+}
+
+// A case under test, with the field readers. A missing or malformed field fails the case.
+class View {
+public:
+    explicit View(const Case &c) : c_(c) {}
+
+    std::string Where() const { return c_.file + " " + c_.name; }
+
+    bool Has(const std::string &key) const { return c_.fields.count(key) != 0; }
+
+    std::string Raw(const std::string &key) const {
+        const std::map<std::string, std::string>::const_iterator it = c_.fields.find(key);
+        if (it == c_.fields.end()) {
+            Fail(Where(), "missing field '" + key + "'");
+            ok_ = false;
+            return std::string();
+        }
+        return it->second;
+    }
+
+    // Plain text: '-' is empty, repeat:<char>:<count> is count copies.
+    std::string Str(const std::string &key) const {
+        const std::string v = Raw(key);
+        if (v == "-") return std::string();
+        if (v.compare(0, 7, "repeat:") == 0 && v.size() >= 10 && v[8] == ':') {
+            return std::string(static_cast<size_t>(std::strtoul(v.c_str() + 9, nullptr, 10)), v[7]);
+        }
+        return v;
+    }
+
+    Bytes Hex(const std::string &key) const {
+        const std::string v = Raw(key);
+        Bytes out;
+        if (v == "-") return out;
+        if (v.size() % 2 != 0) { Fail(Where(), "'" + key + "' has an odd number of hex digits"); ok_ = false; return out; }
+        for (size_t i = 0; i < v.size(); i += 2) {
+            const int hi = Nibble(v[i]), lo = Nibble(v[i + 1]);
+            if (hi < 0 || lo < 0) { Fail(Where(), "'" + key + "' has a bad hex digit"); ok_ = false; return Bytes(); }
+            out.push_back(static_cast<uint8_t>((hi << 4) | lo));
+        }
+        return out;
+    }
+
+    // _u8, _u16, _u32: hex digits, 2, 4 or 8 of them.
+    uint32_t Num(const std::string &key) const {
+        const std::string v = Raw(key);
+        const size_t want = key.size() > 3 && key.compare(key.size() - 3, 3, "_u8") == 0 ? 2
+                          : key.size() > 4 && key.compare(key.size() - 4, 4, "_u16") == 0 ? 4 : 8;
+        if (v.size() != want) { Fail(Where(), "'" + key + "' must have " + std::to_string(want) + " hex digits"); ok_ = false; return 0; }
+        return static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 16));
+    }
+
+    unsigned Dec(const std::string &key) const { return static_cast<unsigned>(std::strtoul(Raw(key).c_str(), nullptr, 10)); }
+
+    bool Flag(const std::string &key) const { return Raw(key) == "1"; }
+
+    // Compare helpers: one check per field.
+    void Same(const char *what, const std::string &got, const std::string &want) const {
+        check::eq(got, want, (Where() + ": " + what).c_str());
+    }
+    void SameBytes(const char *what, const Bytes &got, const Bytes &want) const { Same(what, ToHex(got), ToHex(want)); }
+    void SameNum(const char *what, unsigned got, unsigned want) const { check::eq_u(got, want, (Where() + ": " + what).c_str()); }
+
+    bool ok() const { return ok_; }
+
+    static std::string ToHex(const Bytes &b) {
+        static const char *digits = "0123456789abcdef";
+        if (b.empty()) return "-";
+        std::string s;
+        for (size_t i = 0; i < b.size(); ++i) { s += digits[b[i] >> 4]; s += digits[b[i] & 15]; }
+        return s;
+    }
+
+private:
+    static int Nibble(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        return -1;
+    }
+
+    const Case &c_;
+    mutable bool ok_ = true;
+};
+
+silkroad::net::Packet Pkt(const View &v) {
+    silkroad::net::Packet p;
+    p.opcode = static_cast<uint16_t>(v.Num("opcode_u16"));
+    p.body = v.Hex("body");
+    return p;
+}
+
+// c2s: the built message must match the case, or be refused (opcode 0, nothing to send).
+void CheckBuilt(const View &v, const silkroad::net::Packet &built) {
+    const std::string result = v.Has("result") ? v.Raw("result") : "ok";
+    if (result == "refused") {
+        v.SameNum("refused: opcode", built.opcode, 0);
+        v.SameBytes("refused: body", built.body, Bytes());
+        return;
+    }
+    v.SameNum("opcode", built.opcode, v.Num("opcode_u16"));
+    v.SameBytes("body", built.body, v.Hex("body"));
+}
+
+std::string Join(const std::vector<std::string> &items) {
+    if (items.empty()) return "-";
+    std::string s;
+    for (size_t i = 0; i < items.size(); ++i) { if (i) s += ","; s += items[i]; }
+    return s;
+}
+
+std::string Hex4(unsigned v) {
+    char b[8];
+    std::snprintf(b, sizeof(b), "%04x", v & 0xffffu);
+    return b;
+}
+
+const char *ErrorName(silkroad::smc::LoginError e) {
+    switch (e) {
+        case silkroad::smc::LoginError::None: return "ok";
+        case silkroad::smc::LoginError::Version: return "version";
+        case silkroad::smc::LoginError::BadCredentials: return "bad_credentials";
+        case silkroad::smc::LoginError::DbError: return "db_error";
+        case silkroad::smc::LoginError::Timeout: return "timeout";
+        case silkroad::smc::LoginError::Transport: return "transport";
+    }
+    return "?";
+}
+
+void SessionCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "empty_request") {
+        const std::string m = v.Raw("message");
+        silkroad::net::Packet p;
+        if (m == "keepalive") p = silkroad::smc::BuildKeepAlive();
+        else if (m == "architecture") p = silkroad::smc::BuildArchitectureRequest();
+        else if (m == "user_poll") p = silkroad::smc::BuildUserPollRequest();
+        else { Fail(v.Where(), "unknown message '" + m + "'"); return; }
+        CheckBuilt(v, p);
+    } else if (kind == "ident") {
+        CheckBuilt(v, silkroad::smc::BuildIdentRequest());
+    } else if (kind == "ident_reply") {
+        std::string name;
+        const bool ok = silkroad::smc::ParseIdentName(Pkt(v), name);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok) v.Same("name", name, v.Str("name"));
+    } else if (kind == "login_request") {
+        CheckBuilt(v, silkroad::smc::BuildLoginRequest(v.Str("user"), v.Str("password")));
+    } else if (kind == "login_result") {
+        v.Same("error", ErrorName(silkroad::smc::ParseLoginResult(Pkt(v))), v.Raw("error"));
+    } else if (kind == "architecture") {
+        silkroad::smc::Architecture arch;
+        const bool ok = silkroad::smc::ParseArchitecture(Pkt(v), arch, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            std::vector<std::string> counts, ids, users;
+            for (size_t l = 0; l < silkroad::smc::kArchitectureListCount; ++l) counts.push_back(std::to_string(arch.lists[l].size()));
+            for (uint16_t id : arch.ShardIds()) ids.push_back(Hex4(id));
+            for (const Bytes &rec : arch.lists[silkroad::smc::kArchitectureShardList]) {
+                users.push_back(Hex4(static_cast<unsigned>(rec[silkroad::smc::kShardUsersOffset] | (rec[silkroad::smc::kShardUsersOffset + 1] << 8))));
+            }
+            v.Same("counts", Join(counts), v.Raw("counts"));
+            v.Same("shard_ids", Join(ids), v.Raw("shard_ids"));
+            v.Same("shard_users", Join(users), v.Raw("shard_users"));
+        }
+    } else if (kind == "user_poll") {
+        silkroad::smc::UserPoll poll;
+        const bool ok = silkroad::smc::ParseUserPoll(Pkt(v), poll, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("b0_u8", poll.b0, v.Num("b0_u8"));
+            v.SameNum("total_u32", poll.total, v.Num("total_u32"));
+            v.SameNum("second_u32", poll.second, v.Num("second_u32"));
+            v.SameNum("third_u32", poll.third, v.Num("third_u32"));
+            std::vector<std::string> pairs;
+            for (size_t i = 0; i < poll.shards.size(); ++i) pairs.push_back(Hex4(poll.shards[i].id) + ":" + Hex4(poll.shards[i].users));
+            v.Same("shards", Join(pairs), v.Raw("shards"));
+        }
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+void UserControlCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "request") {
+        const std::string m = v.Raw("message");
+        if (m == "query") CheckBuilt(v, silkroad::smc::user_control::BuildUserQuery(v.Str("text")));
+        else if (m == "ban") CheckBuilt(v, silkroad::smc::user_control::BuildBan(v.Str("text")));
+        else Fail(v.Where(), "unknown message '" + m + "'");
+    } else if (kind == "user_list") {
+        silkroad::smc::user_control::UserListResult page;
+        const bool ok = silkroad::smc::user_control::ParseUserList(Pkt(v), page, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("page_u8", page.result, v.Num("page_u8"));
+            v.SameNum("extra_u8", page.extra, v.Num("extra_u8"));
+            v.SameNum("rows", static_cast<unsigned>(page.rows.size()), v.Dec("rows"));
+            for (size_t i = 0; i < page.rows.size() && i < v.Dec("rows"); ++i) {
+                const std::string r = "r" + std::to_string(i) + "_";
+                const silkroad::smc::user_control::UserRow &row = page.rows[i];
+                v.SameNum((r + "account_u32").c_str(), row.account_id, v.Num(r + "account_u32"));
+                v.SameNum((r + "char_u32").c_str(), row.char_id, v.Num(r + "char_u32"));
+                v.SameNum((r + "grade_u8").c_str(), row.grade, v.Num(r + "grade_u8"));
+                v.SameBytes((r + "text").c_str(), Bytes(row.text.begin(), row.text.end()), v.Hex(r + "text"));
+                v.SameNum((r + "class_u8").c_str(), row.class_byte, v.Num(r + "class_u8"));
+                v.SameNum((r + "tariff_u16").c_str(), row.tariff, v.Num(r + "tariff_u16"));
+                v.SameBytes((r + "ip").c_str(), Bytes(row.ip.begin(), row.ip.end()), v.Hex(r + "ip"));
+            }
+        }
+    } else if (kind == "ban_result") {
+        silkroad::smc::user_control::BanResult ban;
+        const bool ok = silkroad::smc::user_control::ParseBanResult(Pkt(v), ban, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", ban.result, v.Num("result_u8"));
+            v.Same("failed", ban.failed() ? "1" : "0", v.Raw("failed"));
+            v.SameNum("reason_u8", ban.reason, v.Num("reason_u8"));
+            const std::string text = silkroad::smc::user_control::BanReasonText(ban.reason);
+            v.Same("reason_text", text.empty() ? "-" : text, v.Raw("reason_text"));
+        }
+    } else if (kind == "ban_reason_text") {
+        const std::string text = silkroad::smc::user_control::BanReasonText(static_cast<uint8_t>(v.Num("reason_u8")));
+        v.Same("text", text.empty() ? "-" : text, v.Raw("text"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+void SrNoticeCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    if (kind == "request") {
+        const std::string m = v.Raw("message");
+        if (m == "send_notice") CheckBuilt(v, silkroad::smc::sr_notice::BuildSendNotice(v.Str("text")));
+        else Fail(v.Where(), "unknown message '" + m + "'");
+    } else if (kind == "send_result") {
+        silkroad::smc::sr_notice::SendNoticeResult r;
+        std::string why;
+        const bool ok = silkroad::smc::sr_notice::ParseSendNoticeResult(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("shard_u16", r.shard_id, v.Num("shard_u16"));
+            v.SameBytes("text", Bytes(r.text.begin(), r.text.end()), v.Hex("text"));
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "inner_send_notice") value = silkroad::smc::sr_notice::kInnerSendNotice;
+        else if (name == "send_notice_result") value = silkroad::smc::sr_notice::kOpSendNoticeResult;
+        else if (name == "max_notice_bytes") value = static_cast<unsigned>(silkroad::smc::sr_notice::kMaxNoticeBytes);
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+void NoticeCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    if (kind == "request") {
+        const std::string m = v.Raw("message");
+        if (m == "add") {
+            CheckBuilt(v, silkroad::smc::notice::BuildAddNotice(static_cast<uint8_t>(v.Num("content_id_u8")), v.Str("subject"),
+                                                     v.Str("text")));
+        } else if (m == "edit") {
+            CheckBuilt(v, silkroad::smc::notice::BuildEditNotice(v.Num("id_u32"), v.Str("subject"), v.Str("text")));
+        } else if (m == "delete") {
+            CheckBuilt(v, silkroad::smc::notice::BuildDeleteNotice(v.Num("id_u32")));
+        } else if (m == "list") {
+            CheckBuilt(v, silkroad::smc::notice::BuildListNotices(static_cast<uint8_t>(v.Num("content_id_u8"))));
+        } else {
+            Fail(v.Where(), "unknown message '" + m + "'");
+        }
+    } else if (kind == "list_result") {
+        silkroad::smc::notice::NoticeListResult r;
+        std::string why;
+        const bool ok = silkroad::smc::notice::ParseNoticeList(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("rows", static_cast<unsigned>(r.articles.size()), v.Dec("rows"));
+            for (size_t i = 0; i < r.articles.size() && i < v.Dec("rows"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const silkroad::smc::notice::NoticeArticle &a = r.articles[i];
+                v.SameNum((p + "id_u32").c_str(), a.id, v.Num(p + "id_u32"));
+                v.SameNum((p + "flag_u8").c_str(), a.flag, v.Num(p + "flag_u8"));
+                v.SameBytes((p + "subject").c_str(), Bytes(a.subject.begin(), a.subject.end()), v.Hex(p + "subject"));
+                v.SameBytes((p + "text").c_str(), Bytes(a.text.begin(), a.text.end()), v.Hex(p + "text"));
+                v.SameBytes((p + "editdate").c_str(), Bytes(a.edit_date, a.edit_date + 16), v.Hex(p + "editdate"));
+            }
+        }
+    } else if (kind == "write_result") {
+        silkroad::smc::notice::NoticeWriteResult r;
+        std::string why;
+        const std::string m = v.Raw("message");
+        bool ok = false;
+        if (m == "add") ok = silkroad::smc::notice::ParseAddNoticeResult(Pkt(v), r, why);
+        else if (m == "edit") ok = silkroad::smc::notice::ParseEditNoticeResult(Pkt(v), r, why);
+        else if (m == "delete") ok = silkroad::smc::notice::ParseDeleteNoticeResult(Pkt(v), r, why);
+        else Fail(v.Where(), "unknown message '" + m + "'");
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.Same("has_result", r.has_result ? "1" : "0", v.Raw("has_result"));
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "notice_list") value = silkroad::smc::notice::kOpNoticeList;
+        else if (name == "add_result") value = silkroad::smc::notice::kOpAddResult;
+        else if (name == "delete_answer") value = silkroad::smc::notice::kOpDeleteAnswer;
+        else if (name == "edit_answer") value = silkroad::smc::notice::kOpEditAnswer;
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+void ConcurrentUserLogCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    if (kind == "request") {
+        CheckBuilt(v, silkroad::smc::concurrent_user_log::BuildGetConcurrentUserLog(static_cast<uint16_t>(v.Num("period_u16")),
+                                                                          static_cast<uint8_t>(v.Num("shard_u8")),
+                                                                          v.Str("begin"), v.Str("end")));
+    } else if (kind == "log_result") {
+        silkroad::smc::concurrent_user_log::GetConcurrentUserLogResult r;
+        std::string why;
+        const bool ok = silkroad::smc::concurrent_user_log::ParseGetConcurrentUserLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("header_u16", r.header, v.Num("header_u16"));
+            v.SameNum("shards", static_cast<unsigned>(r.shards.size()), v.Dec("shards"));
+            v.SameNum("periods", static_cast<unsigned>(r.periods.size()), v.Dec("periods"));
+            for (size_t i = 0; i < r.shards.size() && i < v.Dec("shards"); ++i) {
+                const std::string p = "s" + std::to_string(i) + "_raw";
+                v.SameBytes(p.c_str(), Bytes(r.shards[i].record.raw, r.shards[i].record.raw + sizeof(r.shards[i].record.raw)),
+                            v.Hex(p));
+            }
+            for (size_t i = 0; i < r.periods.size() && i < v.Dec("periods"); ++i) {
+                const std::string p = "p" + std::to_string(i) + "_raw";
+                v.SameBytes(p.c_str(), Bytes(r.periods[i].record.raw, r.periods[i].record.raw + sizeof(r.periods[i].record.raw)),
+                            v.Hex(p));
+            }
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "log_result") value = silkroad::smc::concurrent_user_log::kOpLogResult;
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+std::array<uint8_t, 16> DateField(const View &v, const std::string &key) {
+    const Bytes b = v.Hex(key);
+    std::array<uint8_t, 16> date{};
+    if (b.size() != 16) {
+        Fail(v.Where(), "'" + key + "' must be 16 bytes");
+        return date;
+    }
+    std::copy(b.begin(), b.end(), date.begin());
+    return date;
+}
+
+void SrUserPunishmentCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    if (kind == "change") {
+        silkroad::smc::sr_user_punishment::PunishmentChange change;
+        change.job = static_cast<uint8_t>(v.Num("job_u8"));
+        change.serial_no = v.Num("serial_u32");
+        change.user_jid = v.Num("jid_u32");
+        change.block_type = static_cast<uint8_t>(v.Num("block_u8"));
+        change.template_text = v.Str("template");
+        change.shard_id = static_cast<uint16_t>(v.Num("shard_u16"));
+        change.text1 = v.Str("text1");
+        change.text2 = v.Str("text2");
+        change.text3 = v.Str("text3");
+        change.text4 = v.Str("text4");
+        change.text5 = v.Str("text5");
+        for (size_t i = 0; i < change.dates.size(); ++i) {
+            change.dates[i] = DateField(v, "date" + std::to_string(i + 1));
+        }
+        CheckBuilt(v, silkroad::smc::sr_user_punishment::BuildPunishmentChange(change));
+    } else if (kind == "query") {
+        CheckBuilt(v, silkroad::smc::sr_user_punishment::BuildPunishmentQuery(v.Str("user_id")));
+    } else if (kind == "user_list_query") {
+        CheckBuilt(v, silkroad::smc::sr_user_punishment::BuildUserListQuery(static_cast<uint8_t>(v.Num("flag_u8")),
+                                                                  v.Str("query")));
+    } else if (kind == "massive") {
+        silkroad::net::Packet inner;
+        inner.opcode = static_cast<uint16_t>(v.Num("inner_opcode_u16"));
+        if (v.Has("inner_body")) {
+            inner.body = v.Hex("inner_body");
+        } else {
+            inner.body.assign(static_cast<size_t>(v.Dec("size")), static_cast<uint8_t>(v.Num("fill_u8")));
+        }
+        const std::vector<silkroad::net::Packet> frames = silkroad::smc::sr_user_punishment::MassiveFrames(inner);
+        v.SameNum("frames", static_cast<unsigned>(frames.size()), v.Dec("frames"));
+        for (size_t i = 0; i < frames.size() && i < v.Dec("frames"); ++i) {
+            const std::string p = "f" + std::to_string(i) + "_";
+            v.SameNum((p + "opcode_u16").c_str(), frames[i].opcode, v.Num(p + "opcode_u16"));
+            v.SameBytes((p + "body").c_str(), frames[i].body, v.Hex(p + "body"));
+        }
+    } else if (kind == "punishment_list") {
+        silkroad::smc::sr_user_punishment::PunishmentListResult r;
+        std::string why;
+        const bool ok = silkroad::smc::sr_user_punishment::ParsePunishmentList(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("user_jid_u32", r.user_jid, v.Num("user_jid_u32"));
+            for (size_t i = 0; i < r.text.size(); ++i) {
+                const std::string p = "text" + std::to_string(i + 1);
+                v.SameBytes(p.c_str(), Bytes(r.text[i].begin(), r.text[i].end()), v.Hex(p));
+            }
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const silkroad::smc::sr_user_punishment::PunishmentRecord &rec = r.records[i];
+                v.SameNum((p + "status_u8").c_str(), rec.status, v.Num(p + "status_u8"));
+                v.SameNum((p + "serial_u32").c_str(), rec.serial_no, v.Num(p + "serial_u32"));
+                v.SameNum((p + "jid_u32").c_str(), rec.user_jid, v.Num(p + "jid_u32"));
+                v.SameNum((p + "block_u8").c_str(), rec.block_type, v.Num(p + "block_u8"));
+                v.SameBytes((p + "executor").c_str(), Bytes(rec.executor.begin(), rec.executor.end()),
+                            v.Hex(p + "executor"));
+                v.SameNum((p + "shard_u16").c_str(), rec.shard_id, v.Num(p + "shard_u16"));
+                v.SameBytes((p + "char_name").c_str(), Bytes(rec.char_name.begin(), rec.char_name.end()),
+                            v.Hex(p + "char_name"));
+                v.SameBytes((p + "char_info").c_str(), Bytes(rec.char_info.begin(), rec.char_info.end()),
+                            v.Hex(p + "char_info"));
+                v.SameBytes((p + "pos_info").c_str(), Bytes(rec.pos_info.begin(), rec.pos_info.end()),
+                            v.Hex(p + "pos_info"));
+                v.SameBytes((p + "guide").c_str(), Bytes(rec.guide.begin(), rec.guide.end()), v.Hex(p + "guide"));
+                v.SameBytes((p + "description").c_str(), Bytes(rec.description.begin(), rec.description.end()),
+                            v.Hex(p + "description"));
+                for (size_t d = 0; d < rec.dates.size(); ++d) {
+                    const std::string key = p + "date" + std::to_string(d + 1);
+                    v.SameBytes(key.c_str(), Bytes(rec.dates[d].begin(), rec.dates[d].end()), v.Hex(key));
+                }
+                v.SameBytes((p + "raw").c_str(), rec.raw, v.Hex(p + "raw"));
+            }
+        }
+    } else if (kind == "punishment_result") {
+        silkroad::smc::sr_user_punishment::PunishmentResult r;
+        std::string why;
+        const bool ok = silkroad::smc::sr_user_punishment::ParsePunishmentResult(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("a_u8", r.a, v.Num("a_u8"));
+            v.SameNum("b_u8", r.b, v.Num("b_u8"));
+            v.Same("has_reason", r.has_reason ? "1" : "0", v.Raw("has_reason"));
+            v.SameNum("reason_u8", r.reason, v.Num("reason_u8"));
+        }
+    } else if (kind == "user_list_page") {
+        silkroad::smc::sr_user_punishment::PunishmentUserListResult r;
+        std::string why;
+        const bool ok = silkroad::smc::sr_user_punishment::ParseUserListPage(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("status_u8", r.status, v.Num("status_u8"));
+            v.SameNum("rows", static_cast<unsigned>(r.rows.size()), v.Dec("rows"));
+            for (size_t i = 0; i < r.rows.size() && i < v.Dec("rows"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const silkroad::smc::sr_user_punishment::UserListRow &row = r.rows[i];
+                const std::string expectedId = v.Str(p + "user_id");
+                v.SameBytes((p + "user_id").c_str(), Bytes(row.user_id.begin(), row.user_id.end()),
+                            Bytes(expectedId.begin(), expectedId.end()));
+                v.SameNum((p + "block_u8").c_str(), row.block_state, v.Num(p + "block_u8"));
+                v.SameBytes((p + "raw").c_str(), row.raw, v.Hex(p + "raw"));
+            }
+        }
+    } else if (kind == "date16") {
+        const std::array<uint8_t, 16> date = silkroad::smc::sr_user_punishment::MakeDate16(
+            static_cast<uint16_t>(v.Num("year_u16")), static_cast<uint16_t>(v.Num("month_u16")),
+            static_cast<uint16_t>(v.Num("day_u16")), static_cast<uint16_t>(v.Num("hour_u16")),
+            static_cast<uint16_t>(v.Num("minute_u16")), static_cast<uint16_t>(v.Num("second_u16")));
+        v.SameBytes("body", Bytes(date.begin(), date.end()), v.Hex("body"));
+    } else if (kind == "lift") {
+        silkroad::smc::sr_user_punishment::PunishmentRecord rec;
+        rec.serial_no = v.Num("serial_u32");
+        rec.user_jid = v.Num("jid_u32");
+        rec.block_type = static_cast<uint8_t>(v.Num("block_u8"));
+        rec.executor = v.Str("executor");
+        rec.shard_id = static_cast<uint16_t>(v.Num("shard_u16"));
+        rec.char_name = v.Str("char_name");
+        rec.char_info = v.Str("char_info");
+        rec.pos_info = v.Str("pos_info");
+        rec.guide = v.Str("guide");
+        rec.description = v.Str("description");
+        for (size_t i = 0; i < rec.dates.size(); ++i) {
+            rec.dates[i] = DateField(v, "date" + std::to_string(i + 1));
+        }
+        const std::array<uint8_t, 16> now = DateField(v, "now");
+        CheckBuilt(v, silkroad::smc::sr_user_punishment::BuildPunishmentChange(
+                          silkroad::smc::sr_user_punishment::BuildLiftChange(rec, now)));
+    } else if (kind == "user_list_json") {
+        silkroad::smc::sr_user_punishment::PunishmentUserListResult r;
+        r.status = static_cast<uint8_t>(v.Num("status_u8"));
+        const unsigned rows = static_cast<unsigned>(v.Dec("rows"));
+        for (unsigned i = 0; i < rows; ++i) {
+            silkroad::smc::sr_user_punishment::UserListRow row;
+            const std::string p = "r" + std::to_string(i) + "_";
+            row.user_id = v.Str(p + "user_id");
+            row.block_state = static_cast<uint8_t>(v.Num(p + "block_u8"));
+            row.raw = v.Hex(p + "raw");
+            r.rows.push_back(row);
+        }
+        v.Same("json", silkroad::smc::sr_user_punishment::UserListJson(r), v.Raw("json"));
+    } else if (kind == "reason_text") {
+        const std::string text = silkroad::smc::sr_user_punishment::PunishmentReasonText(static_cast<uint8_t>(v.Num("reason_u8")));
+        v.Same("text", text.empty() ? "-" : text, v.Raw("text"));
+    } else if (kind == "job_text") {
+        const std::string text = silkroad::smc::sr_user_punishment::PunishmentJobText(static_cast<uint8_t>(v.Num("job_u8")));
+        v.Same("text", text.empty() ? "-" : text, v.Raw("text"));
+    } else if (kind == "status_text") {
+        const std::string text = silkroad::smc::sr_user_punishment::PunishmentStatusText(static_cast<uint8_t>(v.Num("status_u8")));
+        v.Same("text", text.empty() ? "-" : text, v.Raw("text"));
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "inner_punishment_change") value = silkroad::smc::sr_user_punishment::kInnerPunishmentChange;
+        else if (name == "punishment_query") value = silkroad::smc::sr_user_punishment::kOpPunishmentQuery;
+        else if (name == "user_list_query_op") value = silkroad::smc::sr_user_punishment::kOpUserListQuery;
+        else if (name == "punishment_list") value = silkroad::smc::sr_user_punishment::kOpPunishmentList;
+        else if (name == "punishment_result") value = silkroad::smc::sr_user_punishment::kOpPunishmentResult;
+        else if (name == "user_list_page") value = silkroad::smc::sr_user_punishment::kOpUserListPage;
+        else if (name == "list_ok") value = silkroad::smc::sr_user_punishment::kPunishmentListOk;
+        else if (name == "no_user_jid") value = silkroad::smc::sr_user_punishment::kPunishmentNoUserJid;
+        else if (name == "job_done") value = silkroad::smc::sr_user_punishment::kPunishmentJobDone;
+        else if (name == "job_register") value = silkroad::smc::sr_user_punishment::kPunishmentJobRegister;
+        else if (name == "job_update") value = silkroad::smc::sr_user_punishment::kPunishmentJobUpdate;
+        else if (name == "page_check") value = silkroad::smc::sr_user_punishment::kUserListPageCheck;
+        else if (name == "record_bytes") value = static_cast<unsigned>(silkroad::smc::sr_user_punishment::kPunishmentRecordBytes);
+        else if (name == "user_list_record_bytes") value = static_cast<unsigned>(silkroad::smc::sr_user_punishment::kUserListRecordBytes);
+        else if (name == "max_user_id_bytes") value = static_cast<unsigned>(silkroad::smc::sr_user_punishment::kMaxUserIdBytes);
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+uint32_t FloatBits(float f) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &f, sizeof(bits));
+    return bits;
+}
+
+// A decimal u64 field (serial numbers, gold, union values).
+uint64_t DecU64(const View &v, const std::string &key) {
+    return std::strtoull(v.Raw(key).c_str(), nullptr, 10);
+}
+
+void SrUserLogCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "cash_query") {
+        CheckBuilt(v, silkroad::smc::sr_user_log::BuildCashLogQuery(v.Str("text1"), v.Str("text2"), v.Str("text3")));
+    } else if (kind == "game_query") {
+        silkroad::smc::sr_user_log::GameLogQuery q;
+        q.selector_a = static_cast<uint8_t>(v.Num("selector_a_u8"));
+        q.selector_b = static_cast<uint8_t>(v.Num("selector_b_u8"));
+        q.text1 = v.Str("text1");
+        q.text2 = v.Str("text2");
+        q.text3 = v.Str("text3");
+        q.text4 = v.Str("text4");
+        q.has_marker = v.Flag("has_marker");
+        q.has_limit = v.Flag("has_limit");
+        q.limit = v.Num("limit_u32");
+        CheckBuilt(v, silkroad::smc::sr_user_log::BuildGameLogQuery(q));
+    } else if (kind == "event_query") {
+        CheckBuilt(v, silkroad::smc::sr_user_log::BuildServerEventLogQuery(
+                          v.Num("field1_u32"), v.Num("field2_u32"), static_cast<uint8_t>(v.Num("field3_u8")),
+                          v.Str("text1"), v.Str("text2")));
+    } else if (kind == "siege_query") {
+        CheckBuilt(v, silkroad::smc::sr_user_log::BuildSiegeLogQuery(v.Num("fortress_u32"),
+                                                           static_cast<uint8_t>(v.Num("category_u8")),
+                                                           v.Str("from"), v.Str("to")));
+    } else if (kind == "smlog_query") {
+        CheckBuilt(v, silkroad::smc::sr_user_log::BuildSmLogQuery(v.Str("user_id"), static_cast<uint8_t>(v.Num("category_u8")),
+                                                        v.Str("begin"), v.Str("end")));
+    } else if (kind == "cash_log") {
+        silkroad::smc::sr_user_log::CashLogResult r;
+        const bool ok = silkroad::smc::sr_user_log::ParseCashLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                for (size_t d = 0; d < 5; ++d) {
+                    const std::string k = p + "date" + std::to_string(d + 1) + "_u16";
+                    v.SameNum(k.c_str(), r.records[i].date[d], v.Num(k));
+                }
+                v.SameBytes((p + "raw").c_str(), r.records[i].raw, v.Hex(p + "raw"));
+            }
+        }
+    } else if (kind == "game_log") {
+        silkroad::smc::sr_user_log::GameLogResult r;
+        const bool ok = silkroad::smc::sr_user_log::ParseGameLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("extra_u8", r.extra, v.Num("extra_u8"));
+            v.SameNum("type_u8", r.type, v.Num("type_u8"));
+            v.SameNum("unused_u8", r.unused, v.Num("unused_u8"));
+            v.SameNum("count_u16", r.count, v.Num("count_u16"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const silkroad::smc::sr_user_log::GameLogRecord &rec = r.records[i];
+                v.SameNum((p + "type_u8").c_str(), rec.type, v.Num(p + "type_u8"));
+                v.SameBytes((p + "head").c_str(), rec.head, v.Hex(p + "head"));
+                v.SameBytes((p + "text1").c_str(), Bytes(rec.text1.begin(), rec.text1.end()), v.Hex(p + "text1"));
+                v.SameBytes((p + "text2").c_str(), Bytes(rec.text2.begin(), rec.text2.end()), v.Hex(p + "text2"));
+                v.SameBytes((p + "tail").c_str(), rec.tail, v.Hex(p + "tail"));
+            }
+            v.Same("has_tail", r.has_tail ? "1" : "0", v.Raw("has_tail"));
+            v.SameBytes("tail", Bytes(r.tail.begin(), r.tail.end()), v.Hex("tail"));
+        }
+    } else if (kind == "event_log") {
+        silkroad::smc::sr_user_log::ServerEventLogResult r;
+        const bool ok = silkroad::smc::sr_user_log::ParseServerEventLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("extra_u8", r.extra, v.Num("extra_u8"));
+            v.SameNum("count_u8", r.count, v.Num("count_u8"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const silkroad::smc::sr_user_log::ServerEventLogRecord &rec = r.records[i];
+                v.SameNum((p + "id_u32").c_str(), rec.id, v.Num(p + "id_u32"));
+                v.SameBytes((p + "data").c_str(), rec.data, v.Hex(p + "data"));
+                v.SameNum((p + "server_event_id_u32").c_str(), rec.server_event_id,
+                          v.Num(p + "server_event_id_u32"));
+                v.SameNum((p + "log_type_u8").c_str(), rec.log_type, v.Num(p + "log_type_u8"));
+                v.SameBytes((p + "text").c_str(), Bytes(rec.text.begin(), rec.text.end()), v.Hex(p + "text"));
+            }
+            v.Same("has_tail", r.has_tail ? "1" : "0", v.Raw("has_tail"));
+            v.SameBytes("tail", Bytes(r.tail.begin(), r.tail.end()), v.Hex("tail"));
+        }
+    } else if (kind == "siege_log") {
+        silkroad::smc::sr_user_log::SiegeLogResult r;
+        const bool ok = silkroad::smc::sr_user_log::ParseSiegeLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("extra_u8", r.extra, v.Num("extra_u8"));
+            v.SameNum("count_u16", r.count, v.Num("count_u16"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const silkroad::smc::sr_user_log::SiegeLogRecord &rec = r.records[i];
+                v.SameNum((p + "fortress_u32").c_str(), rec.fortress_id, v.Num(p + "fortress_u32"));
+                v.SameBytes((p + "data").c_str(), rec.data, v.Hex(p + "data"));
+                v.SameNum((p + "event_u8").c_str(), rec.event, v.Num(p + "event_u8"));
+                v.SameNum((p + "char_u32").c_str(), rec.char_id, v.Num(p + "char_u32"));
+                v.SameNum((p + "data1_u32").c_str(), rec.data1, v.Num(p + "data1_u32"));
+                v.SameNum((p + "data2_u32").c_str(), rec.data2, v.Num(p + "data2_u32"));
+                v.SameBytes((p + "text").c_str(), Bytes(rec.text.begin(), rec.text.end()), v.Hex(p + "text"));
+            }
+            v.Same("has_tail", r.has_tail ? "1" : "0", v.Raw("has_tail"));
+            v.SameBytes("tail", Bytes(r.tail.begin(), r.tail.end()), v.Hex("tail"));
+        }
+    } else if (kind == "smlog") {
+        silkroad::smc::sr_user_log::SmLogResult r;
+        const bool ok = silkroad::smc::sr_user_log::ParseSmLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const silkroad::smc::sr_user_log::SmLogRecord &rec = r.records[i];
+                v.SameNum((p + "category_u8").c_str(), rec.category, v.Num(p + "category_u8"));
+                v.SameBytes((p + "user_id").c_str(), Bytes(rec.user_id.begin(), rec.user_id.end()),
+                            v.Hex(p + "user_id"));
+                v.SameBytes((p + "text").c_str(), Bytes(rec.text.begin(), rec.text.end()), v.Hex(p + "text"));
+                v.SameNum((p + "year_u16").c_str(), rec.time.year, v.Num(p + "year_u16"));
+                v.SameNum((p + "month_u16").c_str(), rec.time.month, v.Num(p + "month_u16"));
+                v.SameNum((p + "day_u16").c_str(), rec.time.day, v.Num(p + "day_u16"));
+                v.SameNum((p + "hour_u16").c_str(), rec.time.hour, v.Num(p + "hour_u16"));
+                v.SameNum((p + "minute_u16").c_str(), rec.time.minute, v.Num(p + "minute_u16"));
+                v.SameNum((p + "second_u16").c_str(), rec.time.second, v.Num(p + "second_u16"));
+                v.SameNum((p + "fraction_ns_u32").c_str(), rec.time.fraction_ns, v.Num(p + "fraction_ns_u32"));
+                v.SameBytes((p + "raw").c_str(), rec.raw, v.Hex(p + "raw"));
+            }
+        }
+    } else if (kind == "relay_error") {
+        silkroad::smc::sr_user_log::RelayError r;
+        const bool ok = silkroad::smc::sr_user_log::ParseRelayError(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("body_id_u16", r.body_id, v.Num("body_id_u16"));
+            v.SameNum("inner_opcode_u16", r.opcode, v.Num("inner_opcode_u16"));
+        }
+    } else if (kind == "char_event") {
+        silkroad::smc::sr_user_log::GameLogRecord rec;
+        rec.type = static_cast<uint8_t>(v.Num("type_u8"));
+        rec.head = v.Hex("head");
+        silkroad::smc::sr_user_log::CharEventFields f;
+        const bool ok = silkroad::smc::sr_user_log::DecodeCharEvent(rec, f);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("year_u16", f.time.year, v.Num("year_u16"));
+            v.SameNum("month_u16", f.time.month, v.Num("month_u16"));
+            v.SameNum("day_u16", f.time.day, v.Num("day_u16"));
+            v.SameNum("hour_u16", f.time.hour, v.Num("hour_u16"));
+            v.SameNum("minute_u16", f.time.minute, v.Num("minute_u16"));
+            v.SameNum("second_u16", f.time.second, v.Num("second_u16"));
+            v.SameNum("fraction_ns_u32", f.time.fraction_ns, v.Num("fraction_ns_u32"));
+            v.SameNum("event_u8", f.event_id, v.Num("event_u8"));
+            v.SameNum("data1_u32", f.data1, v.Num("data1_u32"));
+            v.SameNum("data2_u32", f.data2, v.Num("data2_u32"));
+        }
+    } else if (kind == "item_event") {
+        silkroad::smc::sr_user_log::GameLogRecord rec;
+        rec.type = static_cast<uint8_t>(v.Num("type_u8"));
+        rec.head = v.Hex("head");
+        rec.tail = v.Hex("tail");
+        silkroad::smc::sr_user_log::ItemEventFields f;
+        const bool ok = silkroad::smc::sr_user_log::DecodeItemEvent(rec, f);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.Same("serial", std::to_string(f.serial), v.Raw("serial"));
+            v.SameNum("year_u16", f.time.year, v.Num("year_u16"));
+            v.SameNum("month_u16", f.time.month, v.Num("month_u16"));
+            v.SameNum("day_u16", f.time.day, v.Num("day_u16"));
+            v.SameNum("hour_u16", f.time.hour, v.Num("hour_u16"));
+            v.SameNum("minute_u16", f.time.minute, v.Num("minute_u16"));
+            v.SameNum("second_u16", f.time.second, v.Num("second_u16"));
+            v.SameNum("fraction_ns_u32", f.time.fraction_ns, v.Num("fraction_ns_u32"));
+            v.SameNum("item_ref_u32", f.item_ref_id, v.Num("item_ref_u32"));
+            v.SameNum("data_u32", f.data, v.Num("data_u32"));
+            v.SameNum("target_u8", f.target_storage, v.Num("target_u8"));
+            v.SameNum("operation_u8", f.operation, v.Num("operation_u8"));
+            v.SameNum("slot_from_u8", f.slot_from, v.Num("slot_from_u8"));
+            v.SameNum("slot_to_u8", f.slot_to, v.Num("slot_to_u8"));
+            v.Same("gold", std::to_string(f.gold), v.Raw("gold"));
+        }
+    } else if (kind == "log_timestamp") {
+        const silkroad::smc::sr_user_log::LogTimestamp t =
+            silkroad::smc::sr_user_log::DecodeLogTimestamp(v.Hex("bytes"), static_cast<size_t>(v.Num("offset_u32")));
+        v.SameNum("year_u16", t.year, v.Num("year_u16"));
+        v.SameNum("month_u16", t.month, v.Num("month_u16"));
+        v.SameNum("day_u16", t.day, v.Num("day_u16"));
+        v.SameNum("hour_u16", t.hour, v.Num("hour_u16"));
+        v.SameNum("minute_u16", t.minute, v.Num("minute_u16"));
+        v.SameNum("second_u16", t.second, v.Num("second_u16"));
+        v.SameNum("fraction_ns_u32", t.fraction_ns, v.Num("fraction_ns_u32"));
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "inner_cash_log") value = silkroad::smc::sr_user_log::kInnerCashLog;
+        else if (name == "inner_game_log") value = silkroad::smc::sr_user_log::kInnerGameLog;
+        else if (name == "inner_server_event_log") value = silkroad::smc::sr_user_log::kInnerServerEventLog;
+        else if (name == "inner_siege_log") value = silkroad::smc::sr_user_log::kInnerSiegeLog;
+        else if (name == "sm_log") value = silkroad::smc::sr_user_log::kOpSmLog;
+        else if (name == "game_log_answer") value = silkroad::smc::sr_user_log::kOpGameLogAnswer;
+        else if (name == "cash_log_answer") value = silkroad::smc::sr_user_log::kOpCashLogAnswer;
+        else if (name == "server_event_log_answer") value = silkroad::smc::sr_user_log::kOpServerEventLogAnswer;
+        else if (name == "siege_log_answer") value = silkroad::smc::sr_user_log::kOpSiegeLogAnswer;
+        else if (name == "sm_log_answer") value = silkroad::smc::sr_user_log::kOpSmLogAnswer;
+        else if (name == "relay_error") value = silkroad::smc::sr_user_log::kOpRelayError;
+        else if (name == "query_failed") value = silkroad::smc::sr_user_log::kQueryFailed;
+        else if (name == "cash_record_bytes") value = static_cast<unsigned>(silkroad::smc::sr_user_log::kCashRecordBytes);
+        else if (name == "sm_log_record_bytes") value = static_cast<unsigned>(silkroad::smc::sr_user_log::kSmLogRecordBytes);
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+void SrUserDataCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "history") {
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildHistoryBySerial(v.Str("serial")));
+    } else if (kind == "detail") {
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildCharDetail(static_cast<uint8_t>(v.Num("page_u8")),
+                                                        v.Str("char_name"), v.Num("extra_u32")));
+    } else if (kind == "nick") {
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildNickSearch(static_cast<uint8_t>(v.Num("mode_u8")),
+                                                         v.Str("nickname")));
+    } else if (kind == "name_search") {
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildNameSearch(v.Num("inner_opcode_u16"),
+                                                         static_cast<uint8_t>(v.Num("selector_u8")),
+                                                         v.Str("name")));
+    } else if (kind == "item_search") {
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildItemSearch(v.Num("inner_opcode_u16"),
+                                                         static_cast<uint8_t>(v.Num("selector_u8")),
+                                                         v.Str("key")));
+    } else if (kind == "char_item") {
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildCharItemSearch(
+                          v.Num("inner_opcode_u16"), static_cast<uint8_t>(v.Num("selector_u8")),
+                          v.Str("char_name"), v.Flag("page7")));
+    } else if (kind == "siege_search") {
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildSiegeSearch(v.Num("inner_opcode_u16"),
+                                                          static_cast<uint8_t>(v.Num("selector_u8")),
+                                                          DecU64(v, "value")));
+    } else if (kind == "refresh") {
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildTwoKeyRefresh(
+                          v.Num("inner_opcode_u16"), static_cast<uint8_t>(v.Num("first_u8")),
+                          static_cast<uint8_t>(v.Num("second_u8"))));
+    } else if (kind == "page_data") {
+        silkroad::smc::sr_user_data::PageDataResult r;
+        const bool ok = silkroad::smc::sr_user_data::ParsePageData(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.Same("failed", r.failed ? "1" : "0", v.Raw("failed"));
+            v.SameNum("error_u8", r.error_code, v.Num("error_u8"));
+            v.SameNum("page_u8", r.page, v.Num("page_u8"));
+            v.Same("has_user_page", r.has_user_page ? "1" : "0", v.Raw("has_user_page"));
+            if (r.has_user_page) {
+                const silkroad::smc::sr_user_data::UserPage &u = r.user;
+                v.SameNum("a_u8", u.a, v.Num("a_u8"));
+                v.SameBytes("ref_code", Bytes(u.ref_code.begin(), u.ref_code.end()), v.Hex("ref_code"));
+                v.SameBytes("b", Bytes(u.b.begin(), u.b.end()), v.Hex("b"));
+                v.SameNum("level_u8", u.level, v.Num("level_u8"));
+                v.SameNum("max_level_u8", u.max_level, v.Num("max_level_u8"));
+                v.Same("exp", std::to_string(u.exp), v.Raw("exp"));
+                v.SameNum("skill_exp_u32", u.skill_exp, v.Num("skill_exp_u32"));
+                v.SameNum("strength_u16", u.strength, v.Num("strength_u16"));
+                v.SameNum("intellect_u16", u.intellect, v.Num("intellect_u16"));
+                v.Same("gold", std::to_string(u.gold), v.Raw("gold"));
+                v.SameNum("skill_points_u32", u.skill_points, v.Num("skill_points_u32"));
+                v.SameNum("j_u16", u.j, v.Num("j_u16"));
+                v.SameNum("hwan_count_u8", u.hwan_count, v.Num("hwan_count_u8"));
+                v.SameNum("hp_u32", u.hp, v.Num("hp_u32"));
+                v.SameNum("mp_u32", u.mp, v.Num("mp_u32"));
+                v.SameBytes("region_name", Bytes(u.region_name.begin(), u.region_name.end()), v.Hex("region_name"));
+                v.SameNum("region_u16", u.region, v.Num("region_u16"));
+                v.SameNum("pos_x_bits_u32", FloatBits(u.pos_x), v.Num("pos_x_bits_u32"));
+                v.SameNum("pos_y_bits_u32", FloatBits(u.pos_y), v.Num("pos_y_bits_u32"));
+                v.SameNum("pos_z_bits_u32", FloatBits(u.pos_z), v.Num("pos_z_bits_u32"));
+                v.SameNum("s_u8", u.s, v.Num("s_u8"));
+                v.SameNum("t_u16", u.t, v.Num("t_u16"));
+                v.SameNum("u_u32", u.u, v.Num("u_u32"));
+                v.SameBytes("last_logout", Bytes(u.last_logout.begin(), u.last_logout.end()), v.Hex("last_logout"));
+                v.SameBytes("w", Bytes(u.w.begin(), u.w.end()), v.Hex("w"));
+                v.SameBytes("x", Bytes(u.x.begin(), u.x.end()), v.Hex("x"));
+                v.SameNum("y_u8", u.y, v.Num("y_u8"));
+                v.SameNum("z_u8", u.z, v.Num("z_u8"));
+                v.SameNum("aa_u32", u.aa, v.Num("aa_u32"));
+                v.SameNum("ab_u32", u.ab, v.Num("ab_u32"));
+                v.SameNum("ac_u32", u.ac, v.Num("ac_u32"));
+            }
+            v.SameBytes("payload", r.payload, v.Hex("payload"));
+        }
+    } else if (kind == "nick_page") {
+        silkroad::smc::sr_user_data::NickPageResult r;
+        const bool ok = silkroad::smc::sr_user_data::ParseNickPage(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.Same("failed", r.failed ? "1" : "0", v.Raw("failed"));
+            v.SameNum("error_u8", r.error_code, v.Num("error_u8"));
+            v.SameNum("flag_u8", r.flag, v.Num("flag_u8"));
+            v.SameNum("shard_u16", r.shard, v.Num("shard_u16"));
+            v.SameNum("entries", static_cast<unsigned>(r.entries.size()), v.Dec("entries"));
+            for (size_t i = 0; i < r.entries.size() && i < v.Dec("entries"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                v.SameBytes((p + "name").c_str(), Bytes(r.entries[i].name.begin(), r.entries[i].name.end()),
+                            v.Hex(p + "name"));
+                v.SameBytes((p + "nick").c_str(), Bytes(r.entries[i].nick.begin(), r.entries[i].nick.end()),
+                            v.Hex(p + "nick"));
+            }
+        }
+    } else if (kind == "item_page") {
+        silkroad::smc::sr_user_data::ItemPageResult r;
+        const bool ok = silkroad::smc::sr_user_data::ParseItemPage(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.Same("failed", r.failed ? "1" : "0", v.Raw("failed"));
+            v.SameNum("error_u8", r.error_code, v.Num("error_u8"));
+            v.SameNum("first_u8", r.first, v.Num("first_u8"));
+            v.SameNum("second_u8", r.second, v.Num("second_u8"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                v.SameBytes((p + "raw").c_str(), r.records[i], v.Hex(p + "raw"));
+            }
+        }
+    } else if (kind == "union_page") {
+        silkroad::smc::sr_user_data::UnionPageResult r;
+        const bool ok = silkroad::smc::sr_user_data::ParseUnionPage(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.Same("failed", r.failed ? "1" : "0", v.Raw("failed"));
+            v.SameNum("error_u8", r.error_code, v.Num("error_u8"));
+            v.SameNum("flag_u8", r.flag, v.Num("flag_u8"));
+            v.Same("has_union", r.has_union ? "1" : "0", v.Raw("has_union"));
+            if (r.has_union) {
+                v.SameBytes("union_name", Bytes(r.union_name.begin(), r.union_name.end()), v.Hex("union_name"));
+                v.SameNum("field_u16", r.field, v.Num("field_u16"));
+                v.Same("value", std::to_string(r.value), v.Raw("value"));
+                v.SameNum("member_count_u32", r.member_count, v.Num("member_count_u32"));
+                v.SameNum("members", static_cast<unsigned>(r.members.size()), v.Dec("members"));
+                for (size_t i = 0; i < r.members.size() && i < v.Dec("members"); ++i) {
+                    const std::string p = "r" + std::to_string(i) + "_";
+                    v.SameBytes((p + "name").c_str(), Bytes(r.members[i].name.begin(), r.members[i].name.end()),
+                                v.Hex(p + "name"));
+                    v.SameNum((p + "rank_u8").c_str(), r.members[i].rank, v.Num(p + "rank_u8"));
+                }
+                v.SameNum("records_u32", static_cast<unsigned>(r.records.size()), v.Num("records_u32"));
+                for (size_t i = 0; i < r.records.size(); ++i) {
+                    const std::string p = "r" + std::to_string(i) + "_value_u32";
+                    v.SameNum(p.c_str(), r.records[i], v.Num(p));
+                }
+                v.SameNum("siege_flags_u8", r.siege_flags, v.Num("siege_flags_u8"));
+                v.SameNum("siege_entries_u32", static_cast<unsigned>(r.siege_entries.size()),
+                          v.Num("siege_entries_u32"));
+                for (size_t i = 0; i < r.siege_entries.size(); ++i) {
+                    const std::string p = "e" + std::to_string(i) + "_";
+                    v.SameNum((p + "kind_u8").c_str(), r.siege_entries[i].first, v.Num(p + "kind_u8"));
+                    v.SameBytes((p + "text").c_str(),
+                                Bytes(r.siege_entries[i].second.begin(), r.siege_entries[i].second.end()),
+                                v.Hex(p + "text"));
+                }
+            }
+        }
+    } else if (kind == "rank_text") {
+        v.Same("text", silkroad::smc::sr_user_data::UnionRankName(static_cast<uint8_t>(v.Num("rank_u8"))), v.Raw("text"));
+    } else if (kind == "relay_error") {
+        silkroad::smc::sr_user_data::RelayError r;
+        const bool ok = silkroad::smc::sr_user_data::ParseRelayError(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("body_id_u16", r.body_id, v.Num("body_id_u16"));
+            v.SameNum("inner_opcode_u16", r.opcode, v.Num("inner_opcode_u16"));
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "inner_history") value = silkroad::smc::sr_user_data::kInnerHistory;
+        else if (name == "inner_detail") value = silkroad::smc::sr_user_data::kInnerDetail;
+        else if (name == "inner_nick") value = silkroad::smc::sr_user_data::kInnerNick;
+        else if (name == "page_data") value = silkroad::smc::sr_user_data::kOpPageData;
+        else if (name == "nick_page") value = silkroad::smc::sr_user_data::kOpNickPage;
+        else if (name == "item_page") value = silkroad::smc::sr_user_data::kOpItemPage;
+        else if (name == "union_page") value = silkroad::smc::sr_user_data::kOpUnionPage;
+        else if (name == "relay_error") value = silkroad::smc::sr_user_data::kOpRelayError;
+        else if (name == "max_name_bytes") value = static_cast<unsigned>(silkroad::smc::sr_user_data::kMaxNameBytes);
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+// A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
+void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
+    const std::vector<Case> cases = Load(file);
+    if (cases.size() < min_cases) {
+        Fail(file, std::to_string(cases.size()) + " cases, expected at least " + std::to_string(min_cases));
+    }
+    for (size_t i = 0; i < cases.size(); ++i) {
+        for (size_t j = 0; j < i; ++j) {
+            if (cases[j].name == cases[i].name) Fail(file, "duplicate case name '" + cases[i].name + "'");
+        }
+        run(cases[i]);
+    }
+    std::printf("vectors %s/%s: %u cases\n", kBuild, file, static_cast<unsigned>(cases.size()));
+}
+
+}  // namespace
+
+int run_smc_vectors_tests() {
+    const int before = check::g_failures;
+    RunFile("session.txt", 53, SessionCase);
+    RunFile("usercontrol.txt", 44, UserControlCase);
+    RunFile("sr_notice.txt", 21, SrNoticeCase);
+    RunFile("notice.txt", 49, NoticeCase);
+    RunFile("concurrent_user_log.txt", 21, ConcurrentUserLogCase);
+    RunFile("sr_user_punishment.txt", 84, SrUserPunishmentCase);
+    RunFile("sr_user_log.txt", 241, SrUserLogCase);
+    RunFile("sr_user_data.txt", 476, SrUserDataCase);
+    if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
+    return 0;
+}
