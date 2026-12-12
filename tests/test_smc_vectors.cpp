@@ -892,6 +892,190 @@ void SrUserLogCase(const Case &c) {
     }
 }
 
+void SrUserDataCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "history") {
+        CheckBuilt(v, smc::sr_user_data::BuildHistoryBySerial(v.Str("serial")));
+    } else if (kind == "detail") {
+        CheckBuilt(v, smc::sr_user_data::BuildCharDetail(static_cast<uint8_t>(v.Num("page_u8")),
+                                                        v.Str("char_name"), v.Num("extra_u32")));
+    } else if (kind == "nick") {
+        CheckBuilt(v, smc::sr_user_data::BuildNickSearch(static_cast<uint8_t>(v.Num("mode_u8")),
+                                                         v.Str("nickname")));
+    } else if (kind == "name_search") {
+        CheckBuilt(v, smc::sr_user_data::BuildNameSearch(v.Num("inner_opcode_u16"),
+                                                         static_cast<uint8_t>(v.Num("selector_u8")),
+                                                         v.Str("name")));
+    } else if (kind == "item_search") {
+        CheckBuilt(v, smc::sr_user_data::BuildItemSearch(v.Num("inner_opcode_u16"),
+                                                         static_cast<uint8_t>(v.Num("selector_u8")),
+                                                         v.Str("key")));
+    } else if (kind == "char_item") {
+        CheckBuilt(v, smc::sr_user_data::BuildCharItemSearch(
+                          v.Num("inner_opcode_u16"), static_cast<uint8_t>(v.Num("selector_u8")),
+                          v.Str("char_name"), v.Flag("page7")));
+    } else if (kind == "siege_search") {
+        CheckBuilt(v, smc::sr_user_data::BuildSiegeSearch(v.Num("inner_opcode_u16"),
+                                                          static_cast<uint8_t>(v.Num("selector_u8")),
+                                                          DecU64(v, "value")));
+    } else if (kind == "refresh") {
+        CheckBuilt(v, smc::sr_user_data::BuildTwoKeyRefresh(
+                          v.Num("inner_opcode_u16"), static_cast<uint8_t>(v.Num("first_u8")),
+                          static_cast<uint8_t>(v.Num("second_u8"))));
+    } else if (kind == "page_data") {
+        smc::sr_user_data::PageDataResult r;
+        const bool ok = smc::sr_user_data::ParsePageData(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.Same("failed", r.failed ? "1" : "0", v.Raw("failed"));
+            v.SameNum("error_u8", r.error_code, v.Num("error_u8"));
+            v.SameNum("page_u8", r.page, v.Num("page_u8"));
+            v.Same("has_user_page", r.has_user_page ? "1" : "0", v.Raw("has_user_page"));
+            if (r.has_user_page) {
+                const smc::sr_user_data::UserPage &u = r.user;
+                v.SameNum("a_u8", u.a, v.Num("a_u8"));
+                v.SameBytes("name", Bytes(u.name.begin(), u.name.end()), v.Hex("name"));
+                v.SameBytes("b", Bytes(u.b.begin(), u.b.end()), v.Hex("b"));
+                v.SameNum("c_u8", u.c, v.Num("c_u8"));
+                v.SameNum("d_u8", u.d, v.Num("d_u8"));
+                v.Same("gold", std::to_string(u.gold), v.Raw("gold"));
+                v.SameNum("e_u32", u.e, v.Num("e_u32"));
+                v.SameNum("f_u16", u.f, v.Num("f_u16"));
+                v.SameNum("g_u16", u.g, v.Num("g_u16"));
+                v.Same("h", std::to_string(u.h), v.Raw("h"));
+                v.SameNum("i_u32", u.i, v.Num("i_u32"));
+                v.SameNum("j_u16", u.j, v.Num("j_u16"));
+                v.SameNum("k_u8", u.k, v.Num("k_u8"));
+                v.SameNum("l_u32", u.l, v.Num("l_u32"));
+                v.SameNum("m_u32", u.m, v.Num("m_u32"));
+                v.SameBytes("n", Bytes(u.n.begin(), u.n.end()), v.Hex("n"));
+                v.SameNum("o_u16", u.o, v.Num("o_u16"));
+                v.SameNum("p_u32", u.p, v.Num("p_u32"));
+                v.SameNum("q_u32", u.q, v.Num("q_u32"));
+                v.SameNum("r_u32", u.r, v.Num("r_u32"));
+                v.SameNum("s_u8", u.s, v.Num("s_u8"));
+                v.SameNum("t_u16", u.t, v.Num("t_u16"));
+                v.SameNum("u_u32", u.u, v.Num("u_u32"));
+                v.SameBytes("v", Bytes(u.v.begin(), u.v.end()), v.Hex("v"));
+                v.SameBytes("w", Bytes(u.w.begin(), u.w.end()), v.Hex("w"));
+                v.SameBytes("x", Bytes(u.x.begin(), u.x.end()), v.Hex("x"));
+                v.SameNum("y_u8", u.y, v.Num("y_u8"));
+                v.SameNum("z_u8", u.z, v.Num("z_u8"));
+                v.SameNum("aa_u32", u.aa, v.Num("aa_u32"));
+                v.SameNum("ab_u32", u.ab, v.Num("ab_u32"));
+                v.SameNum("ac_u32", u.ac, v.Num("ac_u32"));
+            }
+            v.SameBytes("payload", r.payload, v.Hex("payload"));
+        }
+    } else if (kind == "nick_page") {
+        smc::sr_user_data::NickPageResult r;
+        const bool ok = smc::sr_user_data::ParseNickPage(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.Same("failed", r.failed ? "1" : "0", v.Raw("failed"));
+            v.SameNum("error_u8", r.error_code, v.Num("error_u8"));
+            v.SameNum("flag_u8", r.flag, v.Num("flag_u8"));
+            v.SameNum("shard_u16", r.shard, v.Num("shard_u16"));
+            v.SameNum("entries", static_cast<unsigned>(r.entries.size()), v.Dec("entries"));
+            for (size_t i = 0; i < r.entries.size() && i < v.Dec("entries"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                v.SameBytes((p + "name").c_str(), Bytes(r.entries[i].name.begin(), r.entries[i].name.end()),
+                            v.Hex(p + "name"));
+                v.SameBytes((p + "nick").c_str(), Bytes(r.entries[i].nick.begin(), r.entries[i].nick.end()),
+                            v.Hex(p + "nick"));
+            }
+        }
+    } else if (kind == "item_page") {
+        smc::sr_user_data::ItemPageResult r;
+        const bool ok = smc::sr_user_data::ParseItemPage(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.Same("failed", r.failed ? "1" : "0", v.Raw("failed"));
+            v.SameNum("error_u8", r.error_code, v.Num("error_u8"));
+            v.SameNum("first_u8", r.first, v.Num("first_u8"));
+            v.SameNum("second_u8", r.second, v.Num("second_u8"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                v.SameBytes((p + "raw").c_str(), r.records[i], v.Hex(p + "raw"));
+            }
+        }
+    } else if (kind == "union_page") {
+        smc::sr_user_data::UnionPageResult r;
+        const bool ok = smc::sr_user_data::ParseUnionPage(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.Same("failed", r.failed ? "1" : "0", v.Raw("failed"));
+            v.SameNum("error_u8", r.error_code, v.Num("error_u8"));
+            v.SameNum("flag_u8", r.flag, v.Num("flag_u8"));
+            v.Same("has_union", r.has_union ? "1" : "0", v.Raw("has_union"));
+            if (r.has_union) {
+                v.SameBytes("union_name", Bytes(r.union_name.begin(), r.union_name.end()), v.Hex("union_name"));
+                v.SameNum("field_u16", r.field, v.Num("field_u16"));
+                v.Same("value", std::to_string(r.value), v.Raw("value"));
+                v.SameNum("member_count_u32", r.member_count, v.Num("member_count_u32"));
+                v.SameNum("members", static_cast<unsigned>(r.members.size()), v.Dec("members"));
+                for (size_t i = 0; i < r.members.size() && i < v.Dec("members"); ++i) {
+                    const std::string p = "r" + std::to_string(i) + "_";
+                    v.SameBytes((p + "name").c_str(), Bytes(r.members[i].name.begin(), r.members[i].name.end()),
+                                v.Hex(p + "name"));
+                    v.SameNum((p + "rank_u8").c_str(), r.members[i].rank, v.Num(p + "rank_u8"));
+                }
+                v.SameNum("records_u32", static_cast<unsigned>(r.records.size()), v.Num("records_u32"));
+                for (size_t i = 0; i < r.records.size(); ++i) {
+                    const std::string p = "r" + std::to_string(i) + "_value_u32";
+                    v.SameNum(p.c_str(), r.records[i], v.Num(p));
+                }
+                v.SameNum("siege_flags_u8", r.siege_flags, v.Num("siege_flags_u8"));
+                v.SameNum("siege_entries_u32", static_cast<unsigned>(r.siege_entries.size()),
+                          v.Num("siege_entries_u32"));
+                for (size_t i = 0; i < r.siege_entries.size(); ++i) {
+                    const std::string p = "e" + std::to_string(i) + "_";
+                    v.SameNum((p + "kind_u8").c_str(), r.siege_entries[i].first, v.Num(p + "kind_u8"));
+                    v.SameBytes((p + "text").c_str(),
+                                Bytes(r.siege_entries[i].second.begin(), r.siege_entries[i].second.end()),
+                                v.Hex(p + "text"));
+                }
+            }
+        }
+    } else if (kind == "rank_text") {
+        v.Same("text", smc::sr_user_data::UnionRankName(static_cast<uint8_t>(v.Num("rank_u8"))), v.Raw("text"));
+    } else if (kind == "relay_error") {
+        smc::sr_user_data::RelayError r;
+        const bool ok = smc::sr_user_data::ParseRelayError(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("body_id_u16", r.body_id, v.Num("body_id_u16"));
+            v.SameNum("inner_opcode_u16", r.opcode, v.Num("inner_opcode_u16"));
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "inner_history") value = smc::sr_user_data::kInnerHistory;
+        else if (name == "inner_detail") value = smc::sr_user_data::kInnerDetail;
+        else if (name == "inner_nick") value = smc::sr_user_data::kInnerNick;
+        else if (name == "page_data") value = smc::sr_user_data::kOpPageData;
+        else if (name == "nick_page") value = smc::sr_user_data::kOpNickPage;
+        else if (name == "item_page") value = smc::sr_user_data::kOpItemPage;
+        else if (name == "union_page") value = smc::sr_user_data::kOpUnionPage;
+        else if (name == "relay_error") value = smc::sr_user_data::kOpRelayError;
+        else if (name == "max_name_bytes") value = static_cast<unsigned>(smc::sr_user_data::kMaxNameBytes);
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
 // A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
 void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
     const std::vector<Case> cases = Load(file);
@@ -918,6 +1102,7 @@ int run_smc_vectors_tests() {
     RunFile("concurrent_user_log.txt", 21, ConcurrentUserLogCase);
     RunFile("sr_user_punishment.txt", 84, SrUserPunishmentCase);
     RunFile("sr_user_log.txt", 241, SrUserLogCase);
+    RunFile("sr_user_data.txt", 475, SrUserDataCase);
     if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
     return 0;
 }
