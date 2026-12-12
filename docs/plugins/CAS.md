@@ -118,6 +118,6 @@ Label: accepted by retail server for `char`, `char-flag` and `events`; the reque
 * Whatever module serves them is not part of the test cluster.
 
 
-`cas stats 1 20260101 20260102` (`0x741a`) and `cas list` (`0x7413`) got no answer within 10 s from the retail testtarget,
+`cas stats 1 20260101 20260102` (`0x741a`) and `cas list` (`0x7413`) got no answer within 10 s from the retail test server,
 as expected: its GlobalManager registers `0x7400`-`0x7412` only. Opcodes and request layouts come from the DLL image, not
 from an answer, so the answers `0xb41a` / `0xb413` stay CAPTURE_GATED.
