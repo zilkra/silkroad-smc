@@ -3,6 +3,7 @@
 // s2c cases decode the body and compare every field.
 #include "check.h"
 #include "smc/link.h"
+#include "smc/plugins/notice.h"
 #include "smc/plugins/sr_notice.h"
 #include "smc/plugins/user_control.h"
 
@@ -354,6 +355,72 @@ void SrNoticeCase(const Case &c) {
     }
 }
 
+void NoticeCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    if (kind == "request") {
+        const std::string m = v.Raw("message");
+        if (m == "add") {
+            CheckBuilt(v, smc::notice::BuildAddNotice(static_cast<uint8_t>(v.Num("content_id_u8")), v.Str("subject"),
+                                                     v.Str("text")));
+        } else if (m == "edit") {
+            CheckBuilt(v, smc::notice::BuildEditNotice(v.Num("id_u32"), v.Str("subject"), v.Str("text")));
+        } else if (m == "delete") {
+            CheckBuilt(v, smc::notice::BuildDeleteNotice(v.Num("id_u32")));
+        } else if (m == "list") {
+            CheckBuilt(v, smc::notice::BuildListNotices(static_cast<uint8_t>(v.Num("content_id_u8"))));
+        } else {
+            Fail(v.Where(), "unknown message '" + m + "'");
+        }
+    } else if (kind == "list_result") {
+        smc::notice::NoticeListResult r;
+        std::string why;
+        const bool ok = smc::notice::ParseNoticeList(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("rows", static_cast<unsigned>(r.articles.size()), v.Dec("rows"));
+            for (size_t i = 0; i < r.articles.size() && i < v.Dec("rows"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const smc::notice::NoticeArticle &a = r.articles[i];
+                v.SameNum((p + "id_u32").c_str(), a.id, v.Num(p + "id_u32"));
+                v.SameNum((p + "flag_u8").c_str(), a.flag, v.Num(p + "flag_u8"));
+                v.SameBytes((p + "subject").c_str(), Bytes(a.subject.begin(), a.subject.end()), v.Hex(p + "subject"));
+                v.SameBytes((p + "text").c_str(), Bytes(a.text.begin(), a.text.end()), v.Hex(p + "text"));
+                v.SameBytes((p + "editdate").c_str(), Bytes(a.edit_date, a.edit_date + 16), v.Hex(p + "editdate"));
+            }
+        }
+    } else if (kind == "write_result") {
+        smc::notice::NoticeWriteResult r;
+        std::string why;
+        const std::string m = v.Raw("message");
+        bool ok = false;
+        if (m == "add") ok = smc::notice::ParseAddNoticeResult(Pkt(v), r, why);
+        else if (m == "edit") ok = smc::notice::ParseEditNoticeResult(Pkt(v), r, why);
+        else if (m == "delete") ok = smc::notice::ParseDeleteNoticeResult(Pkt(v), r, why);
+        else Fail(v.Where(), "unknown message '" + m + "'");
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.Same("has_result", r.has_result ? "1" : "0", v.Raw("has_result"));
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "notice_list") value = smc::notice::kOpNoticeList;
+        else if (name == "add_result") value = smc::notice::kOpAddResult;
+        else if (name == "delete_answer") value = smc::notice::kOpDeleteAnswer;
+        else if (name == "edit_answer") value = smc::notice::kOpEditAnswer;
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
 // A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
 void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
     const std::vector<Case> cases = Load(file);
@@ -376,6 +443,7 @@ int run_smc_vectors_tests() {
     RunFile("session.txt", 53, SessionCase);
     RunFile("usercontrol.txt", 44, UserControlCase);
     RunFile("sr_notice.txt", 21, SrNoticeCase);
+    RunFile("notice.txt", 49, NoticeCase);
     if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
     return 0;
 }

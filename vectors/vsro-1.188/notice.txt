@@ -1,0 +1,521 @@
+# Notice vectors, game build vsro-1.188. Format: see ../README.md.
+# build: vsro-1.188
+#
+# The launcher-notice editor: list (0x7206 / 0xB206), add (0x7207 / 0xB207), delete (0x7208 /
+# 0xB208) and edit (0x7209 / 0xB209). c2s cases are checked by building the message from the
+# fields, s2c cases by decoding the body.
+#
+# kind = request        direction = c2s, message (add | edit | delete | list), opcode_u16,
+#                       result (ok | refused), and for ok body. Fields per message:
+#                       add: content_id_u8, subject, text;
+#                       edit: id_u32, subject, text;
+#                       delete: id_u32;
+#                       list: content_id_u8.
+#                       A string is [u16 len][bytes] and is not length-checked by the codec.
+# kind = list_result    direction = s2c, opcode_u16, body, result (ok | refused), and for ok
+#                       result_u8 (first body byte), rows (decimal), and for each row N from 0:
+#                       rN_id_u32, rN_flag_u8, rN_subject (bytes), rN_text (bytes), rN_editdate
+#                       (16 bytes). A result of 2 ends the body at once; otherwise the body is
+#                       [u8 more], then per row id, flag, subject, text, 16-byte EditDate and the
+#                       next [u8 more], until a zero flag. Bytes after that flag are ignored.
+# kind = write_result   direction = s2c, opcode_u16, body, result (ok | refused), message
+#                       (add | edit | delete), and for ok has_result (0 | 1) and result_u8. Any
+#                       body is accepted; the first byte, when present, is the result. Edit and
+#                       delete accept either 0xB208 or 0xB209.
+# kind = constant       name (notice_list | add_result | delete_answer | edit_answer) and value_u32.
+#
+# Byte sources: add_golden, edit_golden, delete_golden, list_golden, list_one_row and
+# subject_past_end are the golden bytes of the C++ test; the truncations are cuts of its list
+# body; every other body was worked out from the builder and reader layout by hand and is
+# reproduced by both implementations.
+
+case constant_notice_list
+kind = constant
+name = notice_list
+value_u32 = 0000b206
+end
+
+case constant_add_result
+kind = constant
+name = add_result
+value_u32 = 0000b207
+end
+
+case constant_delete_answer
+kind = constant
+name = delete_answer
+value_u32 = 0000b208
+end
+
+case constant_edit_answer
+kind = constant
+name = edit_answer
+value_u32 = 0000b209
+end
+
+case add_golden
+kind = request
+direction = c2s
+message = add
+opcode_u16 = 7207
+content_id_u8 = 04
+subject = hello
+text = article body
+result = ok
+body = 04050068656c6c6f0c0061727469636c6520626f6479
+end
+
+case add_empty_strings
+kind = request
+direction = c2s
+message = add
+opcode_u16 = 7207
+content_id_u8 = 00
+subject = -
+text = -
+result = ok
+body = 0000000000
+end
+
+case add_content_id_ff
+kind = request
+direction = c2s
+message = add
+opcode_u16 = 7207
+content_id_u8 = ff
+subject = s
+text = t
+result = ok
+body = ff010073010074
+end
+
+# A subject past 255 bytes shows the u16 length is really two bytes.
+case add_subject_300
+kind = request
+direction = c2s
+message = add
+opcode_u16 = 7207
+content_id_u8 = 01
+subject = repeat:a:300
+text = -
+result = ok
+body = 012c016161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161610000
+end
+
+case edit_golden
+kind = request
+direction = c2s
+message = edit
+opcode_u16 = 7209
+id_u32 = 0000002a
+subject = s
+text = tt
+result = ok
+body = 2a00000001007302007474
+end
+
+case edit_max_id
+kind = request
+direction = c2s
+message = edit
+opcode_u16 = 7209
+id_u32 = ffffffff
+subject = -
+text = -
+result = ok
+body = ffffffff00000000
+end
+
+case delete_golden
+kind = request
+direction = c2s
+message = delete
+opcode_u16 = 7208
+id_u32 = 0000002a
+result = ok
+body = 2a000000
+end
+
+case delete_zero
+kind = request
+direction = c2s
+message = delete
+opcode_u16 = 7208
+id_u32 = 00000000
+result = ok
+body = 00000000
+end
+
+case list_golden
+kind = request
+direction = c2s
+message = list
+opcode_u16 = 7206
+content_id_u8 = 03
+result = ok
+body = 03
+end
+
+case list_default
+kind = request
+direction = c2s
+message = list
+opcode_u16 = 7206
+content_id_u8 = 00
+result = ok
+body = 00
+end
+
+case list_ff
+kind = request
+direction = c2s
+message = list
+opcode_u16 = 7206
+content_id_u8 = ff
+result = ok
+body = ff
+end
+
+case list_one_row
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 00010700000003050068656c6c6f0c0061727469636c6520626f6479a0a1a2a3a4a5a6a7a8a9aaabacadaeaf00
+result = ok
+result_u8 = 00
+rows = 1
+r0_id_u32 = 00000007
+r0_flag_u8 = 03
+r0_subject = 68656c6c6f
+r0_text = 61727469636c6520626f6479
+r0_editdate = a0a1a2a3a4a5a6a7a8a9aaabacadaeaf
+end
+
+case list_result_2
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 02
+result = ok
+result_u8 = 02
+rows = 0
+end
+
+case list_result_2_trailing
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 02aabb
+result = ok
+result_u8 = 02
+rows = 0
+end
+
+case list_empty_page
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 0000
+result = ok
+result_u8 = 00
+rows = 0
+end
+
+# Only result 2 ends the body; any other value is followed by rows.
+case list_result_ff
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = ff00
+result = ok
+result_u8 = ff
+rows = 0
+end
+
+case list_trailing_after_last_flag
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 00010700000003050068656c6c6f0c0061727469636c6520626f6479a0a1a2a3a4a5a6a7a8a9aaabacadaeaf0055
+result = ok
+result_u8 = 00
+rows = 1
+r0_id_u32 = 00000007
+r0_flag_u8 = 03
+r0_subject = 68656c6c6f
+r0_text = 61727469636c6520626f6479
+r0_editdate = a0a1a2a3a4a5a6a7a8a9aaabacadaeaf
+end
+
+case list_row_empty_strings
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 00010000000000000000000000000000000000000000000000000000
+result = ok
+result_u8 = 00
+rows = 1
+r0_id_u32 = 00000000
+r0_flag_u8 = 00
+r0_subject = -
+r0_text = -
+r0_editdate = 00000000000000000000000000000000
+end
+
+case list_two_rows
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 000101000000000000000000000000000000000000000000000000010200000000000000000000000000000000000000000000000000
+result = ok
+result_u8 = 00
+rows = 2
+r0_id_u32 = 00000001
+r0_flag_u8 = 00
+r0_subject = -
+r0_text = -
+r0_editdate = 00000000000000000000000000000000
+r1_id_u32 = 00000002
+r1_flag_u8 = 00
+r1_subject = -
+r1_text = -
+r1_editdate = 00000000000000000000000000000000
+end
+
+case list_wrong_opcode
+kind = list_result
+direction = s2c
+opcode_u16 = b207
+body = 00010700000003050068656c6c6f0c0061727469636c6520626f6479a0a1a2a3a4a5a6a7a8a9aaabacadaeaf00
+result = refused
+end
+
+case list_empty_body
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = -
+result = refused
+end
+
+case list_cut_result_only
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 00
+result = refused
+end
+
+case list_cut_article_id_0
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 0001
+result = refused
+end
+
+case list_cut_article_id_2
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 00010700
+result = refused
+end
+
+case list_cut_article_flag
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 000107000000
+result = refused
+end
+
+case list_cut_subject_len
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 00010700000003
+result = refused
+end
+
+case list_cut_subject_len_1
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 0001070000000305
+result = refused
+end
+
+case list_subject_past_end
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 000101000000000a00616263
+result = refused
+end
+
+case list_cut_text_len
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 00010700000003050068656c6c6f
+result = refused
+end
+
+case list_text_past_end
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 00010700000003050068656c6c6f0c00616263
+result = refused
+end
+
+case list_cut_editdate_14
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 00010700000003050068656c6c6f0c0061727469636c6520626f6479a0a1a2a3a4a5a6a7a8a9aaabacadae
+result = refused
+end
+
+case list_missing_final_flag
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 00010700000003050068656c6c6f0c0061727469636c6520626f6479a0a1a2a3a4a5a6a7a8a9aaabacadaeaf
+result = refused
+end
+
+case list_second_row_cut
+kind = list_result
+direction = s2c
+opcode_u16 = b206
+body = 00010700000003050068656c6c6f0c0061727469636c6520626f6479a0a1a2a3a4a5a6a7a8a9aaabacadaeaf0109
+result = refused
+end
+
+case add_result_ok
+kind = write_result
+direction = s2c
+opcode_u16 = b207
+body = 01
+message = add
+result = ok
+has_result = 1
+result_u8 = 01
+end
+
+case add_result_empty_body
+kind = write_result
+direction = s2c
+opcode_u16 = b207
+body = -
+message = add
+result = ok
+has_result = 0
+result_u8 = 00
+end
+
+case add_result_trailing
+kind = write_result
+direction = s2c
+opcode_u16 = b207
+body = 010203
+message = add
+result = ok
+has_result = 1
+result_u8 = 01
+end
+
+case add_result_wrong_opcode
+kind = write_result
+direction = s2c
+opcode_u16 = b208
+body = 01
+message = add
+result = refused
+end
+
+case edit_result_b209
+kind = write_result
+direction = s2c
+opcode_u16 = b209
+body = 00
+message = edit
+result = ok
+has_result = 1
+result_u8 = 00
+end
+
+case edit_result_b208
+kind = write_result
+direction = s2c
+opcode_u16 = b208
+body = 07
+message = edit
+result = ok
+has_result = 1
+result_u8 = 07
+end
+
+case edit_result_empty
+kind = write_result
+direction = s2c
+opcode_u16 = b209
+body = -
+message = edit
+result = ok
+has_result = 0
+result_u8 = 00
+end
+
+case edit_result_wrong_opcode
+kind = write_result
+direction = s2c
+opcode_u16 = b207
+body = 01
+message = edit
+result = refused
+end
+
+case delete_result_b208
+kind = write_result
+direction = s2c
+opcode_u16 = b208
+body = 01
+message = delete
+result = ok
+has_result = 1
+result_u8 = 01
+end
+
+case delete_result_b209
+kind = write_result
+direction = s2c
+opcode_u16 = b209
+body = 01
+message = delete
+result = ok
+has_result = 1
+result_u8 = 01
+end
+
+case delete_result_empty
+kind = write_result
+direction = s2c
+opcode_u16 = b209
+body = -
+message = delete
+result = ok
+has_result = 0
+result_u8 = 00
+end
+
+case delete_result_wrong_opcode
+kind = write_result
+direction = s2c
+opcode_u16 = b206
+body = 01
+message = delete
+result = refused
+end

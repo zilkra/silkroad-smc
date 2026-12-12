@@ -22,6 +22,7 @@ mix with another.
 | `session.txt` | Login (0x7001 / 0xB001), ident (0x2001), architecture (0x7002 / 0xB002), concurrent users (0x7204 / 0xB204), keep-alive (0x2002) |
 | `usercontrol.txt` | UserControl plugin: user query (0x7200 / 0xB200) and ban (0x7201 / 0xB201) |
 | `sr_notice.txt` | SR_Notice plugin: send notice (0x4004) and its answer (0x8004) |
+| `notice.txt` | Notice plugin: list (0x7206 / 0xB206), add (0x7207 / 0xB207), delete (0x7208 / 0xB208), edit (0x7209 / 0xB209) |
 
 There is one file per plugin. The comment block at the top of each file says which fields every `kind` has.
 
