@@ -1,0 +1,515 @@
+# UserControl vectors, game build vsro-1.188. Format: see ../README.md.
+# build: vsro-1.188
+#
+# The user list plugin: a query for the logged-in users (0x7200 answered by 0xB200) and a ban of
+# one account (0x7201 answered by 0xB201). c2s cases are checked by building the message from the
+# fields, s2c cases by decoding the body (see session.txt for the rules).
+#
+# kind = request         direction = c2s, message (query | ban), opcode_u16, text (plain text,
+#                        '-' = empty), result (ok | refused), and for ok body: [u16 len][text].
+#                        The text must be 1 to 128 bytes. Nothing is sent otherwise.
+# kind = user_list       direction = s2c, opcode_u16, body, result (ok | refused), and for ok:
+#                        page_u8 (the first body byte; 01 = a page of rows follows), extra_u8 (the
+#                        byte after a result other than 01, else 00), rows (decimal), and for each
+#                        row N from 0: rN_account_u32, rN_char_u32, rN_grade_u8, rN_text (bytes),
+#                        rN_class_u8, rN_tariff_u16, rN_ip (16 bytes). A page is
+#                        01 { 01 row }* 00; a row is account u32, char u32, grade u8, [u16 len]text,
+#                        class u8, tariff u16 and a 16 byte ip field. Bytes after the final 00 are
+#                        ignored.
+# kind = ban_result      direction = s2c, opcode_u16, body, result (ok | refused), and for ok
+#                        result_u8 (first body byte), failed (1 when it is 02), reason_u8 (the byte
+#                        after 02, else 00) and reason_text (plain text, '-' = empty). Trailing
+#                        bytes are ignored.
+# kind = ban_reason_text reason_u8, text (plain text, '-' = empty): the text of a failure reason.
+#
+# Byte sources: row_basic is the row layout written out field by field from the plugin's reader;
+# every other s2c body is derived from it by a script (more rows, other values, cuts); request
+# bodies were computed by hand and are reproduced by the C++ and C# builders.
+
+case query_all_users
+kind = request
+direction = c2s
+message = query
+opcode_u16 = 7200
+text = *
+result = ok
+body = 01002a
+end
+
+case query_wildcard
+kind = request
+direction = c2s
+message = query
+opcode_u16 = 7200
+text = gm*
+result = ok
+body = 0300676d2a
+end
+
+case ban_account
+kind = request
+direction = c2s
+message = ban
+opcode_u16 = 7201
+text = gm
+result = ok
+body = 0200676d
+end
+
+case query_longest
+kind = request
+direction = c2s
+message = query
+opcode_u16 = 7200
+text = repeat:a:128
+result = ok
+body = 80006161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+end
+
+case ban_longest
+kind = request
+direction = c2s
+message = ban
+opcode_u16 = 7201
+text = repeat:a:128
+result = ok
+body = 80006161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+end
+
+case query_too_long
+kind = request
+direction = c2s
+message = query
+opcode_u16 = 7200
+text = repeat:a:129
+result = refused
+end
+
+case ban_too_long
+kind = request
+direction = c2s
+message = ban
+opcode_u16 = 7201
+text = repeat:a:129
+result = refused
+end
+
+case query_empty
+kind = request
+direction = c2s
+message = query
+opcode_u16 = 7200
+text = -
+result = refused
+end
+
+case ban_empty
+kind = request
+direction = c2s
+message = ban
+opcode_u16 = 7201
+text = -
+result = refused
+end
+
+case user_list_one_row
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 01010403020108070605070200676d09341231302e302e302e37000000000000000000
+result = ok
+page_u8 = 01
+extra_u8 = 00
+rows = 1
+r0_account_u32 = 01020304
+r0_char_u32 = 05060708
+r0_grade_u8 = 07
+r0_text = 676d
+r0_class_u8 = 09
+r0_tariff_u16 = 1234
+r0_ip = 31302e302e302e370000000000000000
+end
+
+case user_list_two_rows
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 01010403020108070605070200676d09341231302e302e302e37000000000000000001ffffffff01000000ff0a00706c617965725f74776f00ffff3139322e3136382e3130302e3230300000
+result = ok
+page_u8 = 01
+extra_u8 = 00
+rows = 2
+r0_account_u32 = 01020304
+r0_char_u32 = 05060708
+r0_grade_u8 = 07
+r0_text = 676d
+r0_class_u8 = 09
+r0_tariff_u16 = 1234
+r0_ip = 31302e302e302e370000000000000000
+r1_account_u32 = ffffffff
+r1_char_u32 = 00000001
+r1_grade_u8 = ff
+r1_text = 706c617965725f74776f
+r1_class_u8 = 00
+r1_tariff_u16 = ffff
+r1_ip = 3139322e3136382e3130302e32303000
+end
+
+case user_list_empty_page
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 0100
+result = ok
+page_u8 = 01
+extra_u8 = 00
+rows = 0
+end
+
+case user_list_empty_text_row
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 010101000000020000000000000007000000000000000000000000000000000000
+result = ok
+page_u8 = 01
+extra_u8 = 00
+rows = 1
+r0_account_u32 = 00000001
+r0_char_u32 = 00000002
+r0_grade_u8 = 00
+r0_text = -
+r0_class_u8 = 00
+r0_tariff_u16 = 0007
+r0_ip = 00000000000000000000000000000000
+end
+
+case user_list_long_text_row
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 01011000000020000000012c017878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878780203003235352e3235352e3235352e3235350000
+result = ok
+page_u8 = 01
+extra_u8 = 00
+rows = 1
+r0_account_u32 = 00000010
+r0_char_u32 = 00000020
+r0_grade_u8 = 01
+r0_text = 787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878
+r0_class_u8 = 02
+r0_tariff_u16 = 0003
+r0_ip = 3235352e3235352e3235352e32353500
+end
+
+case user_list_five_rows
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 01010100000002000000010500757365723101640031302e302e302e310000000000000000010200000004000000020500757365723202c80031302e302e302e3200000000000000000103000000060000000305007573657233002c0131302e302e302e330000000000000000010400000008000000000500757365723401900131302e302e302e34000000000000000001050000000a000000010500757365723502f40131302e302e302e35000000000000000000
+result = ok
+page_u8 = 01
+extra_u8 = 00
+rows = 5
+r0_account_u32 = 00000001
+r0_char_u32 = 00000002
+r0_grade_u8 = 01
+r0_text = 7573657231
+r0_class_u8 = 01
+r0_tariff_u16 = 0064
+r0_ip = 31302e302e302e310000000000000000
+r1_account_u32 = 00000002
+r1_char_u32 = 00000004
+r1_grade_u8 = 02
+r1_text = 7573657232
+r1_class_u8 = 02
+r1_tariff_u16 = 00c8
+r1_ip = 31302e302e302e320000000000000000
+r2_account_u32 = 00000003
+r2_char_u32 = 00000006
+r2_grade_u8 = 03
+r2_text = 7573657233
+r2_class_u8 = 00
+r2_tariff_u16 = 012c
+r2_ip = 31302e302e302e330000000000000000
+r3_account_u32 = 00000004
+r3_char_u32 = 00000008
+r3_grade_u8 = 00
+r3_text = 7573657234
+r3_class_u8 = 01
+r3_tariff_u16 = 0190
+r3_ip = 31302e302e302e340000000000000000
+r4_account_u32 = 00000005
+r4_char_u32 = 0000000a
+r4_grade_u8 = 01
+r4_text = 7573657235
+r4_class_u8 = 02
+r4_tariff_u16 = 01f4
+r4_ip = 31302e302e302e350000000000000000
+end
+
+case user_list_result_00
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 002a
+result = ok
+page_u8 = 00
+extra_u8 = 2a
+rows = 0
+end
+
+case user_list_result_02
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 0200
+result = ok
+page_u8 = 02
+extra_u8 = 00
+rows = 0
+end
+
+case user_list_result_ff_with_tail
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = ff09dead
+result = ok
+page_u8 = ff
+extra_u8 = 09
+rows = 0
+end
+
+case user_list_trailing_bytes_after_last_flag
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 0100dead
+result = ok
+page_u8 = 01
+extra_u8 = 00
+rows = 0
+end
+
+case user_list_wrong_opcode
+kind = user_list
+direction = s2c
+opcode_u16 = b201
+body = 01010403020108070605070200676d09341231302e302e302e37000000000000000000
+result = refused
+end
+
+case user_list_empty_body
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = -
+result = refused
+end
+
+case user_list_result_00_without_extra_byte
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 00
+result = refused
+end
+
+case user_list_page_without_row_flag
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 01
+result = refused
+end
+
+case user_list_ip_field_one_byte_short
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 01010403020108070605070200676d09341231302e302e302e3700000000000000
+result = refused
+end
+
+case user_list_row_without_final_flag
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 01010403020108070605070200676d09341231302e302e302e370000000000000000
+result = refused
+end
+
+case user_list_cut_in_char_id
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 01010403
+result = refused
+end
+
+case user_list_text_length_past_end
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 01010000000000000000000020616161
+result = refused
+end
+
+case user_list_second_row_cut_short
+kind = user_list
+direction = s2c
+opcode_u16 = b200
+body = 01010403020108070605070200676d09341231302e302e302e3700000000000000000104030201080706050702
+result = refused
+end
+
+case ban_result_success
+kind = ban_result
+direction = s2c
+opcode_u16 = b201
+body = 01
+result = ok
+result_u8 = 01
+failed = 0
+reason_u8 = 00
+reason_text = -
+end
+
+case ban_result_other_result_is_success
+kind = ban_result
+direction = s2c
+opcode_u16 = b201
+body = 05
+result = ok
+result_u8 = 05
+failed = 0
+reason_u8 = 00
+reason_text = -
+end
+
+case ban_result_zero_is_success
+kind = ban_result
+direction = s2c
+opcode_u16 = b201
+body = 00
+result = ok
+result_u8 = 00
+failed = 0
+reason_u8 = 00
+reason_text = -
+end
+
+case ban_result_cannot_find_user
+kind = ban_result
+direction = s2c
+opcode_u16 = b201
+body = 0201
+result = ok
+result_u8 = 02
+failed = 1
+reason_u8 = 01
+reason_text = cannot find user
+end
+
+case ban_result_relay_failed
+kind = ban_result
+direction = s2c
+opcode_u16 = b201
+body = 0202
+result = ok
+result_u8 = 02
+failed = 1
+reason_u8 = 02
+reason_text = relay failed
+end
+
+case ban_result_unnamed_reason
+kind = ban_result
+direction = s2c
+opcode_u16 = b201
+body = 0207
+result = ok
+result_u8 = 02
+failed = 1
+reason_u8 = 07
+reason_text = -
+end
+
+case ban_result_success_with_tail
+kind = ban_result
+direction = s2c
+opcode_u16 = b201
+body = 01ff
+result = ok
+result_u8 = 01
+failed = 0
+reason_u8 = 00
+reason_text = -
+end
+
+case ban_result_failure_with_tail
+kind = ban_result
+direction = s2c
+opcode_u16 = b201
+body = 0201aabb
+result = ok
+result_u8 = 02
+failed = 1
+reason_u8 = 01
+reason_text = cannot find user
+end
+
+case ban_result_empty_body
+kind = ban_result
+direction = s2c
+opcode_u16 = b201
+body = -
+result = refused
+end
+
+case ban_result_failure_without_reason
+kind = ban_result
+direction = s2c
+opcode_u16 = b201
+body = 02
+result = refused
+end
+
+case ban_result_wrong_opcode
+kind = ban_result
+direction = s2c
+opcode_u16 = b200
+body = 01
+result = refused
+end
+
+case ban_reason_text_01
+kind = ban_reason_text
+reason_u8 = 01
+text = cannot find user
+end
+
+case ban_reason_text_02
+kind = ban_reason_text
+reason_u8 = 02
+text = relay failed
+end
+
+case ban_reason_text_00
+kind = ban_reason_text
+reason_u8 = 00
+text = -
+end
+
+case ban_reason_text_03
+kind = ban_reason_text
+reason_u8 = 03
+text = -
+end
+
+case ban_reason_text_ff
+kind = ban_reason_text
+reason_u8 = ff
+text = -
+end

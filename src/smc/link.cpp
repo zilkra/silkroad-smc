@@ -41,15 +41,6 @@ void PutStr(std::vector<uint8_t> &b, const std::string &s) {
     b.insert(b.end(), s.begin(), s.end());
 }
 
-// [u16 len][name][u8 flag] -> name; false when malformed.
-bool ParseIdentName(const std::vector<uint8_t> &body, std::string &name) {
-    if (body.size() < 2) return false;
-    const size_t len = static_cast<size_t>(body[0]) | (static_cast<size_t>(body[1]) << 8);
-    if (body.size() < 2 + len) return false;
-    name.assign(body.begin() + 2, body.begin() + 2 + len);
-    return true;
-}
-
 LoginError MapRefusal(const std::vector<uint8_t> &body) {
     if (!body.empty() && body[0] == 0x01) return LoginError::None;
     if (body.size() == 1) return LoginError::Version;         // {02}: no version field
@@ -64,6 +55,47 @@ LoginError MapRefusal(const std::vector<uint8_t> &body) {
 }
 
 } // namespace
+
+silkroad::net::Packet BuildKeepAlive() {
+    silkroad::net::Packet p;
+    p.opcode = kOpKeepAlive;
+    return p;
+}
+
+silkroad::net::Packet BuildIdentRequest() {
+    silkroad::net::Packet p;
+    p.opcode = kOpIdent;
+    PutStr(p.body, kConsoleName);
+    p.body.push_back(0x00);
+    return p;
+}
+
+// [u16 len][name][u8 flag] -> name; false when malformed.
+bool ParseIdentName(const silkroad::net::Packet &packet, std::string &name) {
+    const std::vector<uint8_t> &body = packet.body;
+    if (packet.opcode != kOpIdent || body.size() < 2) return false;
+    const size_t len = static_cast<size_t>(body[0]) | (static_cast<size_t>(body[1]) << 8);
+    if (body.size() < 2 + len) return false;
+    name.assign(body.begin() + 2, body.begin() + 2 + len);
+    return true;
+}
+
+silkroad::net::Packet BuildLoginRequest(const std::string &user, const std::string &pass) {
+    silkroad::net::Packet login;
+    if (user.size() > kMaxCredentialChars || pass.size() > kMaxCredentialChars) return login;
+    login.opcode = kOpLogin;
+    PutStr(login.body, user);
+    PutStr(login.body, silkroad::net::Md5Hex(pass));
+    PutStr(login.body, silkroad::net::Md5Hex(std::string()));
+    PutU16(login.body, kLoginVersion);
+    PutU16(login.body, 0);
+    return login;
+}
+
+LoginError ParseLoginResult(const silkroad::net::Packet &packet) {
+    if (packet.opcode != kOpLoginResult) return LoginError::Transport;
+    return MapRefusal(packet.body);
+}
 
 Link::Link(silkroad::net::ByteTransport &transport) : Link(transport, Options()) {}
 
@@ -202,7 +234,7 @@ void Link::DeliverPlain(const silkroad::net::Packet &packet) {
     if (logging_in_) {
         if (packet.opcode == kOpIdent && !login_sent_) {
             std::string name;
-            if (ParseIdentName(packet.body, name) && name == kManagerName) {
+            if (ParseIdentName(packet, name) && name == kManagerName) {
                 if (!SendLoginRequest()) {
                     login_done_ = true;
                     login_result_ = LoginError::Transport;
@@ -215,7 +247,7 @@ void Link::DeliverPlain(const silkroad::net::Packet &packet) {
             }
         } else if (packet.opcode == kOpLoginResult && login_sent_) {
             login_done_ = true;
-            login_result_ = MapRefusal(packet.body);
+            login_result_ = ParseLoginResult(packet);
         }
     }
     auto it = handlers_.find(packet.opcode);
@@ -234,9 +266,7 @@ bool Link::TakeUnhandled(uint16_t opcode, silkroad::net::Packet &out) {
 void Link::MaybeKeepAlive() {
     if (options_.keepalive_idle_ms <= 0 || !connected_ || !keepalive_armed_) return;
     if (clock_() - last_send_ms_ >= static_cast<uint64_t>(options_.keepalive_idle_ms)) {
-        silkroad::net::Packet ka;
-        ka.opcode = kOpKeepAlive;
-        Send(ka);
+        Send(BuildKeepAlive());
     }
 }
 
@@ -246,13 +276,8 @@ bool Link::Pump(int timeout_ms) {
 }
 
 bool Link::SendLoginRequest() {
-    silkroad::net::Packet login;
-    login.opcode = kOpLogin;
-    PutStr(login.body, login_user_);
-    PutStr(login.body, silkroad::net::Md5Hex(login_pass_));
-    PutStr(login.body, silkroad::net::Md5Hex(std::string()));
-    PutU16(login.body, kLoginVersion);
-    PutU16(login.body, 0);
+    const silkroad::net::Packet login = BuildLoginRequest(login_user_, login_pass_);
+    if (login.opcode == 0) return false;
     if (!SendFrame(login, false)) return false;
     // Retail sets its connected flag, which gates the keep-alive, right after this send (SMC.exe.c:27428);
     // the idle clock starts here.
@@ -404,11 +429,7 @@ LoginError Link::Login(const std::string &user, const std::string &pass, int tim
         if (e != LoginError::None) return e;
     }
 
-    silkroad::net::Packet ident;
-    ident.opcode = kOpIdent;
-    PutStr(ident.body, kConsoleName);
-    ident.body.push_back(0x00);
-    if (!SendFrame(ident, false)) return LoginError::Transport;
+    if (!SendFrame(BuildIdentRequest(), false)) return LoginError::Transport;
 
     logging_in_ = true;
     LoginError out = LoginError::Timeout;

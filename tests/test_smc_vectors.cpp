@@ -1,0 +1,346 @@
+// Runs the shared SMC test vectors (one folder per game build, format in the README of the vectors folder) against the
+// C++ codecs. The .NET library reads the same files. c2s cases build a message from the fields and compare the bytes;
+// s2c cases decode the body and compare every field.
+#include "check.h"
+#include "smc/link.h"
+#include "smc/plugins/user_control.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace {
+
+typedef std::vector<uint8_t> Bytes;
+
+const char *const kBuild = "vsro-1.188";
+
+struct Case {
+    std::string file;
+    std::string name;
+    std::map<std::string, std::string> fields;
+};
+
+std::string Trim(const std::string &s) {
+    size_t b = 0, e = s.size();
+    while (b < e && (s[b] == ' ' || s[b] == '\t' || s[b] == '\r')) ++b;
+    while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\t' || s[e - 1] == '\r')) --e;
+    return s.substr(b, e - b);
+}
+
+std::string VectorsRoot() {
+#ifdef SMC_VECTORS_DIR
+    return SMC_VECTORS_DIR;
+#else
+    // Tests run from the repository root.
+    return "tests/vectors/smc";
+#endif
+}
+
+void Fail(const std::string &where, const std::string &what) {
+    std::printf("FAIL %s: %s\n", where.c_str(), what.c_str());
+    ++check::g_failures;
+}
+
+// Reads one vector file. A malformed file is reported as a failure and gives no cases.
+std::vector<Case> Load(const std::string &file) {
+    std::vector<Case> cases;
+    const std::string path = VectorsRoot() + "/" + kBuild + "/" + file;
+    std::ifstream in(path.c_str());
+    if (!in) {
+        Fail(file, "cannot open " + path);
+        return cases;
+    }
+    Case cur;
+    bool open = false, build_seen = false;
+    std::string raw;
+    while (std::getline(in, raw)) {
+        const std::string line = Trim(raw);
+        if (line.empty()) continue;
+        if (line[0] == '#') {
+            if (line == std::string("# build: ") + kBuild) build_seen = true;
+            continue;
+        }
+        if (line.compare(0, 5, "case ") == 0) {
+            if (open) { Fail(file, "case '" + cur.name + "' has no end"); return std::vector<Case>(); }
+            cur = Case();
+            cur.file = file;
+            cur.name = Trim(line.substr(5));
+            open = true;
+        } else if (line == "end") {
+            if (!open) { Fail(file, "'end' outside a case"); return std::vector<Case>(); }
+            cases.push_back(cur);
+            open = false;
+        } else if (open) {
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos) { Fail(file, "bad line '" + line + "'"); return std::vector<Case>(); }
+            cur.fields[Trim(line.substr(0, eq))] = Trim(line.substr(eq + 1));
+        } else {
+            Fail(file, "line outside a case: '" + line + "'");
+            return std::vector<Case>();
+        }
+    }
+    if (open) { Fail(file, "case '" + cur.name + "' has no end"); return std::vector<Case>(); }
+    if (!build_seen) Fail(file, std::string("the '# build: ") + kBuild + "' line is missing");
+    return cases;
+}
+
+// A case under test, with the field readers. A missing or malformed field fails the case.
+class View {
+public:
+    explicit View(const Case &c) : c_(c) {}
+
+    std::string Where() const { return c_.file + " " + c_.name; }
+
+    bool Has(const std::string &key) const { return c_.fields.count(key) != 0; }
+
+    std::string Raw(const std::string &key) const {
+        const std::map<std::string, std::string>::const_iterator it = c_.fields.find(key);
+        if (it == c_.fields.end()) {
+            Fail(Where(), "missing field '" + key + "'");
+            ok_ = false;
+            return std::string();
+        }
+        return it->second;
+    }
+
+    // Plain text: '-' is empty, repeat:<char>:<count> is count copies.
+    std::string Str(const std::string &key) const {
+        const std::string v = Raw(key);
+        if (v == "-") return std::string();
+        if (v.compare(0, 7, "repeat:") == 0 && v.size() >= 10 && v[8] == ':') {
+            return std::string(static_cast<size_t>(std::strtoul(v.c_str() + 9, nullptr, 10)), v[7]);
+        }
+        return v;
+    }
+
+    Bytes Hex(const std::string &key) const {
+        const std::string v = Raw(key);
+        Bytes out;
+        if (v == "-") return out;
+        if (v.size() % 2 != 0) { Fail(Where(), "'" + key + "' has an odd number of hex digits"); ok_ = false; return out; }
+        for (size_t i = 0; i < v.size(); i += 2) {
+            const int hi = Nibble(v[i]), lo = Nibble(v[i + 1]);
+            if (hi < 0 || lo < 0) { Fail(Where(), "'" + key + "' has a bad hex digit"); ok_ = false; return Bytes(); }
+            out.push_back(static_cast<uint8_t>((hi << 4) | lo));
+        }
+        return out;
+    }
+
+    // _u8, _u16, _u32: hex digits, 2, 4 or 8 of them.
+    uint32_t Num(const std::string &key) const {
+        const std::string v = Raw(key);
+        const size_t want = key.size() > 3 && key.compare(key.size() - 3, 3, "_u8") == 0 ? 2
+                          : key.size() > 4 && key.compare(key.size() - 4, 4, "_u16") == 0 ? 4 : 8;
+        if (v.size() != want) { Fail(Where(), "'" + key + "' must have " + std::to_string(want) + " hex digits"); ok_ = false; return 0; }
+        return static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 16));
+    }
+
+    unsigned Dec(const std::string &key) const { return static_cast<unsigned>(std::strtoul(Raw(key).c_str(), nullptr, 10)); }
+
+    bool Flag(const std::string &key) const { return Raw(key) == "1"; }
+
+    // Compare helpers: one check per field.
+    void Same(const char *what, const std::string &got, const std::string &want) const {
+        check::eq(got, want, (Where() + ": " + what).c_str());
+    }
+    void SameBytes(const char *what, const Bytes &got, const Bytes &want) const { Same(what, ToHex(got), ToHex(want)); }
+    void SameNum(const char *what, unsigned got, unsigned want) const { check::eq_u(got, want, (Where() + ": " + what).c_str()); }
+
+    bool ok() const { return ok_; }
+
+    static std::string ToHex(const Bytes &b) {
+        static const char *digits = "0123456789abcdef";
+        if (b.empty()) return "-";
+        std::string s;
+        for (size_t i = 0; i < b.size(); ++i) { s += digits[b[i] >> 4]; s += digits[b[i] & 15]; }
+        return s;
+    }
+
+private:
+    static int Nibble(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        return -1;
+    }
+
+    const Case &c_;
+    mutable bool ok_ = true;
+};
+
+silkroad::net::Packet Pkt(const View &v) {
+    silkroad::net::Packet p;
+    p.opcode = static_cast<uint16_t>(v.Num("opcode_u16"));
+    p.body = v.Hex("body");
+    return p;
+}
+
+// c2s: the built message must match the case, or be refused (opcode 0, nothing to send).
+void CheckBuilt(const View &v, const silkroad::net::Packet &built) {
+    const std::string result = v.Has("result") ? v.Raw("result") : "ok";
+    if (result == "refused") {
+        v.SameNum("refused: opcode", built.opcode, 0);
+        v.SameBytes("refused: body", built.body, Bytes());
+        return;
+    }
+    v.SameNum("opcode", built.opcode, v.Num("opcode_u16"));
+    v.SameBytes("body", built.body, v.Hex("body"));
+}
+
+std::string Join(const std::vector<std::string> &items) {
+    if (items.empty()) return "-";
+    std::string s;
+    for (size_t i = 0; i < items.size(); ++i) { if (i) s += ","; s += items[i]; }
+    return s;
+}
+
+std::string Hex4(unsigned v) {
+    char b[8];
+    std::snprintf(b, sizeof(b), "%04x", v & 0xffffu);
+    return b;
+}
+
+const char *ErrorName(smc::LoginError e) {
+    switch (e) {
+        case smc::LoginError::None: return "ok";
+        case smc::LoginError::Version: return "version";
+        case smc::LoginError::BadCredentials: return "bad_credentials";
+        case smc::LoginError::DbError: return "db_error";
+        case smc::LoginError::Timeout: return "timeout";
+        case smc::LoginError::Transport: return "transport";
+    }
+    return "?";
+}
+
+void SessionCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "empty_request") {
+        const std::string m = v.Raw("message");
+        silkroad::net::Packet p;
+        if (m == "keepalive") p = smc::BuildKeepAlive();
+        else if (m == "architecture") p = smc::BuildArchitectureRequest();
+        else if (m == "user_poll") p = smc::BuildUserPollRequest();
+        else { Fail(v.Where(), "unknown message '" + m + "'"); return; }
+        CheckBuilt(v, p);
+    } else if (kind == "ident") {
+        CheckBuilt(v, smc::BuildIdentRequest());
+    } else if (kind == "ident_reply") {
+        std::string name;
+        const bool ok = smc::ParseIdentName(Pkt(v), name);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok) v.Same("name", name, v.Str("name"));
+    } else if (kind == "login_request") {
+        CheckBuilt(v, smc::BuildLoginRequest(v.Str("user"), v.Str("password")));
+    } else if (kind == "login_result") {
+        v.Same("error", ErrorName(smc::ParseLoginResult(Pkt(v))), v.Raw("error"));
+    } else if (kind == "architecture") {
+        smc::Architecture arch;
+        const bool ok = smc::ParseArchitecture(Pkt(v), arch, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            std::vector<std::string> counts, ids, users;
+            for (size_t l = 0; l < smc::kArchitectureListCount; ++l) counts.push_back(std::to_string(arch.lists[l].size()));
+            for (uint16_t id : arch.ShardIds()) ids.push_back(Hex4(id));
+            for (const Bytes &rec : arch.lists[smc::kArchitectureShardList]) {
+                users.push_back(Hex4(static_cast<unsigned>(rec[smc::kShardUsersOffset] | (rec[smc::kShardUsersOffset + 1] << 8))));
+            }
+            v.Same("counts", Join(counts), v.Raw("counts"));
+            v.Same("shard_ids", Join(ids), v.Raw("shard_ids"));
+            v.Same("shard_users", Join(users), v.Raw("shard_users"));
+        }
+    } else if (kind == "user_poll") {
+        smc::UserPoll poll;
+        const bool ok = smc::ParseUserPoll(Pkt(v), poll, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("b0_u8", poll.b0, v.Num("b0_u8"));
+            v.SameNum("total_u32", poll.total, v.Num("total_u32"));
+            v.SameNum("second_u32", poll.second, v.Num("second_u32"));
+            v.SameNum("third_u32", poll.third, v.Num("third_u32"));
+            std::vector<std::string> pairs;
+            for (size_t i = 0; i < poll.shards.size(); ++i) pairs.push_back(Hex4(poll.shards[i].id) + ":" + Hex4(poll.shards[i].users));
+            v.Same("shards", Join(pairs), v.Raw("shards"));
+        }
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+void UserControlCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "request") {
+        const std::string m = v.Raw("message");
+        if (m == "query") CheckBuilt(v, smc::user_control::BuildUserQuery(v.Str("text")));
+        else if (m == "ban") CheckBuilt(v, smc::user_control::BuildBan(v.Str("text")));
+        else Fail(v.Where(), "unknown message '" + m + "'");
+    } else if (kind == "user_list") {
+        smc::user_control::UserListResult page;
+        const bool ok = smc::user_control::ParseUserList(Pkt(v), page, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("page_u8", page.result, v.Num("page_u8"));
+            v.SameNum("extra_u8", page.extra, v.Num("extra_u8"));
+            v.SameNum("rows", static_cast<unsigned>(page.rows.size()), v.Dec("rows"));
+            for (size_t i = 0; i < page.rows.size() && i < v.Dec("rows"); ++i) {
+                const std::string r = "r" + std::to_string(i) + "_";
+                const smc::user_control::UserRow &row = page.rows[i];
+                v.SameNum((r + "account_u32").c_str(), row.account_id, v.Num(r + "account_u32"));
+                v.SameNum((r + "char_u32").c_str(), row.char_id, v.Num(r + "char_u32"));
+                v.SameNum((r + "grade_u8").c_str(), row.grade, v.Num(r + "grade_u8"));
+                v.SameBytes((r + "text").c_str(), Bytes(row.text.begin(), row.text.end()), v.Hex(r + "text"));
+                v.SameNum((r + "class_u8").c_str(), row.class_byte, v.Num(r + "class_u8"));
+                v.SameNum((r + "tariff_u16").c_str(), row.tariff, v.Num(r + "tariff_u16"));
+                v.SameBytes((r + "ip").c_str(), Bytes(row.ip.begin(), row.ip.end()), v.Hex(r + "ip"));
+            }
+        }
+    } else if (kind == "ban_result") {
+        smc::user_control::BanResult ban;
+        const bool ok = smc::user_control::ParseBanResult(Pkt(v), ban, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", ban.result, v.Num("result_u8"));
+            v.Same("failed", ban.failed() ? "1" : "0", v.Raw("failed"));
+            v.SameNum("reason_u8", ban.reason, v.Num("reason_u8"));
+            const std::string text = smc::user_control::BanReasonText(ban.reason);
+            v.Same("reason_text", text.empty() ? "-" : text, v.Raw("reason_text"));
+        }
+    } else if (kind == "ban_reason_text") {
+        const std::string text = smc::user_control::BanReasonText(static_cast<uint8_t>(v.Num("reason_u8")));
+        v.Same("text", text.empty() ? "-" : text, v.Raw("text"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+// A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
+void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
+    const std::vector<Case> cases = Load(file);
+    if (cases.size() < min_cases) {
+        Fail(file, std::to_string(cases.size()) + " cases, expected at least " + std::to_string(min_cases));
+    }
+    for (size_t i = 0; i < cases.size(); ++i) {
+        for (size_t j = 0; j < i; ++j) {
+            if (cases[j].name == cases[i].name) Fail(file, "duplicate case name '" + cases[i].name + "'");
+        }
+        run(cases[i]);
+    }
+    std::printf("vectors %s/%s: %u cases\n", kBuild, file, static_cast<unsigned>(cases.size()));
+}
+
+}  // namespace
+
+int run_smc_vectors_tests() {
+    const int before = check::g_failures;
+    RunFile("session.txt", 53, SessionCase);
+    RunFile("usercontrol.txt", 44, UserControlCase);
+    if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
+    return 0;
+}

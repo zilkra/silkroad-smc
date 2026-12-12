@@ -55,6 +55,19 @@ silkroad::net::Packet BuildUserPollRequest();
 // How a console login ended. Refusals are the 0xB001 bodies of docs/console-session.md (b).
 enum class LoginError { None, BadCredentials, DbError, Version, Timeout, Transport };
 
+// Session messages as plain codecs (no link needed); the shared test vectors (session.txt of the game build folder) pin them.
+// 0x2002 keep-alive: empty body.
+silkroad::net::Packet BuildKeepAlive();
+// 0x2001 console ident: [u16 len]"ServiceManager"[u8 0].
+silkroad::net::Packet BuildIdentRequest();
+// The peer name of a 0x2001 ident: [u16 len][name]... Returns false for another opcode or a body shorter than its length.
+bool ParseIdentName(const silkroad::net::Packet &packet, std::string &name);
+// 0x7001 login: [u16 len]user, [u16 len]MD5hex(password), [u16 len]MD5hex(""), u32 0x18. Opcode 0 (nothing to send)
+// when user or password is longer than the console's 0x103 character buffers.
+silkroad::net::Packet BuildLoginRequest(const std::string &user, const std::string &pass);
+// 0xB001 answer -> None (first byte 01) or the refusal it maps to; Transport for a packet that is not 0xB001.
+LoginError ParseLoginResult(const silkroad::net::Packet &packet);
+
 // The service-manager console's session with the GlobalManager: security handshake, operator
 // login, keep-alive, the shard relay, and "massive" (0x600D) reassembly. Plugin codecs sit on top
 // of Send / SendToShard / On. One thread pumps; Send may be called from any thread.
