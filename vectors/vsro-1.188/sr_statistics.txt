@@ -1,0 +1,940 @@
+# SR_Statistics vectors, game build vsro-1.188. Format: see ../README.md.
+# build: vsro-1.188
+#
+# The statistics browser: the shard-relayed inner report request (0x4005), its answer (0x8005)
+# and the GlobalManager relay failure (0xB203). c2s cases are checked by building the message
+# from the fields, s2c cases by decoding the body.
+#
+# kind = query        direction = c2s, opcode_u16, kind_u8, distribution_u8, flag_u8,
+#                     resolution_u8, date1 and date2 (plain text, "-" = empty), result
+#                     (ok | refused) and for ok body. flag_u8 is the trailing byte of kinds 3,
+#                     4, 5, 7 and 10; when flag is absent the builder writes the kind value.
+#                     The request is [u8 kind] then: kind 2 [u8 distribution]; kind 3
+#                     [str date1][u8 flag]; kinds 4, 5, 7, 10 [u8 flag]; kind 8
+#                     [str date1][str date2]; kind 0xD [u8 resolution][str date1][str date2];
+#                     every other kind nothing. A date over the u16 prefix gives no message.
+# kind = report       direction = s2c, opcode_u16, body, result, and for ok result_u8,
+#                     error_code_u8, has_kind (0 | 1), report_kind_u8, rows (decimal), and per
+#                     row N: rN_name, rN_detail and rN_raw (bytes). The body is [u8 result];
+#                     for result 2 one [u8 error code]; otherwise [u8 kind], then [u8 more] and
+#                     per row the kind record and the next continuation byte, until zero.
+# kind = relay_error  direction = s2c, opcode_u16, body, result, and for ok body_id_u16 and
+#                     inner_opcode_u16. The body is [u8 02][u16 body id][u16 inner opcode].
+# kind = record_size  record_kind_u8, size_u32: the fixed record size of the kind (0 = no case).
+# kind = constant     name and value_u32.
+#
+# Byte sources: the query bodies of the C++ test of this plugin where it has them (kind 1, 2,
+# 3, 4, 5, 7, 8, 10, 0xD, the default trailing byte, the uncased kinds and the oversize
+# date); the other query bodies and the report bodies follow the documented per-kind layout
+# and record size by hand. The record bodies of kinds 1, 2, 3, 4, 0xD and 0x19 and every
+# truncation are the C++ test bodies; kinds 5, 6, 7, 8, 9, 10 and 0xB are the same layout
+# with a readable name. No capture is used.
+
+case query_gold_kind
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 01
+result = ok
+body = 01
+end
+
+case query_level_distribution
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 02
+distribution_u8 = 7f
+result = ok
+body = 027f
+end
+
+case query_level_distribution_zero
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 02
+distribution_u8 = 00
+result = ok
+body = 0200
+end
+
+case query_last_logout
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 03
+flag_u8 = 02
+date1 = 2026-01-01
+result = ok
+body = 030a00323032362d30312d303102
+end
+
+case query_last_logout_default_flag
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 03
+date1 = a
+result = ok
+body = 0301006103
+end
+
+case query_level_ranking
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 04
+flag_u8 = 02
+result = ok
+body = 0402
+end
+
+case query_level_ranking_default_flag
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 04
+result = ok
+body = 0404
+end
+
+case query_gold_by_level_bound
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 05
+flag_u8 = 02
+result = ok
+body = 0502
+end
+
+case query_char_gold_ranking
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 07
+flag_u8 = 02
+result = ok
+body = 0702
+end
+
+case query_user_gold_ranking
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 0a
+flag_u8 = 02
+result = ok
+body = 0a02
+end
+
+case query_user_gold_ranking_default_flag
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 0a
+result = ok
+body = 0a0a
+end
+
+case query_cash_item_ranking
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 08
+date1 = a
+date2 = b
+result = ok
+body = 08010061010062
+end
+
+case query_gold_increment_by_trade
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 0d
+resolution_u8 = 3c
+date1 = a
+date2 = b
+result = ok
+body = 0d3c010061010062
+end
+
+case query_date_empty_kind8
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 08
+date1 = 
+date2 = 
+result = ok
+body = 0800000000
+end
+
+case query_date_empty_kind3
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 03
+date1 = 
+result = ok
+body = 03000003
+end
+
+case query_uncased_guild
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 06
+flag_u8 = 09
+result = ok
+body = 06
+end
+
+case query_uncased_char_type
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 09
+flag_u8 = 09
+result = ok
+body = 09
+end
+
+case query_uncased_trijob
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 0b
+flag_u8 = 09
+result = ok
+body = 0b
+end
+
+case query_uncased_training_camp
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 19
+flag_u8 = 09
+result = ok
+body = 19
+end
+
+case query_uncased_0c
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 0c
+flag_u8 = 09
+result = ok
+body = 0c
+end
+
+case query_uncased_ff
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = ff
+flag_u8 = 09
+result = ok
+body = ff
+end
+
+case query_date1_past_u16
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 03
+date1 = repeat:a:65536
+result = refused
+end
+
+case query_date2_past_u16
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 08
+date1 = a
+date2 = repeat:a:65536
+result = refused
+end
+
+case query_date1_past_u16_kind_d
+kind = query
+direction = c2s
+opcode_u16 = 4005
+kind_u8 = 0d
+resolution_u8 = 0a
+date1 = repeat:a:65536
+date2 = b
+result = refused
+end
+
+case report_gold_amount_one
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 0101011100000000000000220000000000000000
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 01
+rows = 1
+r0_name = -
+r0_detail = -
+r0_raw = 11000000000000002200000000000000
+end
+
+case report_last_logout
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010301426f6200000000000000000000000000717569657400000000000000000000000102030405060708090a00
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 03
+rows = 1
+r0_name = 426f62
+r0_detail = 7175696574
+r0_raw = 426f6200000000000000000000000000717569657400000000000000000000000102030405060708090a
+end
+
+case report_level_ranking
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010401546f70506c61796572000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 04
+rows = 1
+r0_name = 546f70506c61796572
+r0_detail = -
+r0_raw = 546f70506c617965720000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+end
+
+case report_training_camp
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 0119010700000043616d700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 19
+rows = 1
+r0_name = 43616d70
+r0_detail = -
+r0_raw = 0700000043616d7000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+end
+
+case report_gold_increment
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010d01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 0d
+rows = 1
+r0_name = -
+r0_detail = -
+r0_raw = 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+end
+
+case report_guild
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 0106014775696c6441000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 06
+rows = 1
+r0_name = 4775696c6441
+r0_detail = -
+r0_raw = 4775696c64410000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+end
+
+case report_gold_by_level_bound
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 0105015500000000000000000000000000000000000000000000
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 05
+rows = 1
+r0_name = -
+r0_detail = -
+r0_raw = 55000000000000000000000000000000000000000000
+end
+
+case report_char_gold_ranking
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 01070152696368000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 07
+rows = 1
+r0_name = 52696368
+r0_detail = -
+r0_raw = 526963680000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+end
+
+case report_user_gold_ranking
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010a015573657241000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 0a
+rows = 1
+r0_name = 5573657241
+r0_detail = -
+r0_raw = 55736572410000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+end
+
+case report_cash_item
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010801000000000000000000
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 08
+rows = 1
+r0_name = -
+r0_detail = -
+r0_raw = 0000000000000000
+end
+
+case report_char_type
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010901010101010101010100
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 09
+rows = 1
+r0_name = -
+r0_detail = -
+r0_raw = 0101010101010101
+end
+
+case report_trijob
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010b0142000000000000000000
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 0b
+rows = 1
+r0_name = -
+r0_detail = -
+r0_raw = 420000000000000000
+end
+
+case report_level_distribution_two
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 0102010101010101010102020202020200
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 02
+rows = 2
+r0_name = -
+r0_detail = -
+r0_raw = 010101010101
+r1_name = -
+r1_detail = -
+r1_raw = 020202020202
+end
+
+case report_level_ranking_empty_name
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010401000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 04
+rows = 1
+r0_name = -
+r0_detail = -
+r0_raw = 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+end
+
+case report_uncased
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010c
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 0c
+rows = 0
+end
+
+case report_uncased_trailing
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010caabb
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 0c
+rows = 0
+end
+
+case report_trailing_after_flag
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 01010111000000000000002200000000000000009998
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 01
+rows = 1
+r0_name = -
+r0_detail = -
+r0_raw = 11000000000000002200000000000000
+end
+
+case report_empty_list
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010600
+result = ok
+result_u8 = 01
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 06
+rows = 0
+end
+
+case report_result_zero
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 000100
+result = ok
+result_u8 = 00
+error_code_u8 = 00
+has_kind = 1
+report_kind_u8 = 01
+rows = 0
+end
+
+case report_failure
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 0205
+result = ok
+result_u8 = 02
+error_code_u8 = 05
+has_kind = 0
+report_kind_u8 = 00
+rows = 0
+end
+
+case report_failure_trailing
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 0205aa
+result = ok
+result_u8 = 02
+error_code_u8 = 05
+has_kind = 0
+report_kind_u8 = 00
+rows = 0
+end
+
+case report_cut_empty
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = -
+result = refused
+end
+
+case report_cut_failure_code
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 02
+result = refused
+end
+
+case report_cut_kind
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 01
+result = refused
+end
+
+case report_cut_record_flag
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 0101
+result = refused
+end
+
+case report_cut_record_15
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010101000000000000000000000000000000
+result = refused
+end
+
+case report_cut_terminator
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 01010100000000000000000000000000000000
+result = refused
+end
+
+case report_cut_second_record
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 010201000000000000010000000000
+result = refused
+end
+
+case report_cut_kind3_record
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 0103010000000000000000000000000000000000000000000000000000000000000000000000000000000000
+result = refused
+end
+
+case report_wrong_opcode
+kind = report
+direction = s2c
+opcode_u16 = 8004
+body = 0101
+result = refused
+end
+
+case relay_error_ok
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 0234120540
+result = ok
+body_id_u16 = 1234
+inner_opcode_u16 = 4005
+end
+
+case relay_error_trailing
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 0234120540ff
+result = ok
+body_id_u16 = 1234
+inner_opcode_u16 = 4005
+end
+
+case relay_error_cut_0
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = -
+result = refused
+end
+
+case relay_error_cut_1
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 02
+result = refused
+end
+
+case relay_error_cut_2
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 0234
+result = refused
+end
+
+case relay_error_cut_3
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 023412
+result = refused
+end
+
+case relay_error_cut_4
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 02341205
+result = refused
+end
+
+case relay_error_not_failure
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 0100000000
+result = refused
+end
+
+case relay_error_wrong_opcode
+kind = relay_error
+direction = s2c
+opcode_u16 = 8005
+body = 0234120540
+result = refused
+end
+
+case record_size_gold_amount
+kind = record_size
+record_kind_u8 = 01
+size_u32 = 00000010
+end
+
+case record_size_level_distribution
+kind = record_size
+record_kind_u8 = 02
+size_u32 = 00000006
+end
+
+case record_size_last_logout
+kind = record_size
+record_kind_u8 = 03
+size_u32 = 0000002a
+end
+
+case record_size_level_ranking
+kind = record_size
+record_kind_u8 = 04
+size_u32 = 0000004a
+end
+
+case record_size_gold_by_level_bound
+kind = record_size
+record_kind_u8 = 05
+size_u32 = 00000016
+end
+
+case record_size_guild
+kind = record_size
+record_kind_u8 = 06
+size_u32 = 00000044
+end
+
+case record_size_char_gold_ranking
+kind = record_size
+record_kind_u8 = 07
+size_u32 = 00000048
+end
+
+case record_size_cash_item
+kind = record_size
+record_kind_u8 = 08
+size_u32 = 00000008
+end
+
+case record_size_char_type
+kind = record_size
+record_kind_u8 = 09
+size_u32 = 00000008
+end
+
+case record_size_user_gold_ranking
+kind = record_size
+record_kind_u8 = 0a
+size_u32 = 00000088
+end
+
+case record_size_trijob
+kind = record_size
+record_kind_u8 = 0b
+size_u32 = 00000009
+end
+
+case record_size_gold_increment
+kind = record_size
+record_kind_u8 = 0d
+size_u32 = 00000038
+end
+
+case record_size_training_camp
+kind = record_size
+record_kind_u8 = 19
+size_u32 = 00000045
+end
+
+case record_size_uncased_0c
+kind = record_size
+record_kind_u8 = 0c
+size_u32 = 00000000
+end
+
+case record_size_uncased_zero
+kind = record_size
+record_kind_u8 = 00
+size_u32 = 00000000
+end
+
+case record_size_uncased_ff
+kind = record_size
+record_kind_u8 = ff
+size_u32 = 00000000
+end
+
+case constant_op_report
+kind = constant
+name = op_report
+value_u32 = 00004005
+end
+
+case constant_op_report_result
+kind = constant
+name = op_report_result
+value_u32 = 00008005
+end
+
+case constant_op_relay_error
+kind = constant
+name = op_relay_error
+value_u32 = 0000b203
+end
+
+case constant_report_failure
+kind = constant
+name = report_failure
+value_u32 = 00000002
+end
+
+case constant_kind_gold_amount
+kind = constant
+name = kind_gold_amount
+value_u32 = 00000001
+end
+
+case constant_kind_level_distribution
+kind = constant
+name = kind_level_distribution
+value_u32 = 00000002
+end
+
+case constant_kind_char_last_logout
+kind = constant
+name = kind_char_last_logout
+value_u32 = 00000003
+end
+
+case constant_kind_level_ranking
+kind = constant
+name = kind_level_ranking
+value_u32 = 00000004
+end
+
+case constant_kind_gold_by_level_bound
+kind = constant
+name = kind_gold_by_level_bound
+value_u32 = 00000005
+end
+
+case constant_kind_guild
+kind = constant
+name = kind_guild
+value_u32 = 00000006
+end
+
+case constant_kind_char_gold_ranking
+kind = constant
+name = kind_char_gold_ranking
+value_u32 = 00000007
+end
+
+case constant_kind_cash_item_ranking
+kind = constant
+name = kind_cash_item_ranking
+value_u32 = 00000008
+end
+
+case constant_kind_char_type_distribution
+kind = constant
+name = kind_char_type_distribution
+value_u32 = 00000009
+end
+
+case constant_kind_user_gold_ranking
+kind = constant
+name = kind_user_gold_ranking
+value_u32 = 0000000a
+end
+
+case constant_kind_current_trijob_rewards
+kind = constant
+name = kind_current_trijob_rewards
+value_u32 = 0000000b
+end
+
+case constant_kind_gold_increment_by_trade
+kind = constant
+name = kind_gold_increment_by_trade
+value_u32 = 0000000d
+end
+
+case constant_kind_training_camp_ranking
+kind = constant
+name = kind_training_camp_ranking
+value_u32 = 00000019
+end

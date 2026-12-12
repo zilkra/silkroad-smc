@@ -6,6 +6,7 @@
 #include "silkroad/smc/plugins/concurrent_user_log.h"
 #include "silkroad/smc/plugins/notice.h"
 #include "silkroad/smc/plugins/sr_notice.h"
+#include "silkroad/smc/plugins/sr_statistics.h"
 #include "silkroad/smc/plugins/sr_user_data.h"
 #include "silkroad/smc/plugins/sr_user_edit.h"
 #include "silkroad/smc/plugins/sr_user_log.h"
@@ -1243,6 +1244,81 @@ void SrUserEditCase(const Case &c) {
     }
 }
 
+// SR_Statistics: the report key request (0x4005), the 0x8005 answer with its fixed-size records, the
+// 0xB203 relay failure and the per-kind record sizes.
+void SrStatisticsCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "query") {
+        silkroad::smc::sr_statistics::StatisticsQuery q;
+        q.kind = static_cast<uint8_t>(v.Num("kind_u8"));
+        if (v.Has("distribution_u8")) q.distribution = static_cast<uint8_t>(v.Num("distribution_u8"));
+        if (v.Has("flag_u8")) q.flag = static_cast<uint8_t>(v.Num("flag_u8"));
+        if (v.Has("resolution_u8")) q.resolution = static_cast<uint8_t>(v.Num("resolution_u8"));
+        if (v.Has("date1")) q.date1 = v.Str("date1");
+        if (v.Has("date2")) q.date2 = v.Str("date2");
+        CheckBuilt(v, silkroad::smc::sr_statistics::BuildStatisticsQuery(q));
+    } else if (kind == "report") {
+        silkroad::smc::sr_statistics::ReportResult r;
+        const bool ok = silkroad::smc::sr_statistics::ParseReport(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("error_code_u8", r.error_code, v.Num("error_code_u8"));
+            v.Same("has_kind", r.has_kind ? "1" : "0", v.Raw("has_kind"));
+            v.SameNum("report_kind_u8", r.kind, v.Num("report_kind_u8"));
+            v.SameNum("rows", static_cast<unsigned>(r.rows.size()), v.Dec("rows"));
+            for (size_t i = 0; i < r.rows.size() && i < v.Dec("rows"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                v.SameBytes((p + "name").c_str(), Bytes(r.rows[i].name.begin(), r.rows[i].name.end()), v.Hex(p + "name"));
+                v.SameBytes((p + "detail").c_str(), Bytes(r.rows[i].detail.begin(), r.rows[i].detail.end()),
+                            v.Hex(p + "detail"));
+                v.SameBytes((p + "raw").c_str(), r.rows[i].bytes, v.Hex(p + "raw"));
+            }
+        }
+    } else if (kind == "record_size") {
+        v.SameNum("size_u32", static_cast<unsigned>(silkroad::smc::sr_statistics::RecordSize(
+                                      static_cast<uint8_t>(v.Num("record_kind_u8")))),
+                  v.Num("size_u32"));
+    } else if (kind == "relay_error") {
+        silkroad::smc::sr_statistics::RelayError r;
+        const bool ok = silkroad::smc::sr_statistics::ParseRelayError(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("body_id_u16", r.body_id, v.Num("body_id_u16"));
+            v.SameNum("inner_opcode_u16", r.opcode, v.Num("inner_opcode_u16"));
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "op_report") value = silkroad::smc::sr_statistics::kOpReport;
+        else if (name == "op_report_result") value = silkroad::smc::sr_statistics::kOpReportResult;
+        else if (name == "op_relay_error") value = silkroad::smc::sr_statistics::kOpRelayError;
+        else if (name == "report_failure") value = 2u;
+        else if (name == "kind_gold_amount") value = silkroad::smc::sr_statistics::kKindGoldAmount;
+        else if (name == "kind_level_distribution") value = silkroad::smc::sr_statistics::kKindLevelDistribution;
+        else if (name == "kind_char_last_logout") value = silkroad::smc::sr_statistics::kKindCharLastLogout;
+        else if (name == "kind_level_ranking") value = silkroad::smc::sr_statistics::kKindLevelRanking;
+        else if (name == "kind_gold_by_level_bound") value = silkroad::smc::sr_statistics::kKindGoldByLevelBound;
+        else if (name == "kind_guild") value = silkroad::smc::sr_statistics::kKindGuild;
+        else if (name == "kind_char_gold_ranking") value = silkroad::smc::sr_statistics::kKindCharGoldRanking;
+        else if (name == "kind_cash_item_ranking") value = silkroad::smc::sr_statistics::kKindCashItemRanking;
+        else if (name == "kind_char_type_distribution") value = silkroad::smc::sr_statistics::kKindCharTypeDistribution;
+        else if (name == "kind_user_gold_ranking") value = silkroad::smc::sr_statistics::kKindUserGoldRanking;
+        else if (name == "kind_current_trijob_rewards") value = silkroad::smc::sr_statistics::kKindCurrentTrijobRewards;
+        else if (name == "kind_gold_increment_by_trade") value = silkroad::smc::sr_statistics::kKindGoldIncrementByTrade;
+        else if (name == "kind_training_camp_ranking") value = silkroad::smc::sr_statistics::kKindTrainingCampRanking;
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
 // A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
 void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
     const std::vector<Case> cases = Load(file);
@@ -1269,6 +1345,7 @@ int run_smc_vectors_tests() {
     RunFile("concurrent_user_log.txt", 21, ConcurrentUserLogCase);
     RunFile("sr_user_punishment.txt", 84, SrUserPunishmentCase);
     RunFile("sr_user_edit.txt", 48, SrUserEditCase);
+    RunFile("sr_statistics.txt", 96, SrStatisticsCase);
     RunFile("sr_user_log.txt", 241, SrUserLogCase);
     RunFile("sr_user_data.txt", 476, SrUserDataCase);
     if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
