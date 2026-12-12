@@ -6,6 +6,38 @@ All notable changes to silkroad-smc are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+### Changed
+
+- **Breaking:** new folder layout. The C++ code is in `cpp/` (`include/silkroad/smc/`, `src/`, `app/`, `tests/`) next to
+  `dotnet/`. Build with `cmake -S cpp -B build`.
+- **Breaking:** the C++ namespace is `silkroad::smc`, the headers are included as `"silkroad/smc/link.h"`, and the CMake
+  target is `silkroad::smc`. The console and the tests are only built when this is the top-level project.
+- **Breaking:** .NET: a user name or password outside ASCII needs `SmcSessionOptions.CredentialEncoding`. It was hashed as
+  UTF-8 before, which does not match an account that was created with another code page.
+- The library reports through the log hook of silkroad-net. `smc` prints its warnings to stderr.
+- `smc` exits with 2 for every wrong argument, also when it finds the mistake after the login.
+- silkroad-net is updated to v0.1.1.
+
+### Fixed
+
+- `smc` accepts `--page7` (`sr-user-data char-item`), `--marker` (`sr-user-log game`) and, after `--`, texts that start with
+  dashes.
+- `smc` refuses a `'` in the arguments of a read command, because the server puts the text in a database command.
+- With `--json`, every failure is JSON.
+- `launch`, `shutdown`, `kill`, `set-service-type` and `refresh-article` report success only when the server says so.
+- `module-patch upload` no longer stops after 10 seconds while the server is still working, and never serves one file under
+  the id of another.
+- `sr-notice send` says at once when no server has the body id.
+- `user-control watch` and `cas events` fail when the connection is lost.
+- Control characters above 0x7F in server text are escaped in the plain output.
+- An unknown option such as `--pass=...` is named in the error without its value.
+- .NET: a cancelled login no longer sends the credentials when the server answers late.
+- .NET: `SendAsync` refuses an empty packet, a transport that throws during the login gives `LoginError.Transport`, and
+  infinite timeouts work.
+- Reconnecting closes the old socket, and closing a connection wakes a waiting read on Linux (silkroad-net).
+
 ## [0.4.0] - 2026-12-12
 
 ### Added
@@ -96,6 +128,7 @@ First public release.
 - Windows and Linux support.
 - A manifest of the retail files by hash, a contribution guide and a manual CI workflow.
 
+[0.5.0]: https://github.com/zilkra/silkroad-smc/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/zilkra/silkroad-smc/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/zilkra/silkroad-smc/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/zilkra/silkroad-smc/compare/v0.1.0...v0.2.0
