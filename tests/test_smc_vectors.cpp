@@ -3,6 +3,7 @@
 // s2c cases decode the body and compare every field.
 #include "check.h"
 #include "smc/link.h"
+#include "smc/plugins/sr_notice.h"
 #include "smc/plugins/user_control.h"
 
 #include <cstdint>
@@ -320,6 +321,39 @@ void UserControlCase(const Case &c) {
     }
 }
 
+void SrNoticeCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    if (kind == "request") {
+        const std::string m = v.Raw("message");
+        if (m == "send_notice") CheckBuilt(v, smc::sr_notice::BuildSendNotice(v.Str("text")));
+        else Fail(v.Where(), "unknown message '" + m + "'");
+    } else if (kind == "send_result") {
+        smc::sr_notice::SendNoticeResult r;
+        std::string why;
+        const bool ok = smc::sr_notice::ParseSendNoticeResult(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("shard_u16", r.shard_id, v.Num("shard_u16"));
+            v.SameBytes("text", Bytes(r.text.begin(), r.text.end()), v.Hex("text"));
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "inner_send_notice") value = smc::sr_notice::kInnerSendNotice;
+        else if (name == "send_notice_result") value = smc::sr_notice::kOpSendNoticeResult;
+        else if (name == "max_notice_bytes") value = static_cast<unsigned>(smc::sr_notice::kMaxNoticeBytes);
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
 // A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
 void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
     const std::vector<Case> cases = Load(file);
@@ -341,6 +375,7 @@ int run_smc_vectors_tests() {
     const int before = check::g_failures;
     RunFile("session.txt", 53, SessionCase);
     RunFile("usercontrol.txt", 44, UserControlCase);
+    RunFile("sr_notice.txt", 21, SrNoticeCase);
     if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
     return 0;
 }

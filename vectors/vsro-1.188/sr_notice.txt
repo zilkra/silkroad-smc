@@ -1,0 +1,215 @@
+# SR_Notice vectors, game build vsro-1.188. Format: see ../README.md.
+# build: vsro-1.188
+#
+# The notice sender: a relayed 0x4004 send-notice request and the 0x8004 answer of one shard.
+# c2s cases are checked by building the message from the fields, s2c cases by decoding the body.
+#
+# kind = request        direction = c2s, message (send_notice), opcode_u16, text (plain text,
+#                       '-' = empty), result (ok | refused), and for ok body: [u16 len][text].
+#                       The console enforces the 200 byte notice limit; the codec does not, so a
+#                       longer text is still built (the CLI refuses it before calling the builder).
+# kind = send_result    direction = s2c, opcode_u16, body, result (ok | refused), and for ok
+#                       result_u8 (first body byte), shard_u16 (the two bytes after it) and text
+#                       (raw bytes, '-' = empty) when result_u8 is 1. A u16 text length past the
+#                       end of the body is clamped to the bytes that are there; bytes after the
+#                       text are ignored.
+# kind = constant       name (inner_send_notice | send_notice_result | max_notice_bytes) and
+#                       value_u32: one exported constant.
+#
+# Byte sources: send_notice_hi, send_notice_at_limit and result_success are the golden bytes of the
+# C++ test; result_success_clamped_text, the truncations and the trailing-byte cases are the
+# C++ test's bodies; every other body was worked out from the builder and reader layout by hand
+# and is reproduced by both implementations.
+
+case constant_inner_send_notice
+kind = constant
+name = inner_send_notice
+value_u32 = 00004004
+end
+
+case constant_send_notice_result
+kind = constant
+name = send_notice_result
+value_u32 = 00008004
+end
+
+case constant_max_notice_bytes
+kind = constant
+name = max_notice_bytes
+value_u32 = 000000c8
+end
+
+case send_notice_hi
+kind = request
+direction = c2s
+message = send_notice
+opcode_u16 = 4004
+text = hi
+result = ok
+body = 02006869
+end
+
+case send_notice_empty
+kind = request
+direction = c2s
+message = send_notice
+opcode_u16 = 4004
+text = -
+result = ok
+body = 0000
+end
+
+case send_notice_at_limit
+kind = request
+direction = c2s
+message = send_notice
+opcode_u16 = 4004
+text = repeat:x:200
+result = ok
+body = c8007878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878
+end
+
+# The codec builds any text; the retail 200 byte limit is a console check, not a codec check.
+case send_notice_over_cli_limit
+kind = request
+direction = c2s
+message = send_notice
+opcode_u16 = 4004
+text = repeat:x:201
+result = ok
+body = c900787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878
+end
+
+case result_success
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 01341202006869
+result = ok
+result_u8 = 01
+shard_u16 = 1234
+text = 6869
+end
+
+case result_success_empty_text
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 0100000000
+result = ok
+result_u8 = 01
+shard_u16 = 0000
+text = -
+end
+
+# Length 9 but only three characters remain: the length is clamped, not refused.
+case result_success_clamped_text
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 0101000900616263
+result = ok
+result_u8 = 01
+shard_u16 = 0001
+text = 616263
+end
+
+case result_success_length_zero_with_tail
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 0134120000aabb
+result = ok
+result_u8 = 01
+shard_u16 = 1234
+text = -
+end
+
+case result_success_trailing_after_text
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 01341202006869ff
+result = ok
+result_u8 = 01
+shard_u16 = 1234
+text = 6869
+end
+
+case result_failure_zero
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 000200
+result = ok
+result_u8 = 00
+shard_u16 = 0002
+text = -
+end
+
+case result_failure_with_tail
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 023412aabb
+result = ok
+result_u8 = 02
+shard_u16 = 1234
+text = -
+end
+
+case result_failure_missing_shard
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 00
+result = refused
+end
+
+case result_empty_body
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = -
+result = refused
+end
+
+case result_missing_shard_low
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 01
+result = refused
+end
+
+case result_missing_shard_high
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 0134
+result = refused
+end
+
+case result_success_missing_length
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 013412
+result = refused
+end
+
+case result_success_half_length
+kind = send_result
+direction = s2c
+opcode_u16 = 8004
+body = 01341202
+result = refused
+end
+
+case result_wrong_opcode
+kind = send_result
+direction = s2c
+opcode_u16 = 4004
+body = 01341202006869
+result = refused
+end
