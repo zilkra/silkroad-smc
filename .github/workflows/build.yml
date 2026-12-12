@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Existing release tag to attach the Windows and Linux archives to (for example v0.3.0). Leave empty to only build and keep the archives as workflow artifacts."
+        description: "Existing release tag to attach the Windows and Linux archives to (for example v0.4.0). Leave empty to only build and keep the archives as workflow artifacts."
         required: false
         default: ""
         type: string

@@ -4,7 +4,7 @@
     <TargetFrameworks>netstandard2.1;net8.0</TargetFrameworks>
     <RootNamespace>Silkroad.Smc</RootNamespace>
     <AssemblyName>Silkroad.Smc</AssemblyName>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <Description>Silkroad Online Service Manager (SMC) protocol: the console session and the plugin codecs.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>

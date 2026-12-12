@@ -92,8 +92,9 @@ SR_Notice, Notice, ConcurrentUserLog, SR_UserPunishment, SR_UserLog and SR_UserD
 kept identical by the test vectors in [vectors/](vectors/README.md), which both test suites read. It builds on the
 .NET wire layer of the same `silkroad-net` submodule.
 
-The .NET session has been tested in memory only, not yet against a running server. Text passed as `string` is sent as
-UTF-8; if your server uses another code page, pass the encoded bytes to the overloads that take bytes.
+The session and all seven plugins have been run against a retail server (2026-12-12). Text outside ASCII needs an encoding:
+the game client reads text with the code page of the player's Windows, so pass that one (for example code page 1254 for
+Turkish players) to the `string` overloads, or pass the bytes.
 
 ```
 dotnet test dotnet/Silkroad.Smc.sln -c Release

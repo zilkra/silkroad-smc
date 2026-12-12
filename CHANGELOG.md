@@ -6,6 +6,28 @@ All notable changes to silkroad-smc are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
+### Added
+
+- .NET: `SmcSession.RequestFromShardAsync` sends a request to a shard's module and waits for the answer. It throws
+  `ShardRelayException` at once when the module cannot be reached.
+- .NET: `SmcSession.SendMassiveAsync` and `RequestMassiveAsync` send multi-part messages, for example punishments.
+- `docs/usage.md` explains the encoding of non-English text and the table the server's ban procedures need.
+
+### Changed
+
+- **Breaking:** the fields of the character page (`sr-user-data detail`, page 1) have their real names in C++, in .NET and
+  in the `--json` output: level, experience, gold, skill points, HP, MP, position and others. They were matched to a
+  character row of a retail server.
+- **Breaking:** .NET builders that take `string` refuse text outside ASCII unless you pass an `Encoding`. They sent UTF-8
+  before, which the game client does not read.
+- The .NET library has been run against a retail server: the session and all seven plugins.
+
+### Fixed
+
+- The character page reported the experience as the gold. The gold was in a field without a name.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
@@ -74,6 +96,7 @@ First public release.
 - Windows and Linux support.
 - A manifest of the retail files by hash, a contribution guide and a manual CI workflow.
 
+[0.4.0]: https://github.com/zilkra/silkroad-smc/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/zilkra/silkroad-smc/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/zilkra/silkroad-smc/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/zilkra/silkroad-smc/releases/tag/v0.1.0
