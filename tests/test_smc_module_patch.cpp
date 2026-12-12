@@ -409,7 +409,7 @@ void SetEnv(const char *key, const char *value) {
 
 int Run(const std::vector<std::string> &words, std::string &text) {
     std::vector<std::string> store = words;
-    store.insert(store.begin(), "SmcConsole");
+    store.insert(store.begin(), "smc");
     std::vector<char *> argv;
     for (std::string &word : store) argv.push_back(word.data());
     std::ostringstream out;

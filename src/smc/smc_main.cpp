@@ -1,4 +1,4 @@
-// SmcConsole.exe: command-line front end of our own service-manager console. See smc/cli.h.
+// smc: command-line front end of our own service-manager console. See smc/cli.h.
 #include "smc/cli.h"
 #include "smc/plugins/concurrent_user_log.h"
 #include "smc/plugins/concurrent_user_log_verbs.h"

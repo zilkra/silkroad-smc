@@ -76,7 +76,7 @@ The opaque rows keep the body verbatim and never reject a length. The GlobalMana
 `{01...}` / `{02...}`; the verbs print the bytes and a `verdict` read from
 that shape, which is the peer's, not the console's.
 
-## CLI verbs (`SmcConsole … server-control <verb>`)
+## CLI verbs (`smc … server-control <verb>`)
 
 Read: `faculty <node>`, `perf <machine-node>`, `shard-services`, `topology` (waits for the `0x2005` push),
 `suspect-show <shard-body-id>`. Write (need `--yes`): `launch`, `shutdown`, `kill` (forced), `start-service`,

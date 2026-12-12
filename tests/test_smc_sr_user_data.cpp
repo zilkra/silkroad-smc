@@ -481,7 +481,7 @@ int RunUserDataCli(const std::vector<std::string> &tail, size_t &sent_bytes, std
 #else
     setenv("SMC_TEST_PASS", "pw", 1);
 #endif
-    std::vector<std::string> words = {"SmcConsole", "--gm", "127.0.0.1:1", "--user", "op", "--pass-env",
+    std::vector<std::string> words = {"smc", "--gm", "127.0.0.1:1", "--user", "op", "--pass-env",
                                       "SMC_TEST_PASS"};
     words.insert(words.end(), tail.begin(), tail.end());
     std::vector<char *> argv;

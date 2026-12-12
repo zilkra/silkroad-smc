@@ -42,8 +42,8 @@ std::vector<std::string> Positional(const std::vector<std::string> &args) {
 }
 
 void PrintUsage(std::ostream &out) {
-    out << "usage: SmcConsole module-patch versions [--json]\n"
-           "       SmcConsole module-patch upload <first-byte-module-key 0-255> <second-byte-menu-choice 0-255> <file> "
+    out << "usage: smc module-patch versions [--json]\n"
+           "       smc module-patch upload <first-byte-module-key 0-255> <second-byte-menu-choice 0-255> <file> "
            "[--json]\n"
            "         CAPTURE_GATED: the two byte meanings come from ModulePatch.dll (call site) and :4239 "
            "(0xb104 compare), not a capture\n"

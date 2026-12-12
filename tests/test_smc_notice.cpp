@@ -202,7 +202,7 @@ void test_notice_parse_write_results() {
 }
 
 void test_notice_list_reports_a_dead_link() {
-    smc::notice::RegisterNoticeVerbs();   // SmcConsole's main does this; tests.exe has no main
+    smc::notice::RegisterNoticeVerbs();   // smc's main does this; tests.exe has no main
     struct DeadTransport : silkroad::net::ByteTransport {
         bool SendAll(const uint8_t *, int) override { return true; }
         bool RecvAll(uint8_t *, int) override { return false; }
@@ -218,7 +218,7 @@ void test_notice_list_reports_a_dead_link() {
         return body(link);
     });
     SetEnv("SMC_TEST_PASS", "pw");
-    std::vector<std::string> words = {"SmcConsole", "--gm", "127.0.0.1:1", "--user", "op", "--pass-env",
+    std::vector<std::string> words = {"smc", "--gm", "127.0.0.1:1", "--user", "op", "--pass-env",
                                       "SMC_TEST_PASS", "notice", "list"};
     std::vector<char *> argv;
     for (auto &w : words) argv.push_back(w.data());

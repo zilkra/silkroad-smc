@@ -31,7 +31,7 @@ inline bool HasFlag(const std::vector<std::string> &args, const std::string &fla
     return false;
 }
 
-// SmcConsole --gm <host:port> --user <u> --pass-env <VAR> <plugin> <verb> [args] [--yes] [--json]
+// smc --gm <host:port> --user <u> --pass-env <VAR> <plugin> <verb> [args] [--yes] [--json]
 // Exit: 0 success, 1 runtime/protocol failure (login refused, timeout, verb failure), 2 usage error (a verb
 // returns 2 for a bad argument; --json output of such a failure is rewritten to the Fail JSON shape).
 int RunCli(int argc, char **argv, std::ostream &out);

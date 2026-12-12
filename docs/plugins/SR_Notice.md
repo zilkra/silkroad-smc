@@ -68,7 +68,7 @@ Label: accepted by retail server.
 
 | Request | Answer | Finding |
 |---|---|---|
-| `0x7203` -> body 7, inner `0x4004`, `[u16 len]"T20_LIVE_CHECK notice"` | `0xb203 {01, 0x8004, 01, 03 00, [u16 len]text}` | The shard answers `0x8004` with result 1, **shard id `3`** (not the relay body id 7) and the notice text echoed. Open question 1 is settled for this field: the u16 in `0x8004` is the shard id. `SmcConsole` used to drop the answer because it compared that u16 with the body id it had sent; it now takes the first `0x8004`. |
+| `0x7203` -> body 7, inner `0x4004`, `[u16 len]"T20_LIVE_CHECK notice"` | `0xb203 {01, 0x8004, 01, 03 00, [u16 len]text}` | The shard answers `0x8004` with result 1, **shard id `3`** (not the relay body id 7) and the notice text echoed. Open question 1 is settled for this field: the u16 in `0x8004` is the shard id. `smc` used to drop the answer because it compared that u16 with the body id it had sent; it now takes the first `0x8004`. |
 
 
 ## Open questions

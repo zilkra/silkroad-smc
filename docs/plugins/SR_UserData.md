@@ -120,7 +120,7 @@ Label: accepted by retail server (the shard on the test server answered; no byte
 
 
 * `0x4001` history by serial is answered by the shard with **`0x8001 {02, 07}`** inside `0xb203` for a serial it does not
-  know. The plugin has no `0x8001` handler (open question 3 below), so retail SMC ignores this answer. `SmcConsole`
+  know. The plugin has no `0x8001` handler (open question 3 below), so retail SMC ignores this answer. `smc`
   now waits for it and prints "history request failed, error code 7" instead of timing out.
 * `0x4002` page request: page 0 -> `0x8002 {02, 0b}` (error 11), pages 1, 2, 3 -> data for an existing character
   (page 1 = the user/character page, 2 and 3 undecoded payloads of 356 and 2552 bytes).

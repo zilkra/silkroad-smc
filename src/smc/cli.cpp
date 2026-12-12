@@ -2,6 +2,7 @@
 
 #include "silkroad/net/connector.h"
 #include "smc/text_safe.h"
+#include "smc/version.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -211,8 +212,33 @@ void RegisterBuiltins() {
 int Usage(std::ostream &out, const std::string &why, bool json, const char *plugin = "", const char *verb = "") {
     if (json) return Fail(out, true, plugin, verb, why.empty() ? "usage" : why, 2);
     if (!why.empty()) out << "error: " << why << "\n";
-    out << "usage: SmcConsole --gm <host:port> --user <u> --pass-env <VAR> <plugin> <verb> [args] [--yes] [--json]\n";
+    out << "usage: smc --gm <host:port> --user <u> --pass-env <VAR> <plugin> <verb> [args] [--yes] [--json]\n"
+           "       smc help                  list every plugin and verb\n"
+           "       smc <plugin> help         list the verbs of one plugin\n"
+           "       smc --version\n";
     return 2;
+}
+
+// `smc help`: every plugin with its verbs. Verbs that change server state are marked (write).
+void PrintHelp(std::ostream &out) {
+    out << "usage: smc --gm <host:port> --user <u> --pass-env <VAR> <plugin> <verb> [args] [--yes] [--json]\n"
+           "A verb marked (write) changes server state and is refused unless --yes is given.\n"
+           "Run `smc <plugin> help` for one plugin. Arguments are listed in docs/usage.md.\n\n";
+    std::map<std::string, std::vector<const Verb *>> by_plugin;
+    for (const auto &v : Registry()) by_plugin[v.plugin].push_back(&v);
+    for (const auto &entry : by_plugin) {
+        out << entry.first << ":";
+        for (const Verb *v : entry.second) out << " " << v->name << (v->writes ? "(write)" : "");
+        out << "\n";
+    }
+}
+
+// `smc <plugin> help`: one verb per line.
+void PrintPluginHelp(std::ostream &out, const std::string &plugin) {
+    out << plugin << " verbs:\n";
+    for (const auto &v : Registry()) {
+        if (v.plugin == plugin) out << "  " << v.name << (v.writes ? "  (write: needs --yes)" : "") << "\n";
+    }
 }
 
 } // namespace
@@ -242,6 +268,16 @@ int RunCli(int argc, char **argv, std::ostream &out) {
     std::string gm, user, pass_env;
     bool yes = false, json = false;
     for (int i = 1; i < argc; ++i) if (std::string(argv[i]) == "--json") json = true;   // errors below honour it
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--version") {
+            out << "smc " << Version() << "\n";
+            return 0;
+        }
+        if (std::string(argv[i]) == "--help") {
+            PrintHelp(out);
+            return 0;
+        }
+    }
     std::vector<std::string> words;   // plugin, verb, verb args
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -259,6 +295,10 @@ int RunCli(int argc, char **argv, std::ostream &out) {
         else words.push_back(a);
     }
     if (words.empty()) return Usage(out, "missing <plugin>", json);
+    if (words[0] == "help" || words[0] == "-h") {
+        PrintHelp(out);
+        return 0;
+    }
     const std::string plugin = words[0];
     std::vector<const Verb *> of_plugin;
     for (const auto &v : Registry()) if (v.plugin == plugin) of_plugin.push_back(&v);
@@ -267,6 +307,10 @@ int RunCli(int argc, char **argv, std::ostream &out) {
         std::map<std::string, int> seen;
         for (const auto &v : Registry()) if (!seen[v.plugin]++) why += " " + v.plugin;
         return Fail(out, json, plugin.c_str(), "", why, 2);
+    }
+    if (words.size() == 2 && words[1] == "help") {
+        PrintPluginHelp(out, plugin);
+        return 0;
     }
     if (words.size() < 2) {
         std::string why = "missing <verb> for plugin '" + plugin + "'. verbs:";

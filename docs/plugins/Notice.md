@@ -43,7 +43,7 @@ It is a DB front-end: three small write requests and one list answer.
 |---|---|---|
 | `0x7207` | `0xb207` | handler registered at Notice.dll |
 | `0x7209` | `0xb209` (CAPTURE_GATED; `0xb208` also accepted) | by the 7xxx->bxxx rule edit 0x7209 -> 0xb209; the export registers `0xb208` -> label and `0xb209` -> label with no bodies, so the pairing is not fixed |
-| `0x7208` | `0xb208` (CAPTURE_GATED; `0xb209` also accepted) | by the 7xxx->bxxx rule delete 0x7208 -> 0xb208 (earlier revisions had edit/delete swapped); SmcConsole waits for either |
+| `0x7208` | `0xb208` (CAPTURE_GATED; `0xb209` also accepted) | by the 7xxx->bxxx rule delete 0x7208 -> 0xb208 (earlier revisions had edit/delete swapped); smc waits for either |
 | (`0x7206` — not found in this export) | `0xb206` | the list answer has a handler but no send with `0x7206` exists in this DLL, so the list request is issued from outside it (open question) |
 
 Result codes: only the list answer has a decoded result byte — `2` means the article query failed
@@ -91,7 +91,7 @@ Still CAPTURE_GATED: the meaning of `flag` and of the 16-byte EditDate in list r
    were not decompiled.
 
 
-Parser policy (fix round 1): retail reads only what each handler consumes, so SmcConsole accepts trailing
+Parser policy (fix round 1): retail reads only what each handler consumes, so smc accepts trailing
 bytes after the list and after every answer. The three write-answer bodies are not in the export; the parser
 accepts any body, reports `body[0]` as the result when there is one and says so ("assumed layout"). That is
 a convenience, not retail behaviour.

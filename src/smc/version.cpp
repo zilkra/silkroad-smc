@@ -3,7 +3,7 @@
 namespace smc {
 
 const char *Version() {
-    return "0.0.0";
+    return "0.2.0";
 }
 
 } // namespace smc
