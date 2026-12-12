@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using Silkroad.Net;
+using Silkroad.Smc.Plugins.Cas;
 using Silkroad.Smc.Plugins.Notice;
 using Silkroad.Smc.Plugins.ServerControl;
 using Silkroad.Smc.Plugins.SrNotice;
@@ -23,6 +24,7 @@ namespace Silkroad.Smc.Tests
             Assert.Equal("subject", Assert.Throws<ArgumentException>(() => NoticeCodec.BuildAddNotice(0, Turkish, "text")).ParamName);
             Assert.Throws<ArgumentException>(() => UserControlCodec.BuildBan(Turkish));
             Assert.Equal("name", Assert.Throws<ArgumentException>(() => ServerControlCodec.BuildShardNameChange(3, Turkish)).ParamName);
+            Assert.Equal("name", Assert.Throws<ArgumentException>(() => CasCodec.BuildCharLookup(Turkish)).ParamName);
         }
 
         [Fact]
@@ -33,6 +35,8 @@ namespace Silkroad.Smc.Tests
             Assert.Equal(new byte[] { 6, 0, 0xc5, 0x9e, 0x65, 0x68, 0x69, 0x72 }, SrNoticeCodec.BuildSendNotice(Turkish, Encoding.UTF8).Body);
             Assert.Equal(new byte[] { 3, 0, 0, 5, 0, 0xde, 0x65, 0x68, 0x69, 0x72 },
                 ServerControlCodec.BuildShardNameChange(3, Turkish, Encoding.GetEncoding(1254)).Body);
+            Assert.Equal(new byte[] { 5, 0, 0xde, 0x65, 0x68, 0x69, 0x72 },
+                CasCodec.BuildCharLookup(Turkish, Encoding.GetEncoding(1254)).Body);
         }
 
         [Fact]

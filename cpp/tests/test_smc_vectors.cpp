@@ -3,6 +3,7 @@
 // s2c cases decode the body and compare every field.
 #include "check.h"
 #include "silkroad/smc/link.h"
+#include "silkroad/smc/plugins/cas.h"
 #include "silkroad/smc/plugins/concurrent_user_log.h"
 #include "silkroad/smc/plugins/notice.h"
 #include "silkroad/smc/plugins/sr_notice.h"
@@ -30,6 +31,7 @@ typedef std::vector<uint8_t> Bytes;
 const char *const kBuild = "vsro-1.188";
 
 namespace sc = silkroad::smc::server_control;
+namespace cs = silkroad::smc::cas;
 
 struct Case {
     std::string file;
@@ -232,6 +234,26 @@ std::vector<uint32_t> U32List(const View &v, const std::string &key) {
         const size_t comma = text.find(',', start);
         const std::string item = comma == std::string::npos ? text.substr(start) : text.substr(start, comma - start);
         out.push_back(static_cast<uint32_t>(std::strtoul(item.c_str(), nullptr, 16)));
+        if (comma == std::string::npos) break;
+        start = comma + 1;
+    }
+    return out;
+}
+
+// A comma separated list of plain texts; '-' is the empty list, 'repeat:<char>:<n>' is n copies.
+std::vector<std::string> TextList(const View &v, const std::string &key) {
+    std::vector<std::string> out;
+    const std::string text = v.Raw(key);
+    if (text.empty() || text == "-") return out;
+    size_t start = 0;
+    while (true) {
+        const size_t comma = text.find(',', start);
+        const std::string item = comma == std::string::npos ? text.substr(start) : text.substr(start, comma - start);
+        if (item.compare(0, 7, "repeat:") == 0 && item.size() >= 10 && item[8] == ':') {
+            out.push_back(std::string(static_cast<size_t>(std::strtoul(item.c_str() + 9, nullptr, 10)), item[7]));
+        } else {
+            out.push_back(item);
+        }
         if (comma == std::string::npos) break;
         start = comma + 1;
     }
@@ -467,6 +489,107 @@ void ServerControlCase(const Case &c) {
             v.Same("truncated", a.truncated ? "1" : "0", v.Raw("truncated"));
             v.Same("failed", a.failed() ? "1" : "0", v.Raw("failed"));
         }
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+void CasCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "request") {
+        const std::string m = v.Raw("message");
+        if (m == "char_lookup") {
+            CheckBuilt(v, cs::BuildCharLookup(v.Str("name")));
+        } else if (m == "char_lookup_flagged") {
+            CheckBuilt(v, cs::BuildCharLookupFlagged(static_cast<uint8_t>(v.Num("flag_u8")), v.Str("name")));
+        } else if (m == "chat_session") {
+            cs::ChatSessionOp op;
+            op.op = static_cast<uint8_t>(v.Num("op_u8"));
+            op.arg = v.Num("arg_u32");
+            op.text = v.Str("text");
+            CheckBuilt(v, cs::BuildChatSessionOp(op));
+        } else if (m == "chat_log") {
+            CheckBuilt(v, cs::BuildChatLogRequest(v.Num("key_u32"), static_cast<uint16_t>(v.Num("field_u16")),
+                                                  v.Str("account"), v.Str("char")));
+        } else if (m == "search") {
+            cs::SearchRequest req;
+            req.text1 = v.Str("text1");
+            req.text2 = v.Str("text2");
+            req.flag1 = static_cast<uint8_t>(v.Num("flag1_u8"));
+            req.flag2 = static_cast<uint8_t>(v.Num("flag2_u8"));
+            req.value1 = v.Num("value1_u32");
+            req.value2 = v.Num("value2_u32");
+            req.text3 = v.Str("text3");
+            req.text4 = v.Str("text4");
+            req.text5 = v.Str("text5");
+            CheckBuilt(v, cs::BuildSearch(req));
+        } else if (m == "search_query") {
+            CheckBuilt(v, cs::BuildSearchQuery(static_cast<uint16_t>(v.Num("category_u16")),
+                                               static_cast<uint8_t>(v.Num("flag_u8")), v.Str("str1"), v.Str("str2"),
+                                               v.Str("query")));
+        } else if (m == "item_action") {
+            cs::ItemAction a;
+            a.action = static_cast<uint8_t>(v.Num("action_u8"));
+            a.cas_index = v.Num("cas_index_u32");
+            a.has_flag = v.Flag("has_flag");
+            a.flag = static_cast<uint8_t>(v.Num("flag_u8"));
+            a.strings = TextList(v, "strings");
+            CheckBuilt(v, cs::BuildItemAction(a));
+        } else if (m == "statistics") {
+            CheckBuilt(v, cs::BuildStatistics(static_cast<uint8_t>(v.Num("category_u8")), v.Str("begin"), v.Str("end")));
+        } else if (m == "list_request") {
+            CheckBuilt(v, cs::BuildListRequest());
+        } else {
+            Fail(v.Where(), "unknown message '" + m + "'");
+        }
+    } else if (kind == "relay_error") {
+        cs::RelayError a;
+        const bool ok = cs::ParseRelayError(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("body_id_u16", a.body_id, v.Num("body_id_u16"));
+            v.SameNum("inner_opcode_u16", a.opcode, v.Num("inner_opcode_u16"));
+        }
+    } else if (kind == "chat_session") {
+        cs::ChatSessionResult a;
+        const bool ok = cs::ParseChatSessionResult(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("operation_u8", a.operation, v.Num("operation_u8"));
+            v.SameNum("result_u8", a.result, v.Num("result_u8"));
+            v.Same("has_tail", a.has_tail ? "1" : "0", v.Raw("has_tail"));
+            v.SameNum("id1_u32", a.id1, v.Num("id1_u32"));
+            v.SameNum("id2_u32", a.id2, v.Num("id2_u32"));
+            v.Same("has_text", a.has_text ? "1" : "0", v.Raw("has_text"));
+            v.SameBytes("text", Bytes(a.text.begin(), a.text.end()), v.Hex("text"));
+        }
+    } else if (kind == "item_event") {
+        cs::ItemEvent a;
+        const bool ok = cs::ParseItemEvent(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("event_u8", a.event, v.Num("event_u8"));
+            v.SameNum("gmcall_id_u32", a.gmcall_id, v.Num("gmcall_id_u32"));
+            v.Same("has_text", a.has_text ? "1" : "0", v.Raw("has_text"));
+            v.SameBytes("text", Bytes(a.text.begin(), a.text.end()), v.Hex("text"));
+        }
+    } else if (kind == "raw_result") {
+        const std::string m = v.Raw("message");
+        cs::RawResult a;
+        bool ok = false;
+        if (m == "list") ok = cs::ParseListResult(Pkt(v), a, why);
+        else if (m == "statistics") ok = cs::ParseStatisticsResult(Pkt(v), a, why);
+        else if (m == "chat_log") ok = cs::ParseChatLogResult(Pkt(v), a, why);
+        else if (m == "search") ok = cs::ParseSearchResult(Pkt(v), a, why);
+        else if (m == "query_search") ok = cs::ParseQuerySearchResult(Pkt(v), a, why);
+        else if (m == "item_list") ok = cs::ParseItemList(Pkt(v), a, why);
+        else if (m == "char_lookup") ok = cs::ParseCharLookup(Pkt(v), a, why);
+        else if (m == "char_lookup_flagged") ok = cs::ParseCharLookupFlagged(Pkt(v), a, why);
+        else { Fail(v.Where(), "unknown message '" + m + "'"); return; }
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") v.SameBytes("body", a.body, v.Hex("body"));
     } else {
         Fail(v.Where(), "unknown kind '" + kind + "'");
     }
@@ -1247,6 +1370,7 @@ int run_smc_vectors_tests() {
     const int before = check::g_failures;
     RunFile("session.txt", 53, SessionCase);
     RunFile("usercontrol.txt", 44, UserControlCase);
+    RunFile("cas.txt", 80, CasCase);
     RunFile("server_control.txt", 111, ServerControlCase);
     RunFile("sr_notice.txt", 21, SrNoticeCase);
     RunFile("notice.txt", 49, NoticeCase);
