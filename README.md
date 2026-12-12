@@ -87,9 +87,13 @@ silkroad-net and are not built here.
 
 `dotnet/` holds `Silkroad.Smc`, a .NET library (netstandard2.1 and net8.0) with the same protocol: the console
 session (connect, login, keep-alive, request and answer queue) and the plugin codecs, with an async API. It is
-being ported plugin by plugin; [dotnet/PORTING.md](dotnet/PORTING.md) describes how. The C++ and the .NET code are
+being ported plugin by plugin; [dotnet/PORTING.md](dotnet/PORTING.md) describes how. Done so far: UserControl,
+SR_Notice, Notice, ConcurrentUserLog, SR_UserPunishment, SR_UserLog and SR_UserData. The C++ and the .NET code are
 kept identical by the test vectors in [vectors/](vectors/README.md), which both test suites read. It builds on the
 .NET wire layer of the same `silkroad-net` submodule.
+
+The .NET session has been tested in memory only, not yet against a running server. Text passed as `string` is sent as
+UTF-8; if your server uses another code page, pass the encoded bytes to the overloads that take bytes.
 
 ```
 dotnet test dotnet/Silkroad.Smc.sln -c Release

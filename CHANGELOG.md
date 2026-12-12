@@ -6,10 +6,23 @@ All notable changes to silkroad-smc are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
 ### Added
 
-- `Silkroad.Smc`, a .NET library with the console session and the UserControl codec, and `vectors/`, plain-text test
-  vectors per game build that the C++ and the .NET tests both read.
+- `Silkroad.Smc`, a .NET library with the console session and the codecs of seven plugins: UserControl, SR_Notice,
+  Notice, ConcurrentUserLog, SR_UserPunishment, SR_UserLog and SR_UserData. Its session has been tested in memory
+  only, not yet against a running server.
+- `vectors/`, plain-text test vectors per game build that the C++ and the .NET tests both read.
+
+### Changed
+
+- Clearer wording about the server side in the notes, the comments and the `module-patch` help text.
+- The CMake project version and the .NET library version are 0.3.0.
+
+### Fixed
+
+- `DecodeLogTimestamp` could read outside its buffer when a caller passed a very large offset.
 
 ## [0.2.0] - 2026-12-12
 
@@ -61,5 +74,6 @@ First public release.
 - Windows and Linux support.
 - A manifest of the retail files by hash, a contribution guide and a manual CI workflow.
 
+[0.3.0]: https://github.com/zilkra/silkroad-smc/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/zilkra/silkroad-smc/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/zilkra/silkroad-smc/releases/tag/v0.1.0
