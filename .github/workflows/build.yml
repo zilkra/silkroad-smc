@@ -38,6 +38,23 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
+  dotnet:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Test (net8.0)
+        run: dotnet test dotnet/Silkroad.Smc.sln -c Release
+      - name: Test (netstandard2.1 build)
+        run: dotnet test dotnet/tests/Silkroad.Smc.Tests -c Release -p:LibTfm=netstandard2.1
+
   package-windows:
     runs-on: windows-latest
     steps:

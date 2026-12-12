@@ -83,6 +83,18 @@ ctest --test-dir build --output-on-failure
 The console is built as `smc` (`smc.exe` on Windows). The wire layer's own tests are part of
 silkroad-net and are not built here.
 
+## .NET library
+
+`dotnet/` holds `Silkroad.Smc`, a .NET library (netstandard2.1 and net8.0) with the same protocol: the console
+session (connect, login, keep-alive, request and answer queue) and the plugin codecs, with an async API. It is
+being ported plugin by plugin; [dotnet/PORTING.md](dotnet/PORTING.md) describes how. The C++ and the .NET code are
+kept identical by the test vectors in [vectors/](vectors/README.md), which both test suites read. It builds on the
+.NET wire layer of the same `silkroad-net` submodule.
+
+```
+dotnet test dotnet/Silkroad.Smc.sln -c Release
+```
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE).

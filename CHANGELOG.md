@@ -4,6 +4,13 @@ All notable changes to silkroad-smc are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `Silkroad.Smc`, a .NET library with the console session and the UserControl codec, and `vectors/`, plain-text test
+  vectors per game build that the C++ and the .NET tests both read.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
