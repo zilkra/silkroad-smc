@@ -28,6 +28,7 @@ mix with another.
 | `sr_user_edit.txt` | SR_UserEdit plugin: account lookup (0x7411), relayed edits (0x4007), answers (0x8007, 0xB411), relay failure (0xB203) |
 | `sr_statistics.txt` | SR_Statistics plugin: report key (0x4005) and its answer (0x8005) per report kind, relay failure (0xB203) |
 | `sr_scheduler.txt` | SR_Scheduler plugin: requests (0x4019, 0x401A, 0x401B, 0x4020), answers (0x8019, 0x801A, 0x801B, 0x8020), relay failure (0xB203) |
+| `security.txt` | Security plugin: description requests (0x7300, 0x7301, 0x7304, 0x7305, 0x7307) and answers (0xB300, 0xB301, 0xB304, 0xB305, 0xB307), refresh push (0x3306), user requests (0x7400-0x7403) and answers (0xB400-0xB403) |
 | `sr_user_log.txt` | SR_UserLog plugin: log queries (0x400B, 0x4001, 0x4018, 0x400E, 0x7404), answers (0x800B, 0x8001, 0x8018, 0x800E, 0xB404), relay failure (0xB203) |
 | `sr_user_data.txt` | SR_UserData plugin: history, detail, nickname and page searches (inner 0x4001, 0x4002, 0x4008 and the opcode-taking searches), answers (0x8002, 0x8008, 0x800C, 0x8010), relay failure (0xB203) |
 

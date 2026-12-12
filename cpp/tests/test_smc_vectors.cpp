@@ -11,6 +11,7 @@
 #include "silkroad/smc/plugins/sr_user_data.h"
 #include "silkroad/smc/plugins/sr_user_edit.h"
 #include "silkroad/smc/plugins/sr_user_log.h"
+#include "silkroad/smc/plugins/security.h"
 #include "silkroad/smc/plugins/sr_user_punishment.h"
 #include "silkroad/smc/plugins/user_control.h"
 
@@ -1430,6 +1431,163 @@ void SrSchedulerCase(const Case &c) {
     }
 }
 
+// Security: the description and user requests, the opaque 0xB30x answers, the 0xB400 page with its 518-byte
+// records, the account answers and the 0x3306 refresh push.
+void SecurityCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "add_description") {
+        CheckBuilt(v, silkroad::smc::security::BuildAddDescription(v.Str("name"), v.Str("description")));
+    } else if (kind == "delete_description") {
+        CheckBuilt(v, silkroad::smc::security::BuildDeleteDescription(v.Num("description_id_u32")));
+    } else if (kind == "assign_description") {
+        CheckBuilt(v, silkroad::smc::security::BuildAssignDescription(static_cast<uint8_t>(v.Num("group_u8")),
+                                                             v.Num("description_id_u32")));
+    } else if (kind == "unassign_description") {
+        CheckBuilt(v, silkroad::smc::security::BuildUnassignDescription(static_cast<uint8_t>(v.Num("group_u8")),
+                                                               v.Num("description_id_u32")));
+    } else if (kind == "edit_description") {
+        CheckBuilt(v, silkroad::smc::security::BuildEditDescription(v.Num("description_id_u32"), v.Str("description")));
+    } else if (kind == "query_users") {
+        CheckBuilt(v, silkroad::smc::security::BuildQueryUsers(v.Str("query")));
+    } else if (kind == "add_user") {
+        CheckBuilt(v, silkroad::smc::security::BuildAddUser(v.Hex("record")));
+    } else if (kind == "delete_user") {
+        CheckBuilt(v, silkroad::smc::security::BuildDeleteUser(v.Num("user_id_u32")));
+    } else if (kind == "change_user") {
+        CheckBuilt(v, silkroad::smc::security::BuildChangeUser(v.Hex("record")));
+    } else if (kind == "raw_result") {
+        silkroad::smc::security::RawResult r;
+        const std::string message = v.Raw("message");
+        bool ok = false;
+        if (message == "add_description") ok = silkroad::smc::security::ParseAddDescriptionResult(Pkt(v), r, why);
+        else if (message == "delete_description") ok = silkroad::smc::security::ParseDeleteDescriptionResult(Pkt(v), r, why);
+        else if (message == "assign_description") ok = silkroad::smc::security::ParseAssignDescriptionResult(Pkt(v), r, why);
+        else if (message == "unassign_description") ok = silkroad::smc::security::ParseUnassignDescriptionResult(Pkt(v), r, why);
+        else if (message == "edit_description") ok = silkroad::smc::security::ParseEditDescriptionResult(Pkt(v), r, why);
+        else {
+            Fail(v.Where(), "unknown message '" + message + "'");
+            return;
+        }
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") v.SameBytes("body_hex", r.body, v.Hex("body_hex"));
+    } else if (kind == "description_refreshed") {
+        silkroad::smc::security::DescriptionRefreshed r;
+        const bool ok = silkroad::smc::security::ParseDescriptionRefreshed(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") v.SameNum("body_size", static_cast<unsigned>(r.body_size), v.Dec("body_size"));
+    } else if (kind == "user_list") {
+        silkroad::smc::security::UserListResult r;
+        const bool ok = silkroad::smc::security::ParseUserList(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("error_code_u8", r.error_code, v.Num("error_code_u8"));
+            v.SameNum("rows", static_cast<unsigned>(r.records.size()), v.Dec("rows"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("rows"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const silkroad::smc::security::UserRecord &rec = r.records[i];
+                v.SameNum((p + "jid_u32").c_str(), silkroad::smc::security::UserRecordId(rec), v.Num(p + "jid_u32"));
+                const std::string userId =
+                    silkroad::smc::security::UserRecordText(rec, silkroad::smc::security::kRecordUserId, 128);
+                v.SameBytes((p + "user_id").c_str(), Bytes(userId.begin(), userId.end()), v.Hex(p + "user_id"));
+                const std::string password =
+                    silkroad::smc::security::UserRecordText(rec, silkroad::smc::security::kRecordPassword, 32);
+                v.SameBytes((p + "password").c_str(), Bytes(password.begin(), password.end()), v.Hex(p + "password"));
+                const std::string name =
+                    silkroad::smc::security::UserRecordText(rec, silkroad::smc::security::kRecordName, 16);
+                v.SameBytes((p + "name").c_str(), Bytes(name.begin(), name.end()), v.Hex(p + "name"));
+                const std::string org =
+                    silkroad::smc::security::UserRecordText(rec, silkroad::smc::security::kRecordOrg, 128);
+                v.SameBytes((p + "org").c_str(), Bytes(org.begin(), org.end()), v.Hex(p + "org"));
+                const std::string role =
+                    silkroad::smc::security::UserRecordText(rec, silkroad::smc::security::kRecordRole, 128);
+                v.SameBytes((p + "role").c_str(), Bytes(role.begin(), role.end()), v.Hex(p + "role"));
+                const std::string ip = silkroad::smc::security::UserRecordText(rec, silkroad::smc::security::kRecordIp, 16);
+                v.SameBytes((p + "ip").c_str(), Bytes(ip.begin(), ip.end()), v.Hex(p + "ip"));
+                v.SameNum((p + "primary_u8").c_str(), rec.raw[silkroad::smc::security::kRecordSecPrimary],
+                          v.Num(p + "primary_u8"));
+                v.SameNum((p + "content_u8").c_str(), rec.raw[silkroad::smc::security::kRecordSecContent],
+                          v.Num(p + "content_u8"));
+            }
+        }
+    } else if (kind == "record_text") {
+        const Bytes raw = v.Hex("record");
+        if (raw.size() != silkroad::smc::security::kUserRecordSize) {
+            Fail(v.Where(), "record is not 0x206 bytes");
+            return;
+        }
+        silkroad::smc::security::UserRecord rec;
+        std::copy(raw.begin(), raw.end(), rec.raw.begin());
+        const std::string text =
+            silkroad::smc::security::UserRecordText(rec, v.Num("offset_u32"), v.Num("width_u32"));
+        v.SameBytes("text", Bytes(text.begin(), text.end()), v.Hex("text"));
+    } else if (kind == "account_result") {
+        silkroad::smc::security::AccountResult r;
+        const std::string message = v.Raw("message");
+        bool ok = false;
+        if (message == "add_user") ok = silkroad::smc::security::ParseAddUserResult(Pkt(v), r, why);
+        else if (message == "delete_user") ok = silkroad::smc::security::ParseDeleteUserResult(Pkt(v), r, why);
+        else if (message == "change_user") ok = silkroad::smc::security::ParseChangeUserResult(Pkt(v), r, why);
+        else {
+            Fail(v.Where(), "unknown message '" + message + "'");
+            return;
+        }
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("error_code_u8", r.error_code, v.Num("error_code_u8"));
+            v.Same("failed", r.failed() ? "1" : "0", v.Raw("failed"));
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "op_add_description") value = silkroad::smc::security::kOpAddDescription;
+        else if (name == "op_delete_description") value = silkroad::smc::security::kOpDeleteDescription;
+        else if (name == "op_assign_description") value = silkroad::smc::security::kOpAssignDescription;
+        else if (name == "op_unassign_description") value = silkroad::smc::security::kOpUnassignDescription;
+        else if (name == "op_edit_description") value = silkroad::smc::security::kOpEditDescription;
+        else if (name == "op_query_users") value = silkroad::smc::security::kOpQueryUsers;
+        else if (name == "op_add_user") value = silkroad::smc::security::kOpAddUser;
+        else if (name == "op_delete_user") value = silkroad::smc::security::kOpDeleteUser;
+        else if (name == "op_change_user") value = silkroad::smc::security::kOpChangeUser;
+        else if (name == "op_add_description_result") value = silkroad::smc::security::kOpAddDescriptionResult;
+        else if (name == "op_delete_description_result") value = silkroad::smc::security::kOpDeleteDescriptionResult;
+        else if (name == "op_assign_description_result") value = silkroad::smc::security::kOpAssignDescriptionResult;
+        else if (name == "op_unassign_description_result") value = silkroad::smc::security::kOpUnassignDescriptionResult;
+        else if (name == "op_edit_description_result") value = silkroad::smc::security::kOpEditDescriptionResult;
+        else if (name == "op_description_refreshed") value = silkroad::smc::security::kOpDescriptionRefreshed;
+        else if (name == "op_user_list") value = silkroad::smc::security::kOpUserList;
+        else if (name == "op_add_user_result") value = silkroad::smc::security::kOpAddUserResult;
+        else if (name == "op_delete_user_result") value = silkroad::smc::security::kOpDeleteUserResult;
+        else if (name == "op_change_user_result") value = silkroad::smc::security::kOpChangeUserResult;
+        else if (name == "result_failure") value = silkroad::smc::security::kResultFailure;
+        else if (name == "user_record_size") value = static_cast<unsigned>(silkroad::smc::security::kUserRecordSize);
+        else if (name == "record_jid") value = static_cast<unsigned>(silkroad::smc::security::kRecordJid);
+        else if (name == "record_user_id") value = static_cast<unsigned>(silkroad::smc::security::kRecordUserId);
+        else if (name == "record_password") value = static_cast<unsigned>(silkroad::smc::security::kRecordPassword);
+        else if (name == "record_name") value = static_cast<unsigned>(silkroad::smc::security::kRecordName);
+        else if (name == "record_security_string1") value = static_cast<unsigned>(silkroad::smc::security::kRecordSs1);
+        else if (name == "record_security_string2") value = static_cast<unsigned>(silkroad::smc::security::kRecordSs2);
+        else if (name == "record_organization") value = static_cast<unsigned>(silkroad::smc::security::kRecordOrg);
+        else if (name == "record_role") value = static_cast<unsigned>(silkroad::smc::security::kRecordRole);
+        else if (name == "record_primary_security") value = static_cast<unsigned>(silkroad::smc::security::kRecordSecPrimary);
+        else if (name == "record_content_security") value = static_cast<unsigned>(silkroad::smc::security::kRecordSecContent);
+        else if (name == "record_ip") value = static_cast<unsigned>(silkroad::smc::security::kRecordIp);
+        else if (name == "max_description_name") value = static_cast<unsigned>(silkroad::smc::security::kMaxDescriptionName);
+        else if (name == "max_description_text") value = static_cast<unsigned>(silkroad::smc::security::kMaxDescriptionText);
+        else if (name == "max_query_text") value = static_cast<unsigned>(silkroad::smc::security::kMaxQueryText);
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
 // A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
 void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
     const std::vector<Case> cases = Load(file);
@@ -1458,6 +1616,7 @@ int run_smc_vectors_tests() {
     RunFile("sr_user_edit.txt", 48, SrUserEditCase);
     RunFile("sr_statistics.txt", 96, SrStatisticsCase);
     RunFile("sr_scheduler.txt", 67, SrSchedulerCase);
+    RunFile("security.txt", 116, SecurityCase);
     RunFile("sr_user_log.txt", 241, SrUserLogCase);
     RunFile("sr_user_data.txt", 476, SrUserDataCase);
     if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
