@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <array>
+#include <ctime>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
@@ -187,6 +189,13 @@ bool ExplainFailure(ExchangeResult r, uint16_t want, bool json, const char *verb
     return true;
 }
 
+std::string Date16Text(const std::array<uint8_t, 16> &d) {
+    auto w = [&](size_t i) { return static_cast<unsigned>(d[2 * i] | (d[2 * i + 1] << 8)); };
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%04u-%02u-%02u %02u:%02u:%02u", w(0), w(1), w(2), w(3), w(4), w(5));
+    return buf;
+}
+
 int RunUserList(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
@@ -265,8 +274,18 @@ int RunPunishments(Link &link, const std::vector<std::string> &args, std::ostrea
         out << "],\"records\":[";
         for (size_t i = 0; i < res.records.size(); ++i) {
             if (i) out << ',';
-            out << "{\"status\":" << static_cast<unsigned>(res.records[i].status) << ",\"raw\":\""
-                << Hex(res.records[i].raw) << "\"}";
+            const PunishmentRecord &rec = res.records[i];
+            out << "{\"status\":" << static_cast<unsigned>(rec.status) << ",\"serial\":" << rec.serial_no
+                << ",\"userJid\":" << rec.user_jid << ",\"type\":" << static_cast<unsigned>(rec.block_type)
+                << ",\"executor\":" << JsonString(rec.executor) << ",\"shard\":" << rec.shard_id
+                << ",\"charName\":" << JsonString(rec.char_name) << ",\"charInfo\":" << JsonString(rec.char_info)
+                << ",\"posInfo\":" << JsonString(rec.pos_info) << ",\"guide\":" << JsonString(rec.guide)
+                << ",\"description\":" << JsonString(rec.description) << ",\"dates\":[";
+            for (size_t d = 0; d < rec.dates.size(); ++d) {
+                if (d) out << ',';
+                out << '"' << Date16Text(rec.dates[d]) << '"';
+            }
+            out << "],\"raw\":\"" << Hex(rec.raw) << "\"}";
         }
         out << "]}\n";
     } else if (!res.parsed()) {
@@ -279,7 +298,10 @@ int RunPunishments(Link &link, const std::vector<std::string> &args, std::ostrea
             if (!t.empty()) out << "  " << SafeText(t) << "\n";
         }
         for (size_t i = 0; i < res.records.size(); ++i) {
-            out << "  record " << i << ": " << PunishmentStatusText(res.records[i].status) << "\n";
+            const PunishmentRecord &rec = res.records[i];
+            out << "  record " << i << ": serial " << rec.serial_no << " type " << static_cast<unsigned>(rec.block_type)
+                << " shard " << rec.shard_id << " " << PunishmentStatusText(rec.status) << " begin "
+                << Date16Text(rec.dates[1]) << " end " << Date16Text(rec.dates[2]) << "\n";
         }
     }
     return 0;
@@ -351,11 +373,82 @@ int RunPunishmentChange(Link &link, const std::vector<std::string> &args, std::o
     } else if (res.updated()) {
         out << "successfully punishment updated\n";   // :6008
     } else {
-        out << "punishment job[" << (job == 0 ? "register" : "update") << "] is failed : " << res.b;
-        if (const char *text = PunishmentReasonText(res.reason)) out << " (" << text << ")";
-        out << "\n";
+        // The client prints the job name and the reason name (:6021); the reason byte is the server's code.
+        out << "punishment job[" << (job == 0 ? "register" : "update") << "] is failed : "
+            << PunishmentReasonText(res.reason) << " (reason " << static_cast<unsigned>(res.reason) << ")\n";
     }
     return (res.registered() || res.updated()) ? 0 : 1;
+}
+
+// lift <user-id> <serial-no>: reads the user's punishments, takes the record with that serial and sends it back
+// as an update (job 1) whose block end time is now. There is no separate lift message (see BuildLiftChange).
+int RunPunishmentLift(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    const std::string usage = "sr-user-punishment lift <user-id> <serial-no-u32>   (writes; needs --yes)";
+    std::string user_id;
+    uint32_t serial = 0;
+    if (!PickText(a, 0, usage, user_id, out)) return 2;
+    if (!PickU32(a, 1, usage, serial, out)) return 2;
+    if (user_id.empty() || user_id.size() > kMaxUserIdBytes || serial == 0) {
+        out << "error: need a user id (1..128 bytes) and a non-zero serial number\n";
+        return 1;
+    }
+    const silkroad::net::Packet query = BuildPunishmentQuery(user_id);
+    if (query.opcode == 0) return Fail(out, json, nullptr, nullptr, "the user id does not fit its u16 length prefix", 1);
+    silkroad::net::Packet listed;
+    if (ExplainFailure(Exchange(link, query, kOpPunishmentList, false, listed), kOpPunishmentList, json, "lift", out)) return 1;
+    PunishmentListResult list;
+    std::string why;
+    if (!ParsePunishmentList(listed, list, why)) {
+        return Fail(out, json, nullptr, nullptr, Cat("malformed 0xb407 answer: ", why), 1);
+    }
+    if (!list.user_found()) {
+        out << "cannot find user\n";   // :5071
+        return 1;
+    }
+    const PunishmentRecord *found = nullptr;
+    for (const PunishmentRecord &rec : list.records) {
+        if (rec.serial_no == serial) found = &rec;
+    }
+    if (!found) {
+        out << "error: the user has no punishment with serial " << serial << "\n";
+        return 1;
+    }
+    if (found->status != 0 && found->status != 2) {
+        out << "error: punishment " << serial << " is " << PunishmentStatusText(found->status) << ", nothing to lift\n";
+        return 1;
+    }
+    const std::time_t t = std::time(nullptr);
+    std::tm lt{};
+#ifdef _WIN32
+    localtime_s(&lt, &t);
+#else
+    localtime_r(&t, &lt);
+#endif
+    const std::array<uint8_t, 16> now = MakeDate16(static_cast<uint16_t>(lt.tm_year + 1900), static_cast<uint16_t>(lt.tm_mon + 1),
+                                                   static_cast<uint16_t>(lt.tm_mday), static_cast<uint16_t>(lt.tm_hour),
+                                                   static_cast<uint16_t>(lt.tm_min), static_cast<uint16_t>(lt.tm_sec));
+    const silkroad::net::Packet req = BuildPunishmentChange(BuildLiftChange(*found, now));
+    if (req.opcode == 0) return Fail(out, json, nullptr, nullptr, "a string does not fit its u16 length prefix", 1);
+    silkroad::net::Packet answer;
+    if (ExplainFailure(Exchange(link, req, kOpPunishmentResult, true, answer), kOpPunishmentResult, json, "lift", out)) return 1;
+    PunishmentResult res;
+    if (!ParsePunishmentResult(answer, res, why)) {
+        return Fail(out, json, nullptr, nullptr, Cat("malformed 0xb408 answer: ", why), 1);
+    }
+    const bool ok = res.updated();
+    if (json) {
+        out << "{\"plugin\":\"sr-user-punishment\",\"verb\":\"lift\",\"opcode\":\"0xb408\",\"a\":" << static_cast<unsigned>(res.a)
+            << ",\"b\":" << static_cast<unsigned>(res.b) << ",\"reason\":" << static_cast<unsigned>(res.reason)
+            << ",\"ok\":" << (ok ? "true" : "false") << "}\n";
+    } else if (ok) {
+        out << "punishment " << serial << " lifted (block end time set to now)\n";
+    } else {
+        out << "punishment job[update] is failed : " << PunishmentReasonText(res.reason) << " (reason "
+            << static_cast<unsigned>(res.reason) << ")\n";
+    }
+    return ok ? 0 : 1;
 }
 
 Verb Make(const std::string &name, bool writes,
@@ -389,6 +482,7 @@ void RegisterSrUserPunishmentVerbs() {
     RegisterVerb(Make("register", true, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
         return RunPunishmentChange(link, args, out, 0);
     }));
+    RegisterVerb(Make("lift", true, RunPunishmentLift));
     RegisterVerb(Make("update", true, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
         return RunPunishmentChange(link, args, out, 1);
     }));

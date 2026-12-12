@@ -4,6 +4,7 @@
 #include "check.h"
 #include "smc/plugins/sr_user_punishment.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -206,6 +207,56 @@ void test_sr_user_punishment_parse_list_string_edge() {
                    "sr_user_punishment list empty strings");
 }
 
+
+// The 0x84c record is the _Punishment row packed in column order (settled live 2026-12-12).
+void test_sr_user_punishment_record_fields() {
+    std::vector<uint8_t> rec(0x84c, 0);
+    rec[0] = 7;                               // SerialNo
+    rec[4] = 32;                              // UserJID
+    rec[8] = 1;                               // Type
+    const char *exec = "T";
+    rec[9] = static_cast<uint8_t>(exec[0]);   // Executor
+    rec[0x89] = 3;                            // Shard
+    rec[0x8b] = 'C';                          // CharName
+    rec[0x20b] = 'G';                         // Guide
+    rec[0x40b] = 'D';                         // Description
+    const auto end = smc::sr_user_punishment::MakeDate16(2026, 12, 5, 11, 0, 0);
+    std::copy(end.begin(), end.end(), rec.begin() + 0x82b);   // BlockEndTime
+    rec[0x84b] = 2;                           // Status
+    std::vector<uint8_t> body = {0x01, 0x20, 0x00, 0x00, 0x00};
+    for (int i = 0; i < 5; ++i) {
+        body.push_back(0);
+        body.push_back(0);
+    }
+    body.push_back(1);
+    body.insert(body.end(), rec.begin(), rec.end());
+    body.push_back(0);
+    smc::sr_user_punishment::PunishmentListResult r;
+    std::string why;
+    check::is_true(smc::sr_user_punishment::ParsePunishmentList(Pkt(0xb407, body), r, why) && r.records.size() == 1,
+                   "sr_user_punishment record parse");
+    if (r.records.size() != 1) return;
+    const auto &p = r.records[0];
+    check::eq_u(p.serial_no, 7u, "punishment record serial");
+    check::eq_u(p.user_jid, 32u, "punishment record jid");
+    check::eq_u(p.block_type, 1u, "punishment record type");
+    check::eq(p.executor, "T", "punishment record executor");
+    check::eq_u(p.shard_id, 3u, "punishment record shard");
+    check::eq(p.char_name, "C", "punishment record char name");
+    check::eq(p.guide, "G", "punishment record guide");
+    check::eq(p.description, "D", "punishment record description");
+    check::eq_u(p.status, 2u, "punishment record status");
+    check::is_true(p.dates[2] == end, "punishment record end time");
+    // Lifting = update (job 1) of the same record with the end time replaced.
+    const auto now = smc::sr_user_punishment::MakeDate16(2026, 12, 12, 17, 30, 0);
+    const smc::sr_user_punishment::PunishmentChange c = smc::sr_user_punishment::BuildLiftChange(p, now);
+    check::eq_u(c.job, 1u, "lift is an update");
+    check::eq_u(c.serial_no, 7u, "lift keeps the serial");
+    check::eq_u(c.user_jid, 32u, "lift keeps the jid");
+    check::eq(c.template_text, "T", "lift keeps the executor");
+    check::is_true(c.dates[2] == now && c.dates[1] == p.dates[1], "lift replaces only the end time");
+}
+
 // ---- 0xb408 register/update result --------------------------------------------------------------
 
 void test_sr_user_punishment_parse_result() {
@@ -220,8 +271,14 @@ void test_sr_user_punishment_parse_result() {
     check::is_true(smc::sr_user_punishment::ParsePunishmentResult(Pkt(0xb408, {0x00, 0x00, 0x04}), r, why) &&
                        r.failed() && r.has_reason && r.reason == 4,
                    "sr_user_punishment result failed");
-    check::eq(std::string(smc::sr_user_punishment::PunishmentReasonText(4)), "invalid serialno",
-              "sr_user_punishment reason text");
+    // The retail GlobalManager writes 1 db error, 2 user already blocked, 3 invalid serialno, 4 invalid job.
+    check::eq(std::string(smc::sr_user_punishment::PunishmentReasonText(1)), "db error", "sr_user_punishment reason text 1");
+    check::eq(std::string(smc::sr_user_punishment::PunishmentReasonText(2)), "user already blocked",
+              "sr_user_punishment reason text 2");
+    check::eq(std::string(smc::sr_user_punishment::PunishmentReasonText(3)), "invalid serialno",
+              "sr_user_punishment reason text 3");
+    check::eq(std::string(smc::sr_user_punishment::PunishmentReasonText(4)), "invalid job",
+              "sr_user_punishment reason text 4");
     check::is_true(!*smc::sr_user_punishment::PunishmentReasonText(9), "sr_user_punishment reason text unknown");
     check::is_true(!smc::sr_user_punishment::ParsePunishmentResult(Pkt(0xb408, {0x01}), r, why),
                    "sr_user_punishment result truncated b");
@@ -331,6 +388,7 @@ int run_smc_sr_user_punishment_tests() {
     test_sr_user_punishment_parse_list_truncated(); done("test_sr_user_punishment_parse_list_truncated");
     test_sr_user_punishment_parse_list_string_edge(); done("test_sr_user_punishment_parse_list_string_edge");
     test_sr_user_punishment_parse_result(); done("test_sr_user_punishment_parse_result");
+    test_sr_user_punishment_record_fields(); done("test_sr_user_punishment_record_fields");
     test_sr_user_punishment_parse_user_list(); done("test_sr_user_punishment_parse_user_list");
     test_sr_user_punishment_parse_user_list_truncated(); done("test_sr_user_punishment_parse_user_list_truncated");
     test_sr_user_punishment_parse_user_list_unterminated_id();

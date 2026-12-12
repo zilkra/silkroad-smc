@@ -53,10 +53,10 @@ Direction `send` = the plugin writes it; `recv` = opcode registered in one of th
 |---|---|---|---|---|---|
 | send | `0x600d` (multi-part, inner `0x7408`) | register / update a punishment | part header (1 byte + 2 bytes + inner opcode word at msg `+0x1e`, `FUN_1001af70` writes `0x7408` there, so the inner opcode is proven), then the payload: `job: u8`, `serialNo: u32`, `userJid: u32`, `blockType: u8`, `template/serial string: [u16 len]bytes`, `shardId: u16`, then five more `[u16 len]bytes` strings, then four 16-byte date-time fields taken from the date pickers `0x405`, `0x407`, `0x409`, `0x40b` | `FUN_10005480` (register, new punishment), `FUN_10005ae0` (update, existing serial) | HIGH on every width (all literal arguments of `FUN_1001abd0`/`FUN_10009660`) and on the field order; CAPTURE_GATED on the meaning of the leading `u8` (`job` 0 = register / 1 = update is the natural reading — the two sites differ only in their pre-checks `"SerialNo is not 0"` vs `"SerialNo is 0"` — but the export never compares it) and on the contents of the 16-byte date blocks |
 | send | `0x7407` | query the punishments of one user id | `userId: [u16 len]bytes` | `FUN_100043a0` (opcode, one `FUN_10009a70` string append, send) | HIGH (single field; the text box is read and rejected above 128 bytes) |
-| send | `0x7405` | query the user list by a search string | `flag: 1 byte` (a single-byte stack slot), `query: [u16 len]bytes` (`FUN_10009a70`) | `FUN_1000a200` | HIGH on the string; CAPTURE_GATED on the leading 1-byte field (it is addressed as a byte, but its value is set earlier in the same function and the export does not show the assignment) |
-| recv | `0xb407` | punishment list of one user | `result: u8` (only `1` is handled), `userJid: u32` (`-1` = `"cannot find user"`), five `[u16 len]bytes` strings (displayed in controls `0x412`-`0x416`), `more: u8`, then per record `0x84c` (2124) bytes + `u8` next flag | handler `FUN_10004510` | HIGH on the head, the five strings and the record size; CAPTURE_GATED on the 2124-byte record's contents (the export only stores it into a list) |
-| recv | `0xb408` | register/update result | `a: u8` (the inline read), `b: u8`; if `a == 1`: `b == 0` → `"successfully punishment registered"`, `b == 1` → `"successfully punishment updated"`; otherwise a third byte is read (through `FUN_100091c0`) and `"punishment job[^2%s^0] is failed : ^2%s"` is printed from the six stacked names `"register"`, `"update"`, `"db error"`, `"user already blocked"`, `"invalid serialno"`, `"invalid job"` | handler `FUN_10006310` | HIGH on the three 1-byte reads and on the two success texts; CAPTURE_GATED on which byte indexes the six-name table (the indexing arithmetic is inside `FUN_100091c0`'s caller and lost) |
-| recv | `0xb406` | user-list page | `status: u8` (`1` = refresh the list); **only** when status == 1 it reads `more: u8` and per iteration a **`0xa5` (165) byte record** + `u8` next flag. The record's `+4` NUL-terminated char buffer is the user id (corrected: it is a plain `char[]`, not a `[u16 len]` string), `+0x84` byte = block state (`0` → `"normal"`, else `"blocked"`/`"expired"`), `+0x85`/`+0x89`/`+0x8b`/`+0x8f` = the first block period and `+0x95`/`+0x99`/`+0x9b`/`+0x9f` = the second | handler `FUN_1000a3c0` | HIGH on the status/flag/record size; CAPTURE_GATED on the rest of the 165-byte record (only the offsets listed are used) |
+| send | `0x7405` | query the user list by a search string | `flag: 1 byte` (a single-byte stack slot), `query: [u16 len]bytes` (`FUN_10009a70`) | `FUN_1000a200` | HIGH on the string. The leading byte is the `_ViewContentUser` condition (settled 2026-12-12 from the GlobalManager reader and live): 1 = search user ids by wildcard (LIKE), 0 = list the blocked users (the string is not used). Accepted by retail server for 1; 0 answered with an empty page while nobody was blocked |
+| recv | `0xb407` | punishment list of one user | `result: u8` (only `1` is handled), `userJid: u32` (`-1` = `"cannot find user"`), five `[u16 len]bytes` strings (displayed in controls `0x412`-`0x416`), `more: u8`, then per record `0x84c` (2124) bytes + `u8` next flag | handler `FUN_10004510` | HIGH on the head, the five strings and the record size. The 2124-byte record is the `_Punishment` row packed in column order, settled live (2026-12-12, see "Live results"): serial u32 +0, user jid u32 +4, type u8 +8, executor char[128] +9, shard u16 +0x89, char name char[64] +0x8b, char info char[256] +0xcb, pos info char[64] +0x1cb, guide char[512] +0x20b, description char[1024] +0x40b, four 16-byte timestamps (raise, block start, block end, punish) at +0x80b/+0x81b/+0x82b/+0x83b, status u8 +0x84b. Accepted by retail server. An unknown account answers `0xb407 {02}` ("query punishment failed") |
+| recv | `0xb408` | register/update result | `a: u8` (the inline read), `b: u8`; if `a == 1`: `b == 0` → `"successfully punishment registered"`, `b == 1` → `"successfully punishment updated"`; otherwise a third byte is read (through `FUN_100091c0`) and `"punishment job[^2%s^0] is failed : ^2%s"` is printed from the six stacked names `"register"`, `"update"`, `"db error"`, `"user already blocked"`, `"invalid serialno"`, `"invalid job"` | handler `FUN_10006310` | HIGH on the three 1-byte reads and on the two success texts. The failure body is `{02, job, reason}` and the reason byte is settled from the GlobalManager writer (GlobalManager.exe.bn.c sub_4275a0, set by sub_426f10) and live: 1 = db error, 2 = user already blocked, 3 = invalid serialno, 4 = invalid job. The client prints the job name (names[job]) and the reason name (names[reason + 1]). Success is `{01, job}`. Accepted by retail server (success, reasons 2 and 3 seen live) |
+| recv | `0xb406` | user-list page | `status: u8` (`1` = refresh the list); **only** when status == 1 it reads `more: u8` and per iteration a **`0xa5` (165) byte record** + `u8` next flag. The record's `+4` NUL-terminated char buffer is the user id (corrected: it is a plain `char[]`, not a `[u16 len]` string), `+0x84` byte = block state (`0` → `"normal"`, else `"blocked"`/`"expired"`), `+0x85`/`+0x89`/`+0x8b`/`+0x8f` = the first block period and `+0x95`/`+0x99`/`+0x9b`/`+0x9f` = the second | handler `FUN_1000a3c0` | HIGH on the status/flag/record size; the user id and the block-state byte were confirmed live (a blocked account lists as state non-zero, an unblocked one as 0). CAPTURE_GATED on the rest of the 165-byte record (the two block periods) |
 
 ## Request → answer pairing and result codes
 
@@ -64,7 +64,7 @@ Direction `send` = the plugin writes it; `recv` = opcode registered in one of th
 |---|---|---|
 | `0x7407` | `0xb407` | `0x7407 + 0x4000`; registered only by `CPunishmentWindow`, the window that sends it |
 | `0x600d` → inner `0x7408` | `0xb408` | `0x7408 + 0x4000`; registered only by `CPunishmentWindow`, the window whose two submit paths build `0x7408` |
-| `0x7405` | *(none)* — `CUserListWindow` registers `0xb406`, which is `0x7406 + 0x4000` | the answer the user list actually consumes is `0xb406`, but this DLL never sends a `0x7406`. Either the division manager answers `0x7405` with `0xb406`, or `0xb406` is an unsolicited push. Open question 1 |
+| `0x7405` | `0xb406` — `CUserListWindow` registers `0xb406` | settled live: the GlobalManager answers `0x7405` with `0xb406` (GlobalManager.exe.bn.c), so the pairing is not `+0x4000` here. Accepted by retail server |
 
 Result / error codes the export does fix:
 
@@ -107,28 +107,57 @@ The answer was `0xb408 {02, 00, 01}` (failed) although the row was inserted and 
 Why the server reports failure is **settled by reading the stored procedure**: `_RegisterPunishment` inserts the
 `_Punishment` row, then looks the user up in `sr_member1` (a legacy member table) and returns -2 when it finds none.
 The test account database has no `sr_member1` table, so the procedure fails after the insert and the GlobalManager
-answers failure. The layout of the request is not the cause, since every field landed in its column. A success answer
-`0xb408 {01, 00}` was not seen: it needs `sr_member1` to exist, and creating it was out of scope. The meaning of the
-reason byte (open question 6) stays CAPTURE_GATED.
+answers failure (reason 1, db error). The layout of the request is not the cause, since every field landed in its
+column. The success answer was seen in the 2026-12-12 run below, with a one-row `sr_member1` fixture.
 
+## Live results on the retail test server (2026-12-12)
+
+Method: a scripted run against a retail test server with its own test databases, checked first for stray rows (none);
+`_Punishment`, `_BlockedUser`,
+`TB_User`, `_SMCLog` backed up to in-database copies and masked CSV files before the first write; a throwaway account
+(`PLTHROW`, a copy of a test row) and a one-row `sr_member1` fixture created for the run; everything restored afterwards
+(before/after row counts and checksums of every table of the three databases are identical).
+
+| Operation | Verb | Result |
+|---|---|---|
+| list (read) | `list test% 1` | `0xb406`, 4 users, all normal |
+| list a punished account | `list PLTHROW 1` | state byte non-zero ("blocked") while punished; still non-zero after the lift (the `_BlockedUser` row remains with its end time = lift time) |
+| user punishments (read) | `punishments PLTHROW` | `0xb407`: 0 records before; 1 record after the register, all fields decoded and equal to the `_Punishment` row (serial, jid, type, executor, shard, five texts, four dates, status 0) |
+| add | `register 0 <jid> 1 <template> 3 <5 texts> <4 dates> --yes` | `0xb408 {01,00}` "successfully punishment registered"; `_Punishment` +1 row (serial from the identity), `_BlockedUser` +1 row (type 1, begin/end from the dates) |
+| add again (same user and type) | `register...` | `0xb408` failure, reason 2 "user already blocked" (`_RegisterPunishment` returns -1) |
+| update with an unknown serial | `update 999999...` | `0xb408` failure, reason 3 "invalid serialno" |
+| lift | `lift PLTHROW <serial> --yes` | `0xb408 {01,01}` "updated": `_UpdatePunishment` set the old row's status to 1, replaced the `_BlockedUser` row and inserted a new `_Punishment` row (status 2) whose end time is the lift time. Listed afterwards as record 0 "deleted for update", record 1 "updated" |
+
+**Lift is an update.** The plugin has no separate lift message: the only writer is `0x7408` with job 0 (register) or job 1
+(update), and any other job byte answers reason 4 (GlobalManager sub_426f10). The `lift` verb reads the record with
+`0x7407`, then sends job 1 with the same fields and the block end time set to now. This is CAPTURE_GATED against the
+retail console only in the sense that the retail UI was not driven; the server accepted it and the procedures behave
+as listed. The gateway's login check uses `_QueryBlockGuide <jid>` (GatewayServer.exe.bn.c and following), which
+returned the guide text and the end time while the account was punished (`verbs/db-gateway-block-guide-while-punished.txt`).
+
+Not run: a login of the punished account and the live kick. Our login test tool defaults to the live
+databases and cannot be pointed at the test databases yet, so it was skipped on purpose. The refusal
+could not be shown on this cluster anyway: the test database's `_CertifyUser` never reads `_BlockedUser` (source read
+from the database), so the gateway's block branch (sec_primary and sec_content both 0x7f) is only reachable with the
+production procedure.
 
 ## Open questions
 
-1. **`0x7405` vs `0xb406`.** The arithmetic pairing of the only user-list request (`0x7405`) would be `0xb405`,
+1. ~~**`0x7405` vs `0xb406`.**~~ RESOLVED live (2026-12-12): the GlobalManager answers `0x7405` with `0xb406`. Old text: The arithmetic pairing of the only user-list request (`0x7405`) would be `0xb405`,
    yet `CUserListWindow` registers `0xb406` and its handler clearly parses a user-list page. Either the answer
    opcode is not the `+0x4000` one here, or the manager pushes `0xb406` on its own. A capture of one user-list search
    settles it.
-2. **The `job` byte of `0x7408`.** Two code paths build byte-identical payloads and differ
+2. ~~**The `job` byte of `0x7408`.**~~ RESOLVED (GlobalManager sub_426f10; live): 0 = register, 1 = update, anything else = reason 4. Old text: Two code paths build byte-identical payloads and differ
    only in their checks on the serial number, so the leading byte is almost certainly "register (0) / update (1)", but
    the export never compares it before writing it.
-3. **`0x7405` leading byte.** Addressed as a one-byte stack slot and appended before the string, but the value
+3. ~~**`0x7405` leading byte.**~~ RESOLVED (GlobalManager reader, `_ViewContentUser @condition`): 1 = id wildcard search, 0 = list blocked users. Old text: Addressed as a one-byte stack slot and appended before the string, but the value
    stored into it earlier in `FUN_1000a200` is not visible in the export (only its use).
 4. **`0x7408` part header.** The three quarters appended before the payload in `FUN_1001adf0` go through
    `FUN_10009ae0`, i.e. their widths are register-borne; only the fact that the inner opcode lands at message `+0x1e`
    is certain (compared with the receive side, which reads `+0x1e` for multi-part answers, e.g.).
-5. **Record contents.** Only the offsets listed above are used out of the 2124-byte `0xb407` record and the 165-byte
+5. **Record contents.** The `0xb407` record is settled (see the live section). Still open for the 165-byte `0xb406` record: the two block periods. Old text: Only the offsets listed above are used out of the 2124-byte `0xb407` record and the 165-byte
    `0xb406` record.
-6. **`0xb408` reason table indexing.** The six names are pushed onto the stack as an array; the byte read
+6. ~~**`0xb408` reason table indexing.**~~ RESOLVED from the GlobalManager writer: reason 1..4 as in the table; the client prints names[reason + 1]. Old text: The six names are pushed onto the stack as an array; the byte read
     is stored through a pointer computed by the caller, and that arithmetic is not in the export.
 7. **`DAT_1008ada8`.** The second object obtained is used only for the `0x600d` path (`+0x48`, `+0x4c`,
    `+0x50`). Its full slot set was not enumerated; slot `+0x2c` of the `ISMNet` is what produces it.

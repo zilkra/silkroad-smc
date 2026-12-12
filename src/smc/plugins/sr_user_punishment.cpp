@@ -154,6 +154,64 @@ silkroad::net::Packet BuildUserListQuery(uint8_t flag, const std::string &query)
 
 // ---- answers ------------------------------------------------------------------------------------
 
+namespace {
+std::string CStr(const std::vector<uint8_t> &b, size_t off, size_t max) {
+    size_t n = 0;
+    while (n < max && b[off + n] != 0) ++n;
+    return std::string(reinterpret_cast<const char *>(b.data()) + off, n);
+}
+uint32_t Le32At(const std::vector<uint8_t> &b, size_t o) {
+    return static_cast<uint32_t>(b[o]) | (static_cast<uint32_t>(b[o + 1]) << 8) | (static_cast<uint32_t>(b[o + 2]) << 16) |
+           (static_cast<uint32_t>(b[o + 3]) << 24);
+}
+void DecodePunishmentRecord(PunishmentRecord &rec) {
+    if (rec.raw.size() != kPunishmentRecordBytes) return;
+    const std::vector<uint8_t> &b = rec.raw;
+    rec.serial_no = Le32At(b, 0);
+    rec.user_jid = Le32At(b, 4);
+    rec.block_type = b[8];
+    rec.executor = CStr(b, 9, 128);
+    rec.shard_id = static_cast<uint16_t>(b[0x89] | (b[0x8a] << 8));
+    rec.char_name = CStr(b, 0x8b, 64);
+    rec.char_info = CStr(b, 0xcb, 256);
+    rec.pos_info = CStr(b, 0x1cb, 64);
+    rec.guide = CStr(b, 0x20b, 512);
+    rec.description = CStr(b, 0x40b, 1024);
+    for (size_t i = 0; i < 4; ++i) {
+        std::copy(b.begin() + 0x80b + 16 * i, b.begin() + 0x80b + 16 * (i + 1), rec.dates[i].begin());
+    }
+}
+}  // namespace
+
+std::array<uint8_t, 16> MakeDate16(uint16_t year, uint16_t month, uint16_t day, uint16_t hour, uint16_t minute,
+                                   uint16_t second) {
+    std::array<uint8_t, 16> d{};
+    const uint16_t f[6] = {year, month, day, hour, minute, second};
+    for (size_t i = 0; i < 6; ++i) {
+        d[2 * i] = static_cast<uint8_t>(f[i] & 0xff);
+        d[2 * i + 1] = static_cast<uint8_t>(f[i] >> 8);
+    }
+    return d;
+}
+
+PunishmentChange BuildLiftChange(const PunishmentRecord &record, const std::array<uint8_t, 16> &now) {
+    PunishmentChange c;
+    c.job = 1;
+    c.serial_no = record.serial_no;
+    c.user_jid = record.user_jid;
+    c.block_type = record.block_type;
+    c.template_text = record.executor;
+    c.shard_id = record.shard_id;
+    c.text1 = record.char_name;
+    c.text2 = record.char_info;
+    c.text3 = record.pos_info;
+    c.text4 = record.guide;
+    c.text5 = record.description;
+    c.dates = {record.dates[0], record.dates[1], now, record.dates[3]};
+    return c;
+}
+
+
 // SR_UserPunishment.dll -- [u8 result]; on 1, [u32 userJid]; when it is not -1, five
 // strings, then (continuation byte, 0x84c record)* with the zero byte ending the page.
 bool ParsePunishmentList(const silkroad::net::Packet &pkt, PunishmentListResult &out, std::string &why) {
@@ -189,6 +247,7 @@ bool ParsePunishmentList(const silkroad::net::Packet &pkt, PunishmentListResult 
             return false;
         }
         if (rec.raw.size() > 0x84b) rec.status = rec.raw[0x84b];   // :5138
+        DecodePunishmentRecord(rec);
         out.records.push_back(std::move(rec));
         if (!r.U8(more)) {
             why = "truncated continuation flag";
@@ -257,14 +316,20 @@ bool ParseUserListPage(const silkroad::net::Packet &pkt, PunishmentUserListResul
 }
 
 const char *PunishmentReasonText(uint8_t reason) {
-    // The six names pushed at :6014-6019.
+    // Entries 2..5 of the six names pushed at :6014-6019; the server's reason byte is entry - 1.
     switch (reason) {
+    case 1: return "db error";
+    case 2: return "user already blocked";
+    case 3: return "invalid serialno";
+    case 4: return "invalid job";
+    default: return "";
+    }
+}
+
+const char *PunishmentJobText(uint8_t job) {
+    switch (job) {
     case 0: return "register";
     case 1: return "update";
-    case 2: return "db error";
-    case 3: return "user already blocked";
-    case 4: return "invalid serialno";
-    case 5: return "invalid job";
     default: return "";
     }
 }

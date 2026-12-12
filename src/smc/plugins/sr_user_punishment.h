@@ -92,6 +92,19 @@ struct PunishmentRecord {
     uint8_t status = 0;           // record byte +0x84b (:5138): 0 executing, 1 deleted for update,
                                   // 2 updated, 4 expired, anything else "invalid status"
     std::vector<uint8_t> raw;     // the whole 0x84c record, verbatim
+    // The record is the `_Punishment` row packed in column order, settled live against the retail
+    // GlobalManager (`select * from _Punishment where UserJID = %d`, 2026-12-12): u32 SerialNo +0, u32 UserJID +4,
+    // u8 Type +8, char[128] Executor +9, u16 Shard +0x89, char[64] CharName +0x8b, char[256] CharInfo +0xcb,
+    // char[64] PosInfo +0x1cb, char[512] Guide +0x20b, char[1024] Description +0x40b, then four 16-byte
+    // timestamps RaiseTime, BlockStartTime, BlockEndTime, PunishTime at +0x80b, +0x81b, +0x82b, +0x83b, then
+    // the u8 Status. Filled by ParsePunishmentList; zero for a record that was not 0x84c bytes long.
+    uint32_t serial_no = 0;
+    uint32_t user_jid = 0;
+    uint8_t block_type = 0;
+    std::string executor;
+    uint16_t shard_id = 0;
+    std::string char_name, char_info, pos_info, guide, description;
+    std::array<std::array<uint8_t, 16>, 4> dates{};
 };
 struct PunishmentListResult {
     uint8_t result = 0;
@@ -102,6 +115,18 @@ struct PunishmentListResult {
     bool user_found() const { return parsed() && user_jid != kPunishmentNoUserJid; }
 };
 bool ParsePunishmentList(const silkroad::net::Packet &pkt, PunishmentListResult &out, std::string &why);
+
+// The 16-byte date-time block the register/update request and the 0xb407 record both use: an ODBC timestamp
+// struct, six u16 (year, month, day, hour, minute, second) then a u32 fraction in nanoseconds (zero here).
+// Accepted by retail server (the server stored 2026-12-05 11:00:00 from such a block).
+std::array<uint8_t, 16> MakeDate16(uint16_t year, uint16_t month, uint16_t day, uint16_t hour, uint16_t minute,
+                                   uint16_t second);
+
+// "Lift" has no message of its own: the plugin only has register (job 0) and update (job 1). Lifting is an
+// update of the existing record with its block end time set to `now`: `_UpdatePunishment` marks the old row
+// deleted, drops the user's `_BlockedUser` rows and inserts the new row and block with the new end time.
+// Every other field is copied from the record (`executor` goes in the template slot, as at register time).
+PunishmentChange BuildLiftChange(const PunishmentRecord &record, const std::array<uint8_t, 16> &now);
 
 // 0xb408 register/update result (FUN_10006310 :5982-:6020): [u8 a][u8 b]; when a != 1 a third byte
 // follows with the job/reason index (:6020).
@@ -138,9 +163,15 @@ bool ParseUserListPage(const silkroad::net::Packet &pkt, PunishmentUserListResul
 // The `list --json` line (no trailing newline); JsonString supplies its own quotes.
 std::string UserListJson(const PunishmentUserListResult &res);
 
-// Human text for the 0xb408 failure names the export lists (:6014-6019) and the 0xb407 statuses
-// (:5140-5153); "" for anything else.
+// Human text for the 0xb408 failure reasons and the 0xb407 statuses (:5140-5153); "" for anything else.
+// The reason byte is written by the retail GlobalManager (GlobalManager.exe.bn.c sub_4275a0 :50555-50574,
+// register/update job sub_426f10 :50230-50555): 1 = db error (the procedure call failed or returned a
+// non-negative error), 2 = user already blocked (register procedure returned -1), 3 = invalid serialno
+// (update procedure returned -1), 4 = invalid job (job byte is neither 0 nor 1). The client prints
+// "punishment job[<job name>] is failed : <name>" from the six-name list (:6014-6019), where the job name is
+// entry `job` and the reason name is entry `reason + 1`.
 const char *PunishmentReasonText(uint8_t reason);
+const char *PunishmentJobText(uint8_t job);
 const char *PunishmentStatusText(uint8_t status);
 
 }  // namespace smc::sr_user_punishment
