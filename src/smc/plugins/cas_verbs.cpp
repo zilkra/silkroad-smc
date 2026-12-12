@@ -343,10 +343,20 @@ int RunStats(Link &link, const std::vector<std::string> &args, std::ostream &out
     if (!link.Send(pkt)) {
         return Fail(out, json, nullptr, nullptr, "the session is closed", 1);
     }
-    if (!json) out << "note: CAPTURE_GATED opcode 0x7413 (a guess; the export lost the alloc argument)\n";
     const auto answer = WaitFor(link, {kOpStatisticsResult}, kAnswerTimeoutMs);
     if (!answer->got) return NoAnswer(link, out, json, "stats", kOpStatisticsResult);
     PrintRaw(out, json, "stats", answer->pkt);
+    return 0;
+}
+
+int RunList(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    if (!link.Send(BuildListRequest())) {
+        return Fail(out, json, nullptr, nullptr, "the session is closed", 1);
+    }
+    const auto answer = WaitFor(link, {kOpListResult}, kAnswerTimeoutMs);
+    if (!answer->got) return NoAnswer(link, out, json, "list", kOpListResult);
+    PrintRaw(out, json, "list", answer->pkt);
     return 0;
 }
 
@@ -540,6 +550,7 @@ void RegisterCasVerbs() {
     RegisterVerb(Make("search", false, RunSearch));
     RegisterVerb(Make("query", false, RunQuery));
     RegisterVerb(Make("stats", false, RunStats));
+    RegisterVerb(Make("list", false, RunList));
     RegisterVerb(Make("events", false, RunEvents));
     RegisterVerb(Make("chat", true, RunChat));
     RegisterVerb(Make("action", true, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {

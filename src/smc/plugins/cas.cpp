@@ -210,13 +210,21 @@ std::vector<silkroad::net::Packet> MassiveFrames(const silkroad::net::Packet &in
     return frames;
 }
 
-// CAS.dll -- [u8 category][u16 len]begin[end]; opcode CAPTURE_GATED (0x7413).
+// CAS.dll 0x100122e4 -- [u8 category][u16 len]begin[u16 len]end; opcode 0x741a from the image (push at 0x100122e4).
 silkroad::net::Packet BuildStatistics(uint8_t category, const std::string &begin, const std::string &end) {
     silkroad::net::Packet p;
     p.opcode = kOpStatistics;
     PutU8(p.body, category);
     if (!PutStr(p.body, begin)) return silkroad::net::Packet{};
     if (!PutStr(p.body, end)) return silkroad::net::Packet{};
+    return p;
+}
+
+// CAS.dll 0x1000b72a: `push 0x7413`, then one zero byte.
+silkroad::net::Packet BuildListRequest() {
+    silkroad::net::Packet p;
+    p.opcode = kOpListRequest;
+    PutU8(p.body, 0);
     return p;
 }
 
@@ -307,6 +315,9 @@ bool ParseItemEvent(const silkroad::net::Packet &pkt, ItemEvent &out, std::strin
 }
 
 // CAS.dll -- body never decompiled: opcode checked, body kept verbatim.
+bool ParseListResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
+    return ParseRaw(pkt, kOpListResult, out, why);
+}
 bool ParseStatisticsResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
     return ParseRaw(pkt, kOpStatisticsResult, out, why);
 }
@@ -322,9 +333,6 @@ bool ParseSearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::st
 }
 
 // CAS.dll -- body never decompiled.
-bool ParseSearchExtraResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
-    return ParseRaw(pkt, kOpSearchExtraResult, out, why);
-}
 
 // CAS.dll -- body never decompiled.
 bool ParseQuerySearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {

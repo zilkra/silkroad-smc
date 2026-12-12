@@ -178,10 +178,14 @@ int run_smc_cas_tests() {
     }
     done("test_smc_cas_build_item_action");
 
-    // 0x7413 / CAS.dll: [u8 category][u16 len]begin[end].
-    CHECK(Bytes(smc::cas::BuildStatistics(7, "20260101", "20260131"), 0x7413,
+    // 0x741a / CAS.dll 0x100122e4 (push 0x741a at image 0x100122e4): [u8 category][u16 len]begin[u16 len]end.
+    CHECK(Bytes(smc::cas::BuildStatistics(7, "20260101", "20260131"), 0x741a,
                 Cat({std::vector<uint8_t>{0x07}, Str("20260101"), Str("20260131")})));
     done("test_smc_cas_build_statistics");
+
+    // 0x7413 (push 0x7413 at image 0x1000b72a): one zero byte.
+    CHECK(Bytes(smc::cas::BuildListRequest(), 0x7413, {0x00}));
+    done("test_smc_cas_build_list_request");
 
     // A string that does not fit the u16 length prefix yields no packet at all.
     {
@@ -254,10 +258,10 @@ int run_smc_cas_tests() {
     {
         const std::vector<uint8_t> body = {0xde, 0xad, 0xbe, 0xef};
         smc::cas::RawResult raw;
-        CHECK(smc::cas::ParseStatisticsResult(Pkt(0xb413, body), raw, why) && raw.body == body);
+        CHECK(smc::cas::ParseListResult(Pkt(0xb413, body), raw, why) && raw.body == body);
+        CHECK(smc::cas::ParseStatisticsResult(Pkt(0xb41a, body), raw, why) && raw.body == body);
         CHECK(smc::cas::ParseChatLogResult(Pkt(0xb418, body), raw, why) && raw.body == body);
         CHECK(smc::cas::ParseSearchResult(Pkt(0xb419, body), raw, why) && raw.body == body);
-        CHECK(smc::cas::ParseSearchExtraResult(Pkt(0xb41a, body), raw, why) && raw.body == body);
         CHECK(smc::cas::ParseQuerySearchResult(Pkt(0xb41b, body), raw, why) && raw.body == body);
         CHECK(smc::cas::ParseItemList(Pkt(0x3417, body), raw, why) && raw.body == body);
         CHECK(smc::cas::ParseCharLookup(Pkt(0x8009, body), raw, why) && raw.body == body);
@@ -267,10 +271,11 @@ int run_smc_cas_tests() {
         CHECK(smc::cas::ParseSearchResult(Pkt(0xb419, {}), raw, why) && raw.body.empty());
         // every one of them refuses a different opcode with a reason
         why.clear();
-        CHECK(!smc::cas::ParseStatisticsResult(Pkt(0xb418, body), raw, why) && !why.empty());
+        CHECK(!smc::cas::ParseStatisticsResult(Pkt(0xb413, body), raw, why) && !why.empty());
+        CHECK(!smc::cas::ParseListResult(Pkt(0xb418, body), raw, why));
         CHECK(!smc::cas::ParseChatLogResult(Pkt(0xb419, body), raw, why));
         CHECK(!smc::cas::ParseSearchResult(Pkt(0xb41a, body), raw, why));
-        CHECK(!smc::cas::ParseSearchExtraResult(Pkt(0xb41b, body), raw, why));
+        CHECK(!smc::cas::ParseStatisticsResult(Pkt(0xb41b, body), raw, why));
         CHECK(!smc::cas::ParseQuerySearchResult(Pkt(0xb413, body), raw, why));
         CHECK(!smc::cas::ParseItemList(Pkt(0x3415, body), raw, why));
         CHECK(!smc::cas::ParseCharLookup(Pkt(0x800a, body), raw, why));

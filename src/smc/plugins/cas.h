@@ -21,7 +21,8 @@ namespace cas {
 // ---- opcodes ------------------------------------------------------------------------------------
 constexpr uint16_t kOpCharLookup            = 0x4009;   // relayed inner request (CAS.dll)
 constexpr uint16_t kOpCharLookupFlagged     = 0x400a;   // relayed inner request (CAS.dll, :10200)
-constexpr uint16_t kOpStatistics            = 0x7413;   // CAPTURE_GATED: the alloc argument is a dropped register
+constexpr uint16_t kOpListRequest           = 0x7413;   // push 0x7413 at CAS.dll 0x1000b72a (button 0x3f5 handler)
+constexpr uint16_t kOpStatistics            = 0x741a;   // push 0x741a at CAS.dll 0x100122e4 (FUN_10012070)
 constexpr uint16_t kOpItemAction            = 0x3414;   // CAS.dll, :10278, :10361
 constexpr uint16_t kOpChatSession           = 0x7416;   // CAS.dll, :4456, :6201
 constexpr uint16_t kOpChatLog               = 0x7418;   // CAS.dll
@@ -33,11 +34,11 @@ constexpr uint16_t kOpCharLookupFlaggedResult = 0x800a; // handler table slot 0x
 constexpr uint16_t kOpItemEvent             = 0x3415;   // parser FUN_10005f00 (CAS.dll FUN_10005f00)
 constexpr uint16_t kOpItemList              = 0x3417;   // handler table slot 0x3433 (CAS.dll)
 constexpr uint16_t kOpRelayError            = 0xb203;   // console-session.md c3/c4
-constexpr uint16_t kOpStatisticsResult      = 0xb413;   // handler table slot 0xb42f (CAS.dll)
+constexpr uint16_t kOpListResult            = 0xb413;   // handler table slot 0xb42f (CAS.dll)
 constexpr uint16_t kOpChatSessionResult     = 0xb416;   // parser FUN_10005bf0 (CAS.dll FUN_10005bf0)
 constexpr uint16_t kOpChatLogResult         = 0xb418;   // handler table slot 0xb434 (CAS.dll)
 constexpr uint16_t kOpSearchResult          = 0xb419;   // handler table slot 0xb435 (CAS.dll)
-constexpr uint16_t kOpSearchExtraResult     = 0xb41a;   // handler table slot 0xb436 (CAS.dll)
+constexpr uint16_t kOpStatisticsResult      = 0xb41a;   // handler table slot 0xb436 (CAS.dll)
 constexpr uint16_t kOpQuerySearchResult     = 0xb41b;   // handler table slot 0xb437 (CAS.dll)
 
 // Operator-facing limits the retail UI enforces before it builds the request.
@@ -125,10 +126,14 @@ silkroad::net::Packet BuildItemAction(const ItemAction &action);
 // [01][u16 chunks][u16 inner opcode], then one data frame [00][<=4090 bytes] per chunk. Empty on overflow.
 std::vector<silkroad::net::Packet> MassiveFrames(const silkroad::net::Packet &inner);
 
-// 0x7413 statistics: [u8 category][u16 len]begin, end (CAS.dll).
-// CAPTURE_GATED: the opcode is the dropped argument of the alloc call at :14398; 0x7413 is the only
-// answered 0x7413..0x741b request with no send site (0xb413 is registered at CAS.dll).
+// 0x741a statistics: [u8 category][u16 len]begin, [u16 len]end (CAS.dll). The decompile dropped the
+// alloc argument; the image has `push 0x741a` at 0x100122e4 right before the call. Answered with 0xb41a.
 silkroad::net::Packet BuildStatistics(uint8_t category, const std::string &begin, const std::string &end);
+
+// 0x7413 list request: one byte, 0 (CAS.dll 0x1000b72a `push 0x7413`, then a 1-byte append of a zeroed stack local).
+// The handler is the click handler of control 0x3f5 (CAS.dll LAB_1000b6d0, LAB_1000b6d0): it empties the list view and the
+// detail fields first, so this is the operator's "reload the list" action. Answered with 0xb413.
+silkroad::net::Packet BuildListRequest();
 
 // ---- answers ------------------------------------------------------------------------------------
 // 0xb203 relay failure: [u8 02][u16 body id][u16 inner opcode] (console-session.md c3; the success case
@@ -177,10 +182,10 @@ bool ParseItemEvent(const silkroad::net::Packet &pkt, ItemEvent &out, std::strin
 struct RawResult {
     std::vector<uint8_t> body;
 };
-bool ParseStatisticsResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);      // 0xb413
+bool ParseListResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);            // 0xb413
+bool ParseStatisticsResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);      // 0xb41a
 bool ParseChatLogResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);         // 0xb418
 bool ParseSearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);          // 0xb419
-bool ParseSearchExtraResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);     // 0xb41a
 bool ParseQuerySearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);     // 0xb41b
 bool ParseItemList(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);              // 0x3417
 bool ParseCharLookup(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);            // 0x8009
