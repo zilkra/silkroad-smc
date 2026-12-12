@@ -3,6 +3,7 @@ using System.Text;
 using Silkroad.Net;
 using Silkroad.Smc.Plugins.Notice;
 using Silkroad.Smc.Plugins.SrNotice;
+using Silkroad.Smc.Plugins.SrScheduler;
 using Silkroad.Smc.Plugins.SrUserEdit;
 using Silkroad.Smc.Plugins.UserControl;
 using Xunit;
@@ -23,6 +24,7 @@ namespace Silkroad.Smc.Tests
             Assert.Equal("subject", Assert.Throws<ArgumentException>(() => NoticeCodec.BuildAddNotice(0, Turkish, "text")).ParamName);
             Assert.Throws<ArgumentException>(() => UserControlCodec.BuildBan(Turkish));
             Assert.Equal("userName", Assert.Throws<ArgumentException>(() => SrUserEditCodec.BuildAccountLookup(Turkish)).ParamName);
+            Assert.Equal("beginTime", Assert.Throws<ArgumentException>(() => SrSchedulerCodec.BuildScheduleLog(Turkish, "2026-01-01")).ParamName);
         }
 
         [Fact]

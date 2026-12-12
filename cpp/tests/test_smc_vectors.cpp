@@ -6,6 +6,7 @@
 #include "silkroad/smc/plugins/concurrent_user_log.h"
 #include "silkroad/smc/plugins/notice.h"
 #include "silkroad/smc/plugins/sr_notice.h"
+#include "silkroad/smc/plugins/sr_scheduler.h"
 #include "silkroad/smc/plugins/sr_statistics.h"
 #include "silkroad/smc/plugins/sr_user_data.h"
 #include "silkroad/smc/plugins/sr_user_edit.h"
@@ -1319,6 +1320,116 @@ void SrStatisticsCase(const Case &c) {
     }
 }
 
+// SR_Scheduler: the four inner requests, the four answers, the per-kind record layouts and the relay failure.
+void SrSchedulerCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "create") {
+        silkroad::smc::sr_scheduler::ScheduleCreateRequest r;
+        r.field1 = v.Num("field1_u32");
+        r.define_index = v.Num("define_index_u32");
+        r.field3 = v.Num("field3_u32");
+        r.field4 = v.Num("field4_u32");
+        CheckBuilt(v, silkroad::smc::sr_scheduler::BuildScheduleCreate(r));
+    } else if (kind == "update") {
+        silkroad::smc::sr_scheduler::ScheduleUpdateRequest r;
+        r.field1 = static_cast<uint8_t>(v.Num("field1_u8"));
+        r.field2 = v.Num("field2_u32");
+        r.schedule_index = v.Num("schedule_index_u32");
+        r.field4 = v.Num("field4_u32");
+        CheckBuilt(v, silkroad::smc::sr_scheduler::BuildScheduleUpdate(r));
+    } else if (kind == "list") {
+        CheckBuilt(v, silkroad::smc::sr_scheduler::BuildScheduleList(v.Num("define_index_u32")));
+    } else if (kind == "log_request") {
+        CheckBuilt(v, silkroad::smc::sr_scheduler::BuildScheduleLog(v.Str("begin"), v.Str("end")));
+    } else if (kind == "define_list") {
+        silkroad::smc::sr_scheduler::DefineListResult r;
+        const bool ok = silkroad::smc::sr_scheduler::ParseDefineList(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("count_u32", r.count, v.Num("count_u32"));
+            v.SameNum("rows", static_cast<unsigned>(r.rows.size()), v.Dec("rows"));
+            for (size_t i = 0; i < r.rows.size() && i < v.Dec("rows"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                v.SameNum((p + "index_u32").c_str(), r.rows[i].index, v.Num(p + "index_u32"));
+                v.SameBytes((p + "name").c_str(), Bytes(r.rows[i].name.begin(), r.rows[i].name.end()), v.Hex(p + "name"));
+                v.SameBytes((p + "description").c_str(), Bytes(r.rows[i].description.begin(), r.rows[i].description.end()),
+                            v.Hex(p + "description"));
+            }
+        }
+    } else if (kind == "schedule_list") {
+        silkroad::smc::sr_scheduler::ScheduleListResult r;
+        const bool ok = silkroad::smc::sr_scheduler::ParseScheduleList(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("field1_u8", r.field1, v.Num("field1_u8"));
+            v.SameNum("field2_u8", r.field2, v.Num("field2_u8"));
+        }
+    } else if (kind == "action_result") {
+        silkroad::smc::sr_scheduler::RawResult r;
+        const bool ok = silkroad::smc::sr_scheduler::ParseActionResult(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") v.SameBytes("body_hex", r.body, v.Hex("body_hex"));
+    } else if (kind == "log_list") {
+        silkroad::smc::sr_scheduler::LogResult r;
+        const bool ok = silkroad::smc::sr_scheduler::ParseLogList(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("rows", static_cast<unsigned>(r.rows.size()), v.Dec("rows"));
+            for (size_t i = 0; i < r.rows.size() && i < v.Dec("rows"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const silkroad::smc::sr_scheduler::LogRow &row = r.rows[i];
+                v.SameNum((p + "log_index_u32").c_str(), row.log_index, v.Num(p + "log_index_u32"));
+                v.SameBytes((p + "server_type").c_str(), Bytes(row.server_type.begin(), row.server_type.end()),
+                            v.Hex(p + "server_type"));
+                v.SameNum((p + "server_body_u32").c_str(), row.server_body_id, v.Num(p + "server_body_u32"));
+                v.SameBytes((p + "define_name").c_str(), Bytes(row.define_name.begin(), row.define_name.end()),
+                            v.Hex(p + "define_name"));
+                v.SameNum((p + "schedule_index_u32").c_str(), row.schedule_index, v.Num(p + "schedule_index_u32"));
+                v.SameBytes((p + "occurrence_type").c_str(), Bytes(row.occurrence_type.begin(), row.occurrence_type.end()),
+                            v.Hex(p + "occurrence_type"));
+                v.SameBytes((p + "occurrence_time").c_str(), Bytes(row.occurrence_time.begin(), row.occurrence_time.end()),
+                            v.Hex(p + "occurrence_time"));
+            }
+        }
+    } else if (kind == "relay_error") {
+        silkroad::smc::sr_scheduler::RelayError r;
+        const bool ok = silkroad::smc::sr_scheduler::ParseRelayError(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("body_id_u16", r.body_id, v.Num("body_id_u16"));
+            v.SameNum("inner_opcode_u16", r.opcode, v.Num("inner_opcode_u16"));
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "op_schedule_create") value = silkroad::smc::sr_scheduler::kOpScheduleCreate;
+        else if (name == "op_schedule_list") value = silkroad::smc::sr_scheduler::kOpScheduleList;
+        else if (name == "op_schedule_update") value = silkroad::smc::sr_scheduler::kOpScheduleUpdate;
+        else if (name == "op_schedule_log") value = silkroad::smc::sr_scheduler::kOpScheduleLog;
+        else if (name == "op_define_list_result") value = silkroad::smc::sr_scheduler::kOpDefineListResult;
+        else if (name == "op_schedule_list_result") value = silkroad::smc::sr_scheduler::kOpScheduleListResult;
+        else if (name == "op_action_result") value = silkroad::smc::sr_scheduler::kOpActionResult;
+        else if (name == "op_log_result") value = silkroad::smc::sr_scheduler::kOpLogResult;
+        else if (name == "op_relay_error") value = silkroad::smc::sr_scheduler::kOpRelayError;
+        else if (name == "define_name_bytes") value = static_cast<unsigned>(silkroad::smc::sr_scheduler::kDefineNameBytes);
+        else if (name == "define_desc_bytes") value = static_cast<unsigned>(silkroad::smc::sr_scheduler::kDefineDescBytes);
+        else if (name == "occurrence_time_bytes")
+            value = static_cast<unsigned>(silkroad::smc::sr_scheduler::kOccurrenceTimeBytes);
+        else if (name == "log_rows_follow") value = 1u;
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
 // A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
 void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
     const std::vector<Case> cases = Load(file);
@@ -1346,6 +1457,7 @@ int run_smc_vectors_tests() {
     RunFile("sr_user_punishment.txt", 84, SrUserPunishmentCase);
     RunFile("sr_user_edit.txt", 48, SrUserEditCase);
     RunFile("sr_statistics.txt", 96, SrStatisticsCase);
+    RunFile("sr_scheduler.txt", 67, SrSchedulerCase);
     RunFile("sr_user_log.txt", 241, SrUserLogCase);
     RunFile("sr_user_data.txt", 476, SrUserDataCase);
     if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
