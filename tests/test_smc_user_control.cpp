@@ -161,5 +161,17 @@ int run_smc_user_control_tests() {
     }
     done("test_smc_user_control_safe_text");
 
+    // 0x7200 / 0x7201: push imm in the image, [u16 len][text], 1..0x80 bytes.
+    {
+        const silkroad::net::Packet q = smc::user_control::BuildUserQuery("*");
+        CHECK(q.opcode == 0x7200 && q.body == (std::vector<uint8_t>{0x01, 0x00, '*'}));
+        const silkroad::net::Packet b = smc::user_control::BuildBan("gm");
+        CHECK(b.opcode == 0x7201 && b.body == (std::vector<uint8_t>{0x02, 0x00, 'g', 'm'}));
+        CHECK(smc::user_control::BuildUserQuery("").opcode == 0);
+        CHECK(smc::user_control::BuildBan(std::string(0x81, 'a')).opcode == 0);
+        CHECK(smc::user_control::BuildBan(std::string(0x80, 'a')).opcode == 0x7201);
+    }
+    done("test_smc_user_control_build_requests");
+
     return 0;
 }

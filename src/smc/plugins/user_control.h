@@ -2,14 +2,16 @@
 // UserControl.dll (the SMC console's "logged-in users" viewer with one ban action) as pure
 // codec. Layouts and evidence: docs/plugins/UserControl.md (export UserControl.dll).
 //
-// RECEIVE-ONLY plugin: no 0x7xxx/0x72xx/0x73xx/0x74xx literal exists anywhere in the export, no message is allocated
-// and the plugin's ISMNet (DAT_10081dd0) is only touched in CreatePlugin (:2944, :2946). Both messages below are
-// registered handlers, so this file has parsers only -- the ban request that a 0xB201 answers is not built by this
-// DLL (UserControl.md open question 2), and no builder is guessed for it.
+// The plugin builds two requests and registers three handlers. The request opcodes are `push` immediates in the
+// retail DLL image (the decompile drops them): 0x7200 at 0x10001fe5 (query button) and 0x7201 at 0x1000216d (ban
+// button), both followed by the same string append at 0x100041b0 -- [u16 len][bytes]. The text comes from the edit
+// control and must be 1..0x80 bytes (the dialog refuses an empty or longer text before it allocates the message).
+// The ban asks "yes/no" first (MessageBoxA, IDYES = 6, 0x1000215c).
 //
 // Handler table: cleared with `_memset(param_1 + 0x1c, 0, 0x3fffc)` (:2755) and dispatched at
 // `*(code **)(param_1 + 0x70 + opcode*4)` (:2856), so opcode = slot - 0x1c: param_1[0xb21c] -> 0xB200 (:2756),
-// param_1[0xb21d] -> 0xB201 (:2757). Read helper is FUN_100147b0(dest, n) (:16408), which spans 0x600d parts and
+// param_1[0xb21d] -> 0xB201 (:2757), param_1[0xb439] -> 0xB41D (:2758; the handler is a bare `ret 8` at 0x100013f0:
+// the message is consumed and ignored). Read helper is FUN_100147b0(dest, n) (:16408), which spans 0x600d parts and
 // throws (retail aborts) when the message has no bytes left -- every truncation below is a parse failure.
 //
 // Strings are the framework's [u16 len][bytes] form (the row string is read by FUN_10003cb0 :4506-4531: a u16 length
@@ -24,6 +26,10 @@
 namespace smc {
 namespace user_control {
 
+constexpr uint16_t kOpUserQuery = 0x7200;   // push 0x7200 at UserControl.dll 0x10001fe5
+constexpr uint16_t kOpBan       = 0x7201;   // push 0x7201 at UserControl.dll 0x1000216d
+constexpr uint16_t kOpIgnored   = 0xb41d;   // registered at :2758, handler = `ret 8`
+constexpr size_t kMaxRequestText = 0x80;    // cmp eax, 0x80 / jbe at 0x10001fb3 and 0x1000210b
 constexpr uint16_t kOpUserList  = 0xb200;   // UserControl.dll FUN_100022b0 (parser FUN_100022b0 :3475)
 constexpr uint16_t kOpBanResult = 0xb201;   // UserControl.dll FUN_10002550 (parser FUN_10002550 :3576)
 
@@ -34,6 +40,12 @@ constexpr uint8_t kPageFollows = 1;
 constexpr uint8_t kBanFailed = 2;
 constexpr uint8_t kBanReasonNoUser = 1;    // "content user ban failed : cannot find user" (:3595)
 constexpr uint8_t kBanReasonRelay  = 2;    // "content user ban failed : relay failed" (:3599)
+
+// 0x7200 query: [u16 len][text], text 1..0x80 bytes. The retail GlobalManager treats exactly "*" as "every user" and
+// otherwise matches the text as a wildcard on the user name. Opcode 0 = text empty or too long (retail sends nothing).
+silkroad::net::Packet BuildUserQuery(const std::string &text);
+// 0x7201 ban: [u16 len][account name], same limits. The GlobalManager answers 0xB201.
+silkroad::net::Packet BuildBan(const std::string &name);
 
 // One row of the 0xB200 page. Every width is a literal argument of FUN_100147b0 in FUN_100022b0 (:3538-:3545); the
 // field order is the read order.

@@ -84,6 +84,24 @@ bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &
 
 }  // namespace
 
+namespace {
+silkroad::net::Packet BuildTextRequest(uint16_t opcode, const std::string &text) {
+    silkroad::net::Packet p;
+    if (text.empty() || text.size() > kMaxRequestText) return p;
+    p.opcode = opcode;
+    p.body.push_back(static_cast<uint8_t>(text.size()));
+    p.body.push_back(static_cast<uint8_t>(text.size() >> 8));
+    p.body.insert(p.body.end(), text.begin(), text.end());
+    return p;
+}
+}  // namespace
+
+// push 0x7200 at 0x10001fe5, string append 0x100041b0.
+silkroad::net::Packet BuildUserQuery(const std::string &text) { return BuildTextRequest(kOpUserQuery, text); }
+
+// push 0x7201 at 0x1000216d, string append 0x100041b0.
+silkroad::net::Packet BuildBan(const std::string &name) { return BuildTextRequest(kOpBan, name); }
+
 // UserControl.dll -- result byte, the non-page byte, then flag/row/flag.
 bool ParseUserList(const silkroad::net::Packet &pkt, UserListResult &out, std::string &why) {
     if (!ExpectOpcode(pkt, kOpUserList, why)) return false;

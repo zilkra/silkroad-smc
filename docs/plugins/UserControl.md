@@ -25,14 +25,23 @@ to one shard, filled from the server, with a search box (`"Query"`), a `"Ban!!"`
 `"charged"`, `"gratis (free)"`, `"official"`, `"franchised (pcbang)"`, `"unknown T_T"`. The window class is
 `"UserControl"`; the status texts are `"^4%d users found"`, `"successfully user banned !!"`,
 `"content user ban failed : ^2cannot find user"` and `"content user ban failed : ^2relay failed"`.
-It is a **receive-only plugin in this export**: no `0x7xxx`/`0x72xx`/`0x73xx`/`0x74xx` literal exists anywhere in the
-file, no `(**(code **)(*DAT_10081dd0 + 8))(opcode)` alloc site exists, and the net interface global `DAT_10081dd0` is
-referenced only in `CreatePlugin`. Everything it shows arrives as the two answers below; the ban request
-itself is not built by this DLL (see open questions 1 and 2).
+**Correction 2026-12-12.** Earlier revisions of this note said the plugin is receive-only and never builds `0x7200`/`0x7201`.
+That was wrong: the decompile drops the alloc argument, but the DLL image has the opcodes as `push` immediates:
+`push 0x7200` at `0x10001fe5` (query button) and `push 0x7201` at `0x1000216d` (ban button), each followed by the
+same string append (`0x100041b0`: `lstrlenA`, then `[u16 len][bytes]`) and the send (`vtbl+0x10`). The text comes from the
+edit control (`0x170`), must be 1..0x80 bytes (`cmp eax, 0x80` at `0x10001fb3` / `0x1000210b`) and the ban asks a yes/no
+message box first (IDYES at `0x1000215c`). A third handler is registered too: `param_1[0xb439]` = opcode `0xB41D`, a bare
+`ret 8` at `0x100013f0` (the message is consumed and ignored).
 
 ## Messages
 
-Direction `recv` = opcode registered in the window's handler table. There are no `send` rows.
+Direction `recv` = opcode registered in the window's handler table.
+
+| Direction | Opcode | Name | Body | Evidence | Confidence |
+|---|---|---|---|---|---|
+| send | `0x7200` | online user query | `[u16 len][text]`, text 1..0x80 bytes; the GlobalManager treats exactly `*` as every user, else a wildcard on the name | image `0x10001fe5`; GM `sub_446250` | HIGH (accepted by retail server 2026-12-12: answered `0xB200`, page result 1) |
+| send | `0x7201` | ban a logged-in user | `[u16 len][account name]`, 1..0x80 bytes | image `0x1000216d`; GM `sub_446370` | HIGH on layout (accepted by retail server for an offline name: `0xB201 {02 01}`); a kick of a live session was NOT run (see report) |
+| recv | `0xB41D` | ignored | not read | `:2758`, `ret 8` at `0x100013f0` | HIGH |
 
 | Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Export function + line | Confidence |
 |---|---|---|---|---|---|
@@ -43,8 +52,8 @@ Direction `recv` = opcode registered in the window's handler table. There are no
 
 | Answer | Pairs with | Notes |
 |---|---|---|
-| `0xB200` | a request this DLL never builds | the `+0x4000` rule would make the request `0x7200`; no such send exists in `UserControl.dll` |
-| `0xB201` | a request this DLL never builds | `+0x4000` would make it `0x7201`; likewise absent |
+| `0xB200` | `0x7200` | the push at image `0x10001fe5` |
+| `0xB201` | `0x7201` | the push at image `0x1000216d` |
 
 Result / error codes the export does fix:
 
@@ -57,11 +66,11 @@ Result / error codes the export does fix:
 
 ## Open questions
 
-1. **Table entry → function binding.** Both table slots hold `&LAB_100013d0`/`&LAB_100013e0`, which this
+1. **Table entry → function binding.** RESOLVED by the image: `LAB_100013d0` = `add ecx, 0x400fc; jmp 0x100022b0` (FUN_100022b0), `LAB_100013e0` calls `0x10002550` (FUN_10002550). Original text: Both table slots hold `&LAB_100013d0`/`&LAB_100013e0`, which this
    export never decompiled, while `FUN_100022b0` and `FUN_10002550` are fully decompiled parsers with
    no caller. Their bodies match the two registered families exactly (a list page and a ban result), so the binding is
    made by content, not by a shown pointer.
-2. **Who sends the ban request.** Nothing in this DLL allocates an outgoing application message. The ban confirmation
+2. **Who sends the ban request.** RESOLVED: this DLL, image `0x1000216d`. Original text: Nothing in this DLL allocates an outgoing application message. The ban confirmation
    text `"content user ban failed : ^2relay failed"` shows the request travels the relay path
    (`0x7203`→shard), but the builder is not in this export — either it lives in the undecompiled `LAB_` handlers or the
    request is issued by the console host (`SMC.exe`) on the plugin's behalf. A capture of one `"Ban!!"` click settles it.

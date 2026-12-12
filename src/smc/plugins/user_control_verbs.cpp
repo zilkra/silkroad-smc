@@ -66,6 +66,7 @@ bool PickSeconds(const std::vector<std::string> &args, size_t i, const char *usa
 struct WatchState {
     std::ostream *out = nullptr;
     bool json = false;
+    std::string verb = "watch";
     bool active = true;
     size_t pages = 0;
     size_t bans = 0;
@@ -90,11 +91,11 @@ void PrintPage(WatchState &st, const UserListResult &page) {
         return;
     }
     if (!page.page()) {
-        o << "user-control watch: non-page result " << unsigned(page.result) << " (extra byte "
+        o << "user-control " << st.verb << ": non-page result " << unsigned(page.result) << " (extra byte "
           << unsigned(page.extra) << ")\n";
         return;
     }
-    o << "user-control watch: page result " << unsigned(page.result) << ", " << page.rows.size() << " row(s)\n";
+    o << "user-control " << st.verb << ": page result " << unsigned(page.result) << ", " << page.rows.size() << " row(s)\n";
     for (const UserRow &r : page.rows) {
         o << "  account " << r.account_id << " character " << r.char_id << " grade " << unsigned(r.grade)
           << " class " << unsigned(r.class_byte) << " tariff " << r.tariff << " \""
@@ -113,15 +114,91 @@ void PrintBan(WatchState &st, const BanResult &ban) {
         return;
     }
     if (ban.failed()) {
-        o << "user-control watch: ban result " << unsigned(ban.result) << " (failed";
+        o << "user-control " << st.verb << ": ban result " << unsigned(ban.result) << " (failed";
         if (*text) o << ": " << text;
         o << ")\n";
     } else {
-        o << "user-control watch: ban result " << unsigned(ban.result) << " (ok)\n";
+        o << "user-control " << st.verb << ": ban result " << unsigned(ban.result) << " (ok)\n";
     }
 }
 
-// `user-control watch <seconds>`: the plugin sends nothing, so the verb only listens for the two registered pushes.
+constexpr int kAnswerTimeoutMs = 10000;
+
+// Send `req`, wait for the first frame of `answer_op`. false = nothing arrived (the reason is already printed).
+bool Ask(Link &link, const silkroad::net::Packet &req, uint16_t answer_op, bool json, std::ostream &out, silkroad::net::Packet &answer,
+         int &rc) {
+    if (req.opcode == 0) {
+        out << "error: the text must be 1 to " << kMaxRequestText << " bytes\n";
+        rc = 2;
+        return false;
+    }
+    bool got = false;
+    HandlerScope scope(link);
+    scope.Add(answer_op);
+    link.On(answer_op, [&](const silkroad::net::Packet &p) {
+        if (!got) {
+            got = true;
+            answer = p;
+        }
+    });
+    if (!link.Send(req)) {
+        rc = Fail(out, json, nullptr, nullptr, "the session is closed", 1);
+        return false;
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kAnswerTimeoutMs);
+    while (!got && link.connected() && std::chrono::steady_clock::now() < deadline) link.Pump(20);
+    if (!got) {
+        rc = Fail(out, json, nullptr, nullptr, "no answer within 10 s", 1);
+        return false;
+    }
+    return true;
+}
+
+// `user-control query <text>`: 0x7200 -> 0xB200 (the logged-in users whose name matches; "*" = all).
+int RunQuery(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    if (a.size() != 1) {
+        out << "usage: user-control query <text|*>\n";
+        return 2;
+    }
+    silkroad::net::Packet answer;
+    int rc = 0;
+    if (!Ask(link, BuildUserQuery(a[0]), kOpUserList, json, out, answer, rc)) return rc;
+    UserListResult page;
+    std::string why;
+    if (!ParseUserList(answer, page, why)) return Fail(out, json, nullptr, nullptr, "malformed 0xB200: " + why, 1);
+    WatchState st;
+    st.out = &out;
+    st.json = json;
+    st.verb = "query";
+    PrintPage(st, page);
+    return 0;
+}
+
+// `user-control ban <account> --yes`: 0x7201 -> 0xB201. The GlobalManager kicks that user's session.
+int RunBan(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    if (a.size() != 1) {
+        out << "usage: user-control ban <account name> --yes\n";
+        return 2;
+    }
+    silkroad::net::Packet answer;
+    int rc = 0;
+    if (!Ask(link, BuildBan(a[0]), kOpBanResult, json, out, answer, rc)) return rc;
+    BanResult ban;
+    std::string why;
+    if (!ParseBanResult(answer, ban, why)) return Fail(out, json, nullptr, nullptr, "malformed 0xB201: " + why, 1);
+    WatchState st;
+    st.out = &out;
+    st.json = json;
+    st.verb = "ban";
+    PrintBan(st, ban);
+    return ban.failed() ? 1 : 0;
+}
+
+// `user-control watch <seconds>`: listens for the two registered answers, so the verb only listens for the two registered pushes.
 int RunWatch(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
@@ -181,6 +258,18 @@ void RegisterUserControlVerbs() {
         return RunWatch(link, args, out);
     };
     RegisterVerb(std::move(watch));
+    Verb query;
+    query.plugin = "user-control";
+    query.name = "query";
+    query.writes = false;
+    query.run = RunQuery;
+    RegisterVerb(std::move(query));
+    Verb ban;
+    ban.plugin = "user-control";
+    ban.name = "ban";
+    ban.writes = true;
+    ban.run = RunBan;
+    RegisterVerb(std::move(ban));
 }
 
 }  // namespace user_control
