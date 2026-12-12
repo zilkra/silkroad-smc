@@ -7,6 +7,7 @@
 #include "silkroad/smc/plugins/notice.h"
 #include "silkroad/smc/plugins/sr_notice.h"
 #include "silkroad/smc/plugins/sr_user_data.h"
+#include "silkroad/smc/plugins/sr_user_edit.h"
 #include "silkroad/smc/plugins/sr_user_log.h"
 #include "silkroad/smc/plugins/sr_user_punishment.h"
 #include "silkroad/smc/plugins/user_control.h"
@@ -1083,6 +1084,165 @@ void SrUserDataCase(const Case &c) {
     }
 }
 
+// SR_UserEdit parts: comma separated b:HH, t:TEXT and n:W:HEX, '-' for none. The text form is the
+// same as a plain text field (repeat:<char>:<count>); a number is the value in HEX, most
+// significant digit first, which the builder writes little-endian.
+std::vector<std::string> SplitCommas(const std::string &v) {
+    std::vector<std::string> items;
+    if (v == "-" || v.empty()) return items;
+    size_t start = 0;
+    for (;;) {
+        const size_t comma = v.find(',', start);
+        if (comma == std::string::npos) {
+            items.push_back(v.substr(start));
+            return items;
+        }
+        items.push_back(v.substr(start, comma - start));
+        start = comma + 1;
+    }
+}
+
+std::string PartText(const std::string &v) {
+    if (v == "-") return std::string();
+    if (v.compare(0, 7, "repeat:") == 0 && v.size() >= 10 && v[8] == ':') {
+        return std::string(static_cast<size_t>(std::strtoul(v.c_str() + 9, nullptr, 10)), v[7]);
+    }
+    return v;
+}
+
+std::vector<silkroad::smc::sr_user_edit::Part> PartsOf(const View &v, const std::string &key) {
+    typedef silkroad::smc::sr_user_edit::Part Part;
+    std::vector<Part> parts;
+    const std::vector<std::string> items = SplitCommas(v.Raw(key));
+    for (size_t i = 0; i < items.size(); ++i) {
+        const std::string &item = items[i];
+        if (item.compare(0, 2, "b:") == 0) {
+            parts.push_back(silkroad::smc::sr_user_edit::BytePart(
+                static_cast<uint8_t>(std::strtoul(item.c_str() + 2, nullptr, 16))));
+        } else if (item.compare(0, 2, "t:") == 0) {
+            parts.push_back(silkroad::smc::sr_user_edit::TextPart(PartText(item.substr(2))));
+        } else if (item.compare(0, 2, "n:") == 0) {
+            const size_t colon = item.find(':', 2);
+            if (colon == std::string::npos) {
+                Fail(v.Where(), "part '" + item + "' has no value");
+                return parts;
+            }
+            const uint8_t width = static_cast<uint8_t>(std::strtoul(item.substr(2, colon - 2).c_str(), nullptr, 10));
+            const uint64_t number = std::strtoull(item.substr(colon + 1).c_str(), nullptr, 16);
+            parts.push_back(silkroad::smc::sr_user_edit::NumberPart(width, number));
+        } else {
+            Fail(v.Where(), "unknown part '" + item + "'");
+            return parts;
+        }
+    }
+    return parts;
+}
+
+void SrUserEditCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "request") {
+        const std::string m = v.Raw("message");
+        if (m == "edit") {
+            const uint16_t inner = v.Has("inner_opcode_u16")
+                                       ? static_cast<uint16_t>(v.Num("inner_opcode_u16"))
+                                       : silkroad::smc::sr_user_edit::kInnerEdit;
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildEdit(inner, PartsOf(v, "parts")));
+        } else if (m == "account_lookup") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildAccountLookup(v.Str("text")));
+        } else if (m == "char_lookup") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildCharLookup(
+                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
+                              v.Str("char_name")));
+        } else if (m == "char_delete") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildCharDelete(
+                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
+                              v.Str("char_name")));
+        } else if (m == "char_delete_full") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildCharDeleteFull(
+                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
+                              v.Str("char_name"), PartsOf(v, "tail")));
+        } else if (m == "char_edit") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildCharEdit(
+                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
+                              v.Str("name"), PartsOf(v, "tail")));
+        } else if (m == "record_edit") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildRecordEdit(
+                              v.Str("text"), static_cast<uint16_t>(v.Num("f0_u16")), v.Num("f1_u32"), v.Num("f2_u32"),
+                              v.Num("f3_u32"), static_cast<uint16_t>(v.Num("f4_u16"))));
+        } else if (m == "item_edit") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildItemEdit(
+                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
+                              static_cast<uint8_t>(v.Num("sel3_u8")), v.Str("serial")));
+        } else if (m == "item_delete") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildItemDelete(
+                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
+                              static_cast<uint8_t>(v.Num("sel3_u8")), v.Str("serial"), PartsOf(v, "tail")));
+        } else if (m == "add_item") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildAddItem(
+                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
+                              static_cast<uint8_t>(v.Num("sel3_u8")), v.Str("serial"), PartsOf(v, "tail")));
+        } else if (m == "rename") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildRenameChar(
+                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
+                              PartsOf(v, "before"), v.Str("new_name")));
+        } else if (m == "guild") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildGuildLookup(
+                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
+                              v.Str("guild_name")));
+        } else if (m == "member_nick") {
+            const std::vector<std::string> raw = SplitCommas(v.Raw("nicks"));
+            std::vector<std::string> nicks;
+            for (size_t i = 0; i < raw.size(); ++i) nicks.push_back(PartText(raw[i]));
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildMemberNick(
+                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")), nicks));
+        } else if (m == "numeric") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildNumericEdit(
+                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
+                              v.Str("text1"), v.Str("text2"), static_cast<uint8_t>(v.Num("flag_u8")), v.Num("value_u32"),
+                              static_cast<uint16_t>(v.Num("mid_u16")), v.Num("last_u32")));
+        } else {
+            Fail(v.Where(), "unknown message '" + m + "'");
+        }
+    } else if (kind == "edit_result") {
+        silkroad::smc::sr_user_edit::EditResult r;
+        const bool ok = silkroad::smc::sr_user_edit::ParseEditResult(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") v.SameBytes("body_hex", r.body, v.Hex("body_hex"));
+    } else if (kind == "account_result") {
+        silkroad::smc::sr_user_edit::AccountResult r;
+        const bool ok = silkroad::smc::sr_user_edit::ParseAccountResult(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") v.SameBytes("body_hex", r.body, v.Hex("body_hex"));
+    } else if (kind == "relay_error") {
+        silkroad::smc::sr_user_edit::RelayError r;
+        const bool ok = silkroad::smc::sr_user_edit::ParseRelayError(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("body_id_u16", r.body_id, v.Num("body_id_u16"));
+            v.SameNum("inner_opcode_u16", r.opcode, v.Num("inner_opcode_u16"));
+        }
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "inner_edit") value = silkroad::smc::sr_user_edit::kInnerEdit;
+        else if (name == "account_lookup") value = silkroad::smc::sr_user_edit::kOpAccountLookup;
+        else if (name == "edit_result") value = silkroad::smc::sr_user_edit::kOpEditResult;
+        else if (name == "account_result") value = silkroad::smc::sr_user_edit::kOpAccountResult;
+        else if (name == "relay_error") value = silkroad::smc::sr_user_edit::kOpRelayError;
+        else if (name == "max_char_name_bytes") value = static_cast<unsigned>(silkroad::smc::sr_user_edit::kMaxCharNameBytes);
+        else if (name == "max_user_name_bytes") value = static_cast<unsigned>(silkroad::smc::sr_user_edit::kMaxUserNameBytes);
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
 // A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
 void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
     const std::vector<Case> cases = Load(file);
@@ -1108,6 +1268,7 @@ int run_smc_vectors_tests() {
     RunFile("notice.txt", 49, NoticeCase);
     RunFile("concurrent_user_log.txt", 21, ConcurrentUserLogCase);
     RunFile("sr_user_punishment.txt", 84, SrUserPunishmentCase);
+    RunFile("sr_user_edit.txt", 48, SrUserEditCase);
     RunFile("sr_user_log.txt", 241, SrUserLogCase);
     RunFile("sr_user_data.txt", 476, SrUserDataCase);
     if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");

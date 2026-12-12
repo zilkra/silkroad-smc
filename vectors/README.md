@@ -25,6 +25,7 @@ mix with another.
 | `notice.txt` | Notice plugin: list (0x7206 / 0xB206), add (0x7207 / 0xB207), delete (0x7208 / 0xB208), edit (0x7209 / 0xB209) |
 | `concurrent_user_log.txt` | ConcurrentUserLog plugin: log request (0x7412) and answer (0xB412) |
 | `sr_user_punishment.txt` | SR_UserPunishment plugin: queries (0x7407, 0x7405), register/update (0x7408), answers (0xB407, 0xB408, 0xB406) |
+| `sr_user_edit.txt` | SR_UserEdit plugin: account lookup (0x7411), relayed edits (0x4007), answers (0x8007, 0xB411), relay failure (0xB203) |
 | `sr_user_log.txt` | SR_UserLog plugin: log queries (0x400B, 0x4001, 0x4018, 0x400E, 0x7404), answers (0x800B, 0x8001, 0x8018, 0x800E, 0xB404), relay failure (0xB203) |
 | `sr_user_data.txt` | SR_UserData plugin: history, detail, nickname and page searches (inner 0x4001, 0x4002, 0x4008 and the opcode-taking searches), answers (0x8002, 0x8008, 0x800C, 0x8010), relay failure (0xB203) |
 

@@ -1,0 +1,524 @@
+# SR_UserEdit vectors, game build vsro-1.188. Format: see ../README.md.
+# build: vsro-1.188
+#
+# The character editor / repair tool: 36 relayed 0x4007 edits and one direct 0x7411 account
+# lookup, answered by 0x8007, 0xB411 and the 0xB203 relay failure. c2s cases are checked by
+# building the message from the fields, s2c cases by decoding the body.
+#
+# kind = request          direction = c2s, opcode_u16, message, the message's fields,
+#                         result (ok | refused) and for ok body.
+#   message = edit        inner_opcode_u16 (default 4007), parts: the generic builder.
+#   message = account_lookup  text (plain text, '-' = empty): [u16 len]text.
+#   message = char_lookup | char_delete   sel1_u8, sel2_u8, char_name, then
+#                         02 [u16 len]name. (The selector bytes then the name.)
+#   message = char_delete_full  sel1_u8, sel2_u8, char_name, tail (parts).
+#   message = char_edit   sel1_u8, sel2_u8, name, tail (parts).
+#   message = record_edit text, f0_u16, f1_u32, f2_u32, f3_u32, f4_u16:
+#                         01 00 [u16 len]text f0 f1 f2 f3 f4.
+#   message = item_edit   sel1_u8, sel2_u8, sel3_u8, serial.
+#   message = item_delete | add_item  sel1..sel3, serial, tail (parts).
+#   message = rename      sel1_u8, sel2_u8, before (parts), new_name (a string).
+#   message = guild       sel1_u8, sel2_u8, guild_name.
+#   message = member_nick sel1_u8, sel2_u8, nicks (comma-separated plain texts; '-' = none).
+#   message = numeric     sel1_u8, sel2_u8, text1, text2, flag_u8, value_u32, mid_u16,
+#                         last_u32: two strings, then u8, u32, u16, u32.
+#   A text that does not fit its u16 length prefix gives no message.
+#
+# Parts are comma separated and hold no spaces, '-' for none:
+#   b:HH        one byte
+#   t:TEXT      a string ([u16 len]text); TEXT accepts repeat:<char>:<count>
+#   n:W:HEX     a number of W bytes (W decimal), HEX the value most significant digit first,
+#               written little-endian on the wire (n:2:aabb is the bytes bb aa)
+# A part text cannot contain a comma.
+#
+# kind = edit_result      direction = s2c, opcode_u16, body, result, and for ok body_hex
+#                         (the whole body, kept verbatim).
+# kind = account_result   direction = s2c, opcode_u16, body, result, and for ok body_hex.
+# kind = relay_error      direction = s2c, opcode_u16, body, result, and for ok body_id_u16
+#                         and inner_opcode_u16.
+# kind = constant         name and value_u32.
+#
+# Byte sources: the golden bodies of the C++ test of this plugin where it has one (account
+# lookup, character lookup/delete, delete-full, character edit, record edit, item
+# edit/delete/add, rename, guild, member nick, numeric, and the two answers with the relay
+# failure). The rest are worked out by hand from the C++ builder and reader: the generic
+# edit builder (empty parts, explicit inner opcode, number widths, bad width, text past the
+# u16 prefix), the empty and long text cases, the no-tail and empty-nick cases, every
+# refusal, and every cut of the five-byte relay failure. No capture is used.
+
+case edit_parts_golden
+kind = request
+direction = c2s
+message = edit
+opcode_u16 = 4007
+parts = b:01,t:ab,n:4:11223344
+result = ok
+body = 010200616244332211
+end
+
+case edit_parts_empty
+kind = request
+direction = c2s
+message = edit
+opcode_u16 = 4007
+parts = -
+result = ok
+body = -
+end
+
+case edit_parts_explicit_opcode
+kind = request
+direction = c2s
+message = edit
+opcode_u16 = 4008
+inner_opcode_u16 = 4008
+parts = b:07
+result = ok
+body = 07
+end
+
+case edit_parts_number_widths
+kind = request
+direction = c2s
+message = edit
+opcode_u16 = 4007
+parts = n:1:ff,n:2:aabb,n:8:0102030405060708
+result = ok
+body = ffbbaa0807060504030201
+end
+
+case edit_parts_bad_width
+kind = request
+direction = c2s
+message = edit
+opcode_u16 = 4007
+parts = n:3:000001
+result = refused
+end
+
+case edit_parts_text_past_u16
+kind = request
+direction = c2s
+message = edit
+opcode_u16 = 4007
+parts = t:repeat:a:65536
+result = refused
+end
+
+case account_lookup_u
+kind = request
+direction = c2s
+message = account_lookup
+opcode_u16 = 7411
+text = u
+result = ok
+body = 010075
+end
+
+case account_lookup_empty
+kind = request
+direction = c2s
+message = account_lookup
+opcode_u16 = 7411
+text = -
+result = ok
+body = 0000
+end
+
+case account_lookup_longest_name
+kind = request
+direction = c2s
+message = account_lookup
+opcode_u16 = 7411
+text = repeat:a:128
+result = ok
+body = 80006161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+end
+
+case account_lookup_name_past_u16
+kind = request
+direction = c2s
+message = account_lookup
+opcode_u16 = 7411
+text = repeat:a:65536
+result = refused
+end
+
+case char_lookup_golden
+kind = request
+direction = c2s
+message = char_lookup
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+char_name = ab
+result = ok
+body = 010202006162
+end
+
+case char_delete_golden
+kind = request
+direction = c2s
+message = char_delete
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+char_name = ab
+result = ok
+body = 010202006162
+end
+
+case char_name_128
+kind = request
+direction = c2s
+message = char_lookup
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+char_name = repeat:a:128
+result = ok
+body = 010280006161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+end
+
+case char_name_past_u16
+kind = request
+direction = c2s
+message = char_lookup
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+char_name = repeat:a:65536
+result = refused
+end
+
+case char_delete_full_golden
+kind = request
+direction = c2s
+message = char_delete_full
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+char_name = ab
+tail = b:aa,b:bb
+result = ok
+body = 010202006162aabb
+end
+
+case char_edit_golden
+kind = request
+direction = c2s
+message = char_edit
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+name = ab
+tail = n:4:11223344
+result = ok
+body = 01020200616244332211
+end
+
+case record_edit_golden
+kind = request
+direction = c2s
+message = record_edit
+opcode_u16 = 4007
+text = x
+f0_u16 = 0102
+f1_u32 = 03040506
+f2_u32 = 0708090a
+f3_u32 = 0b0c0d0e
+f4_u16 = 0f10
+result = ok
+body = 01000100780201060504030a0908070e0d0c0b100f
+end
+
+case item_edit_golden
+kind = request
+direction = c2s
+message = item_edit
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+sel3_u8 = 03
+serial = 7
+result = ok
+body = 010203010037
+end
+
+case item_delete_golden
+kind = request
+direction = c2s
+message = item_delete
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+sel3_u8 = 03
+serial = 7
+tail = b:55
+result = ok
+body = 01020301003755
+end
+
+case item_delete_no_tail
+kind = request
+direction = c2s
+message = item_delete
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+sel3_u8 = 03
+serial = 7
+tail = -
+result = ok
+body = 010203010037
+end
+
+case add_item_golden
+kind = request
+direction = c2s
+message = add_item
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+sel3_u8 = 03
+serial = 7
+tail = b:55
+result = ok
+body = 01020301003755
+end
+
+case rename_golden
+kind = request
+direction = c2s
+message = rename
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+before = b:09,b:08
+new_name = New
+result = ok
+body = 0102090803004e6577
+end
+
+case guild_golden
+kind = request
+direction = c2s
+message = guild
+opcode_u16 = 4007
+sel1_u8 = 04
+sel2_u8 = 05
+guild_name = G
+result = ok
+body = 0405010047
+end
+
+case member_nick_golden
+kind = request
+direction = c2s
+message = member_nick
+opcode_u16 = 4007
+sel1_u8 = 06
+sel2_u8 = 07
+nicks = a,b,c
+result = ok
+body = 0607010061010062010063
+end
+
+case member_nick_empty
+kind = request
+direction = c2s
+message = member_nick
+opcode_u16 = 4007
+sel1_u8 = 06
+sel2_u8 = 07
+nicks = -
+result = ok
+body = 0607
+end
+
+case numeric_golden
+kind = request
+direction = c2s
+message = numeric
+opcode_u16 = 4007
+sel1_u8 = 01
+sel2_u8 = 02
+text1 = a
+text2 = b
+flag_u8 = 03
+value_u32 = 01020304
+mid_u16 = aabb
+last_u32 = 00000011
+result = ok
+body = 01020100610100620304030201bbaa11000000
+end
+
+case edit_result_body
+kind = edit_result
+direction = s2c
+opcode_u16 = 8007
+body = 010203
+result = ok
+body_hex = 010203
+end
+
+case edit_result_empty
+kind = edit_result
+direction = s2c
+opcode_u16 = 8007
+body = -
+result = ok
+body_hex = -
+end
+
+case edit_result_wrong_opcode
+kind = edit_result
+direction = s2c
+opcode_u16 = 4007
+body = 01
+result = refused
+end
+
+case account_result_body
+kind = account_result
+direction = s2c
+opcode_u16 = b411
+body = dead
+result = ok
+body_hex = dead
+end
+
+case account_result_empty
+kind = account_result
+direction = s2c
+opcode_u16 = b411
+body = -
+result = ok
+body_hex = -
+end
+
+case account_result_wrong_opcode
+kind = account_result
+direction = s2c
+opcode_u16 = 8007
+body = 01
+result = refused
+end
+
+case relay_error_ok
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 0234120740
+result = ok
+body_id_u16 = 1234
+inner_opcode_u16 = 4007
+end
+
+case relay_error_trailing
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 0234120740ff
+result = ok
+body_id_u16 = 1234
+inner_opcode_u16 = 4007
+end
+
+case relay_error_cut_0
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = -
+result = refused
+end
+
+case relay_error_cut_1
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 02
+result = refused
+end
+
+case relay_error_cut_2
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 0234
+result = refused
+end
+
+case relay_error_cut_3
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 023412
+result = refused
+end
+
+case relay_error_cut_4
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 02341207
+result = refused
+end
+
+case relay_error_not_failure
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 0100000000
+result = refused
+end
+
+case relay_error_wrong_opcode
+kind = relay_error
+direction = s2c
+opcode_u16 = 8007
+body = 0234120740
+result = refused
+end
+
+case constant_inner_edit
+kind = constant
+name = inner_edit
+value_u32 = 00004007
+end
+
+case constant_account_lookup
+kind = constant
+name = account_lookup
+value_u32 = 00007411
+end
+
+case constant_edit_result
+kind = constant
+name = edit_result
+value_u32 = 00008007
+end
+
+case constant_account_result
+kind = constant
+name = account_result
+value_u32 = 0000b411
+end
+
+case constant_relay_error
+kind = constant
+name = relay_error
+value_u32 = 0000b203
+end
+
+case constant_max_char_name_bytes
+kind = constant
+name = max_char_name_bytes
+value_u32 = 00000020
+end
+
+case constant_max_user_name_bytes
+kind = constant
+name = max_user_name_bytes
+value_u32 = 00000080
+end
