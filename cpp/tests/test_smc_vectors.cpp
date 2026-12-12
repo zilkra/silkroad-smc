@@ -5,6 +5,7 @@
 #include "silkroad/smc/link.h"
 #include "silkroad/smc/plugins/cas.h"
 #include "silkroad/smc/plugins/concurrent_user_log.h"
+#include "silkroad/smc/plugins/module_patch.h"
 #include "silkroad/smc/plugins/notice.h"
 #include "silkroad/smc/plugins/sr_notice.h"
 #include "silkroad/smc/plugins/sr_user_data.h"
@@ -32,6 +33,7 @@ const char *const kBuild = "vsro-1.188";
 
 namespace sc = silkroad::smc::server_control;
 namespace cs = silkroad::smc::cas;
+namespace mp = silkroad::smc::module_patch;
 
 struct Case {
     std::string file;
@@ -590,6 +592,149 @@ void CasCase(const Case &c) {
         else { Fail(v.Where(), "unknown message '" + m + "'"); return; }
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
         if (ok && v.Raw("result") == "ok") v.SameBytes("body", a.body, v.Hex("body"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
+void ModulePatchCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "request") {
+        const std::string m = v.Raw("message");
+        if (m == "versions") {
+            CheckBuilt(v, mp::BuildModuleVersionListRequest());
+        } else if (m == "prepare_patch") {
+            CheckBuilt(v, mp::BuildPreparePatchRequest(static_cast<uint8_t>(v.Num("first_u8")),
+                                                       static_cast<uint8_t>(v.Num("second_u8"))));
+        } else if (m == "file_ack") {
+            CheckBuilt(v, mp::BuildPatchFileAck(static_cast<uint8_t>(v.Num("status_u8"))));
+        } else if (m == "upload") {
+            const Bytes current = v.Hex("current");
+            std::vector<mp::PatchUploadFile> files;
+            const unsigned count = v.Dec("files");
+            for (unsigned i = 0; i < count; ++i) {
+                const std::string p = "f" + std::to_string(i) + "_";
+                mp::PatchUploadFile f;
+                f.name = v.Str(p + "name");
+                f.directory = v.Str(p + "dir");
+                f.compressed_size = v.Num(p + "size_u32");
+                files.push_back(f);
+            }
+            if (current.size() < mp::kModuleVersionRecordSize) {
+                // A short current record cannot be expressed in C++; the .NET port refuses it.
+                CheckBuilt(v, silkroad::net::Packet{});
+            } else {
+                mp::ModuleVersionRecordRaw record{};
+                std::copy(current.begin(), current.begin() + mp::kModuleVersionRecordSize, record.begin());
+                CheckBuilt(v, mp::BuildPatchUpload(record, v.Str("description"), files));
+            }
+        } else {
+            Fail(v.Where(), "unknown message '" + m + "'");
+        }
+    } else if (kind == "upload_ack") {
+        mp::PatchUploadAckResult a;
+        const bool ok = mp::ParsePatchUploadAck(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", a.result, v.Num("result_u8"));
+            v.Same("started", a.started() ? "1" : "0", v.Raw("started"));
+        }
+    } else if (kind == "version_list") {
+        mp::ModuleVersionListResult a;
+        const bool ok = mp::ParseModuleVersionList(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", a.result, v.Num("result_u8"));
+            v.Same("error", a.error() ? "1" : "0", v.Raw("error"));
+            v.SameNum("modules", static_cast<unsigned>(a.modules.size()), v.Dec("modules"));
+            for (size_t i = 0; i < a.modules.size() && i < v.Dec("modules"); ++i) {
+                const std::string p = "m" + std::to_string(i) + "_";
+                v.SameNum((p + "id_u8").c_str(), a.modules[i].module_id, v.Num(p + "id_u8"));
+                v.SameNum((p + "version_u32").c_str(), a.modules[i].version, v.Num(p + "version_u32"));
+                v.SameBytes((p + "name").c_str(), Bytes(a.modules[i].name.begin(), a.modules[i].name.end()),
+                            v.Hex(p + "name"));
+                if (v.Has(p + "raw")) {
+                    v.SameBytes((p + "raw").c_str(),
+                                Bytes(a.modules[i].raw.begin(), a.modules[i].raw.end()), v.Hex(p + "raw"));
+                }
+            }
+        }
+    } else if (kind == "prepare_patch") {
+        mp::PreparePatchResult a;
+        const bool ok = mp::ParsePreparePatchResult(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", a.result, v.Num("result_u8"));
+            v.Same("failed", a.failed() ? "1" : "0", v.Raw("failed"));
+            v.SameNum("error_code_u8", a.error_code, v.Num("error_code_u8"));
+            v.SameNum("versions", static_cast<unsigned>(a.versions.size()), v.Dec("versions"));
+            for (size_t i = 0; i < a.versions.size() && i < v.Dec("versions"); ++i) {
+                const std::string p = "v" + std::to_string(i) + "_";
+                v.SameNum((p + "id_u8").c_str(), a.versions[i].module_id, v.Num(p + "id_u8"));
+                v.SameNum((p + "version_u32").c_str(), a.versions[i].version, v.Num(p + "version_u32"));
+                v.SameBytes((p + "name").c_str(), Bytes(a.versions[i].name.begin(), a.versions[i].name.end()),
+                            v.Hex(p + "name"));
+            }
+            v.SameNum("files", static_cast<unsigned>(a.files.size()), v.Dec("files"));
+            for (size_t i = 0; i < a.files.size() && i < v.Dec("files"); ++i) {
+                const std::string p = "f" + std::to_string(i) + "_";
+                v.SameNum((p + "file_id_u32").c_str(), a.files[i].file_id, v.Num(p + "file_id_u32"));
+                v.SameBytes((p + "name").c_str(), Bytes(a.files[i].name.begin(), a.files[i].name.end()),
+                            v.Hex(p + "name"));
+                v.SameBytes((p + "directory").c_str(),
+                            Bytes(a.files[i].directory.begin(), a.files[i].directory.end()),
+                            v.Hex(p + "directory"));
+            }
+        }
+    } else if (kind == "progress") {
+        mp::PatchProgressResult a;
+        const bool ok = mp::ParsePatchProgress(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("flags_u8", a.flags, v.Num("flags_u8"));
+            v.SameNum("relay_phase_u8", a.relay_phase, v.Num("relay_phase_u8"));
+            v.SameNum("relay_done_u16", a.relay_done, v.Num("relay_done_u16"));
+            v.SameNum("relay_total_u16", a.relay_total, v.Num("relay_total_u16"));
+            v.SameNum("db_phase_u8", a.db_phase, v.Num("db_phase_u8"));
+            v.SameNum("db_percent_u8", a.db_percent, v.Num("db_percent_u8"));
+        }
+    } else if (kind == "result_push") {
+        mp::PatchResultPush a;
+        const bool ok = mp::ParsePatchResult(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("status_u8", a.status, v.Num("status_u8"));
+            v.SameNum("reason_u8", a.reason, v.Num("reason_u8"));
+            v.Same("success", a.success() ? "1" : "0", v.Raw("success"));
+        }
+    } else if (kind == "file_request") {
+        mp::PatchFileRequestResult a;
+        const bool ok = mp::ParsePatchFileRequest(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("file_id_u32", a.file_id, v.Num("file_id_u32"));
+            v.SameNum("offset_u32", a.offset, v.Num("offset_u32"));
+        }
+    } else if (kind == "framework_1004") {
+        mp::Framework1004Result a;
+        const bool ok = mp::ParseFramework1004(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("a_u32", a.a, v.Num("a_u32"));
+            v.SameNum("b_u32", a.b, v.Num("b_u32"));
+        }
+    } else if (kind == "text") {
+        const std::string name = v.Raw("name");
+        const uint8_t value = static_cast<uint8_t>(v.Num("value_u8"));
+        if (name == "prepare_error") {
+            v.Same("text", mp::PrepareErrorText(value), v.Str("text"));
+        } else if (name == "patch_reason") {
+            v.Same("text", mp::PatchReasonText(value), v.Str("text"));
+        } else {
+            Fail(v.Where(), "unknown text name '" + name + "'");
+        }
     } else {
         Fail(v.Where(), "unknown kind '" + kind + "'");
     }
@@ -1371,6 +1516,7 @@ int run_smc_vectors_tests() {
     RunFile("session.txt", 53, SessionCase);
     RunFile("usercontrol.txt", 44, UserControlCase);
     RunFile("cas.txt", 80, CasCase);
+    RunFile("module_patch.txt", 79, ModulePatchCase);
     RunFile("server_control.txt", 111, ServerControlCase);
     RunFile("sr_notice.txt", 21, SrNoticeCase);
     RunFile("notice.txt", 49, NoticeCase);

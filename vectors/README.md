@@ -22,6 +22,7 @@ mix with another.
 | `session.txt` | Login (0x7001 / 0xB001), ident (0x2001), architecture (0x7002 / 0xB002), concurrent users (0x7204 / 0xB204), keep-alive (0x2002) |
 | `usercontrol.txt` | UserControl plugin: user query (0x7200 / 0xB200) and ban (0x7201 / 0xB201) |
 | `cas.txt` | CAS plugin: character lookups (0x4009 / 0x400A, inner), chat session (0x7416), chat log (0x7418), searches (0x7419 / 0x741B), item action (0x3414), statistics (0x741A), list request (0x7413), and their answers (0x8009, 0x800A, 0x3415, 0x3417, 0xB203, 0xB413, 0xB416, 0xB418, 0xB419, 0xB41A, 0xB41B) |
+| `module_patch.txt` | ModulePatch plugin: version list request (0x7003), prepare patch (0x7104), file ack (0xA004), upload manifest (0x7100), and the answers and pushes (0xB003, 0xB100, 0xB104, 0x3101, 0x3102, 0x6004, 0x1004) |
 | `server_control.txt` | ServerControl plugin: faculty and performance polls (0x7005 / 0x7009), launch and shutdown (0x7006 / 0x7007 / 0x7308), service start/stop (0x7008), shard rename and maximum users (0x7010), service type (0x7011), shard service list (0x7012), article and franchise refresh (0x7202 / 0x7205), suspect-user list (0x4014), and their answers (0x2005, 0xB005-0xB012, 0xB202, 0xB205, 0xB308, 0x8014) |
 | `sr_notice.txt` | SR_Notice plugin: send notice (0x4004) and its answer (0x8004) |
 | `notice.txt` | Notice plugin: list (0x7206 / 0xB206), add (0x7207 / 0xB207), delete (0x7208 / 0xB208), edit (0x7209 / 0xB209) |
