@@ -17,20 +17,32 @@ DLL + function or DLL + address (see CONTRIBUTING.md). The retail files are desc
 
 ## Status
 
-- Network core: packet framing, session security, byte transport, a TCP connector and multipart transfer. This
-  lives in `silkroad-net`, which is a git submodule of this repository.
-- Console session (link, login, keepalive).
-- A codec, tests and console verbs for 14 plugins: CAS, ConcurrentUserLog, ModulePatch, Notice,
-  SR_Notice, SR_Scheduler, SR_Statistics, SR_UserData, SR_UserEdit, SR_UserLog, SR_UserPunishment,
-  Security, ServerControl and UserControl.
-- No wire messages, so no codec is needed (the notes record why):
-  - IPBlock is the "Login IP" tab, filled from data the console already holds.
-  - UserStatistics draws the user-count graph from data the console already holds.
-  - SR_UserBlock ships as an empty DLL with no plugin in it.
+- A codec, tests and `smc` command-line verbs for 14 plugins. Three plugins have no wire messages, so they need
+  no codec: IPBlock, UserStatistics and SR_UserBlock.
+- The console has been run against a retail 1.188 test server. [docs/STATUS.md](docs/STATUS.md) has one row for
+  every operation and says which ones a retail server accepted, which are read from the binaries only, and
+  which are not confirmed. The notes for each plugin are in [docs/plugins](docs/plugins). A GUI is planned.
+- The wire layer (framing, session security, TCP connector, multipart transfer) is the `silkroad-net` git
+  submodule of this repository.
 
-The console has been run against a retail 1.188 test server. Each plugin's notes under
-[docs/plugins](docs/plugins) say which messages the retail server accepted and which layouts are
-still unconfirmed. A GUI is planned.
+## Usage
+
+Download `smc` for Windows or Linux from the releases page, or build it (below). Give it the GlobalManager
+address, an SMC account, and the name of an environment variable that holds the password:
+
+```
+smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS session users
+smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS sr-notice send 7 "Restart in 10 minutes" --yes
+smc help
+smc <plugin> help
+```
+
+Commands that change the server need `--yes`. Add `--json` for JSON output. The exit code is 0 on success,
+1 when the server could not be reached or the command failed, and 2 for a wrong command line.
+[docs/usage.md](docs/usage.md) lists every command and its arguments, the output format and the safety notes.
+Never expose the GlobalManager port to the internet.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## Platform
 
