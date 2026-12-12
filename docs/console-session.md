@@ -47,7 +47,20 @@ Retail only takes the keep-alive branch while its connected flag is set (read vi
 set by vtbl+0x18(1) right after the `0x7001` send, `:27428`). `Link` matches: no `0x2002` before the `0x7001` has gone
 out, and its idle clock starts at that send (the only place the idle clock is touched by a non-`Send` frame).
 
+## f. Session messages after login (settled 2026-12-12)
+
+| # | Fact | Level | Evidence |
+|---|------|-------|----------|
+| f1 | After a successful `0xB001` (first byte not 2) the console reads two more bytes, then sends an EMPTY `0x7002` (straight to the net engine, no idle refresh). `Link::Login` does the same (`Options::request_architecture`) | HIGH | `SMC.exe.c:27496-27517` FUN_00423c80; image `0x423d54` `mov word [eax], 0x7002` |
+| f2 | `0xB002` = nine lists, each `{ [u8 01][record] }* [u8 00]`; record sizes `0x41, 0x41, 0x123, 0x122, 6, 0x22f, 0x47, 0x28, 0x11`. List 5 is the shard list: record `+0` u16 shard id, `+0x22d` u16 online users. The other record contents stay raw | HIGH (sizes, order, framing: reader and the GlobalManager writer agree); field meaning of the other lists CAPTURE_GATED | reader `SMC.exe.c:6208-6330` FUN_00405910; writer `GlobalManager.exe.bn.c:89785-89990` sub_443a40 (nine loops); shard fields `GlobalManager.exe.bn.c:2210` sub_4029b0 |
+| f3 | `0x7204` = empty body, sent by the console on every timer tick (1666 ms), also before the keep-alive branch. `session users` sends it once | HIGH | `SMC.exe.c:27454-27470` FUN_00423b80 (`0x7204` at `:27466`); image `0x423b9f` |
+| f4 | `0xB204` body `[u8 b0][u32 total][u32 second][u32 third][u8 n] n*([u16 shard id][u16 users])`. The console writes `ConcurrentUser_[y-m-d].txt` (`%d-%d-%d\t%02d:%02d:%02d\t%d\t%d\t%d\t%d`) from it when the Detail_Statistics plugin is present, at most once a minute. Meaning of `b0`, `second`, `third` is CAPTURE_GATED (the GlobalManager clears `second` when the day changes) | HIGH (layout: writer and reader agree; the 18-byte capture and the live answer decode with it) | reader `SMC.exe.c:7571-7740` FUN_00407c90 (dispatched at `:3597`); writer `GlobalManager.exe.bn.c:92346-92378` sub_446c20 + `:2210` sub_4029b0 |
+| f5 | `0x2007` is NOT a wire message. It is a local message the console's timer callback posts to its own queue (`push 0x2007` at image `0x42351c`, posted through the app object `DAT_004ed000`, not the net object `DAT_004ed008`). The GlobalManager has its own internal `0x2007` timer handler (`GlobalManager.exe.bn.c:183139`, sent at `:183293`) which never leaves the process | HIGH (no `0x2007` frame is built on any net object) | image `0x423510`-`0x423547` |
+
+Live (2026-12-12, test server, retail GlobalManager): `session users` and `session architecture` were answered and
+parsed strictly (accepted by retail server): `0xB204` = leading byte 22, three zero counters, one shard (id 3, 0 users);
+`0xB002` = lists of 17, 47, 1, 1, 1, 1, 2, 9, 11 records, shard id 3.
+
 ## Not in the core (recorded for the plugin tasks)
 
-`0x7204` per-tick poll, `0x7002`/`0x7003` catalog requests after login, `0x7005`/`0x7009`/`0x7012` sweeps
-(`src/smc/plugins/server_control.h`).
+`0x7003` catalog request after login, `0x7005`/`0x7009`/`0x7012` sweeps (`src/smc/plugins/server_control.h`).

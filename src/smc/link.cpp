@@ -296,6 +296,99 @@ LoginError Link::Handshake(uint64_t deadline) {
     return Send(ack) ? LoginError::None : LoginError::Transport;
 }
 
+std::vector<uint16_t> Architecture::ShardIds() const {
+    std::vector<uint16_t> ids;
+    for (const auto &rec : lists[kArchitectureShardList]) {
+        ids.push_back(static_cast<uint16_t>(rec[0] | (rec[1] << 8)));
+    }
+    return ids;
+}
+
+silkroad::net::Packet BuildArchitectureRequest() {
+    silkroad::net::Packet p;
+    p.opcode = kOpArchitectureRequest;
+    return p;
+}
+
+silkroad::net::Packet BuildUserPollRequest() {
+    silkroad::net::Packet p;
+    p.opcode = kOpUserPollRequest;
+    return p;
+}
+
+// Nine `{ [u8 01][record] }* [u8 00]` lists, nothing after the ninth terminator.
+bool ParseArchitecture(const silkroad::net::Packet &packet, Architecture &out, std::string &why) {
+    if (packet.opcode != kOpArchitecture) {
+        why = "not a 0xB002 frame";
+        return false;
+    }
+    Architecture arch;
+    size_t pos = 0;
+    const std::vector<uint8_t> &b = packet.body;
+    for (size_t list = 0; list < kArchitectureListCount; ++list) {
+        const size_t size = kArchitectureRecordSize[list];
+        while (true) {
+            if (pos >= b.size()) {
+                why = "truncated: list " + std::to_string(list) + " has no terminator";
+                return false;
+            }
+            const uint8_t more = b[pos++];
+            if (more == 0) break;
+            if (more != 1) {
+                why = "list " + std::to_string(list) + ": continuation byte is neither 00 nor 01";
+                return false;
+            }
+            if (pos + size > b.size()) {
+                why = "truncated: list " + std::to_string(list) + " record";
+                return false;
+            }
+            arch.lists[list].emplace_back(b.begin() + pos, b.begin() + pos + size);
+            pos += size;
+        }
+    }
+    if (pos != b.size()) {
+        why = "bytes left after the ninth list";
+        return false;
+    }
+    out = std::move(arch);
+    return true;
+}
+
+bool ParseUserPoll(const silkroad::net::Packet &packet, UserPoll &out, std::string &why) {
+    if (packet.opcode != kOpUserPoll) {
+        why = "not a 0xB204 frame";
+        return false;
+    }
+    const std::vector<uint8_t> &b = packet.body;
+    auto u32 = [&](size_t at) {
+        return static_cast<uint32_t>(b[at]) | (static_cast<uint32_t>(b[at + 1]) << 8) |
+               (static_cast<uint32_t>(b[at + 2]) << 16) | (static_cast<uint32_t>(b[at + 3]) << 24);
+    };
+    if (b.size() < 14) {
+        why = "truncated: the fixed part is 14 bytes";
+        return false;
+    }
+    UserPoll poll;
+    poll.b0 = b[0];
+    poll.total = u32(1);
+    poll.second = u32(5);
+    poll.third = u32(9);
+    const size_t n = b[13];
+    if (b.size() != 14 + n * 4) {
+        why = "the body does not hold exactly the announced shard entries";
+        return false;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        const size_t at = 14 + i * 4;
+        UserPoll::Shard s;
+        s.id = static_cast<uint16_t>(b[at] | (b[at + 1] << 8));
+        s.users = static_cast<uint16_t>(b[at + 2] | (b[at + 3] << 8));
+        poll.shards.push_back(s);
+    }
+    out = std::move(poll);
+    return true;
+}
+
 LoginError Link::Login(const std::string &user, const std::string &pass, int timeout_ms) {
     if (user.size() > kMaxCredentialChars || pass.size() > kMaxCredentialChars) {
         return LoginError::BadCredentials;   // the console's own input buffers are 0x104 bytes
@@ -329,6 +422,9 @@ LoginError Link::Login(const std::string &user, const std::string &pass, int tim
     if (login_done_) out = login_result_;
     logging_in_ = false;
     logged_in_ = (out == LoginError::None);
+    // Retail answers a successful 0xB001 with an empty 0x7002 straight to the net engine, so the idle clock is not
+    // refreshed (SMC.exe.c:27496-27517, :26935-26949).
+    if (logged_in_ && options_.request_architecture) SendFrame(BuildArchitectureRequest(), false);
     return out;
 }
 

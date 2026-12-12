@@ -15,6 +15,43 @@
 
 namespace smc {
 
+// Session messages the console sends or reads outside any plugin (docs/console-session.md, section f).
+constexpr uint16_t kOpArchitectureRequest = 0x7002;   // empty body, sent once right after a successful 0xB001
+constexpr uint16_t kOpArchitecture = 0xb002;          // the server architecture, nine record lists
+constexpr uint16_t kOpUserPollRequest = 0x7204;       // empty body; retail repeats it on its 1666 ms timer
+constexpr uint16_t kOpUserPoll = 0xb204;              // concurrent-user counts
+
+// 0xB002 body: nine lists in this order, each `{ [u8 01][record] }* [u8 00]`. The record sizes are the literal
+// read lengths of the console's reader (SMC.exe.c:6208-6330) and of the GlobalManager's writer.
+constexpr size_t kArchitectureListCount = 9;
+constexpr size_t kArchitectureRecordSize[kArchitectureListCount] = {0x41, 0x41, 0x123, 0x122, 0x06, 0x22f, 0x47, 0x28, 0x11};
+constexpr size_t kArchitectureShardList = 5;          // the 0x22f records are the shards
+constexpr size_t kShardUsersOffset = 0x22d;           // u16 online users inside a shard record
+
+struct Architecture {
+    std::vector<std::vector<uint8_t>> lists[kArchitectureListCount];   // raw records, in wire order
+    // Shard id (record +0, u16) of every shard record.
+    std::vector<uint16_t> ShardIds() const;
+};
+bool ParseArchitecture(const silkroad::net::Packet &packet, Architecture &out, std::string &why);
+silkroad::net::Packet BuildArchitectureRequest();
+
+// 0xB204 body: [u8 b0][u32 total][u32 second][u32 third][u8 n] then n * ([u16 shard id][u16 users]).
+// CAPTURE_GATED: what b0, second and third count (the GlobalManager resets `second` when the day changes).
+struct UserPoll {
+    uint8_t b0 = 0;
+    uint32_t total = 0;
+    uint32_t second = 0;
+    uint32_t third = 0;
+    struct Shard {
+        uint16_t id = 0;
+        uint16_t users = 0;
+    };
+    std::vector<Shard> shards;
+};
+bool ParseUserPoll(const silkroad::net::Packet &packet, UserPoll &out, std::string &why);
+silkroad::net::Packet BuildUserPollRequest();
+
 // How a console login ended. Refusals are the 0xB001 bodies of docs/console-session.md (b).
 enum class LoginError { None, BadCredentials, DbError, Version, Timeout, Transport };
 
@@ -26,6 +63,7 @@ public:
     struct Options {
         bool security_handshake = true;   // run 0x5000/0x9000 first (false: a bare frame stream, for tests)
         int keepalive_idle_ms = 5000;     // 0x2002 after this much send-idle time (SMC.exe.c:27477)
+        bool request_architecture = true; // 0x7002 right after a successful login, as retail does (SMC.exe.c:27510)
     };
 
     explicit Link(silkroad::net::ByteTransport &transport);

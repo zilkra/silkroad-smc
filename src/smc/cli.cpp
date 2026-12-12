@@ -3,6 +3,7 @@
 #include "silkroad/net/connector.h"
 #include "smc/text_safe.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <map>
 #include <ostream>
@@ -105,6 +106,80 @@ int DefaultOpen(const std::string &host, unsigned port, const std::string &user,
     return rc;
 }
 
+// Wait up to timeout_ms for one frame of `opcode`; `request` (when it has an opcode) is sent first.
+bool RequestAndWait(Link &link, const silkroad::net::Packet *request, uint16_t opcode, int timeout_ms, silkroad::net::Packet &out) {
+    bool got = false;
+    if (link.TakeUnhandled(opcode, out)) return true;   // already arrived (the 0xB002 right after login)
+    HandlerScope scope(link);
+    scope.Add(opcode);
+    link.On(opcode, [&](const silkroad::net::Packet &p) {
+        if (!got) {
+            got = true;
+            out = p;
+        }
+    });
+    if (request && !link.Send(*request)) return false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    while (!got && link.connected() && std::chrono::steady_clock::now() < deadline) link.Pump(20);
+    return got;
+}
+
+constexpr int kSessionAnswerMs = 10000;
+
+// `session users`: one 0x7204 poll, the 0xB204 answer. Retail sends this poll on a 1666 ms timer (SMC.exe.c:27458).
+int RunSessionUsers(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const silkroad::net::Packet req = BuildUserPollRequest();
+    silkroad::net::Packet answer;
+    if (!RequestAndWait(link, &req, kOpUserPoll, kSessionAnswerMs, answer)) {
+        return Fail(out, json, nullptr, nullptr, "no 0xB204 answer within 10 s", 1);
+    }
+    UserPoll poll;
+    std::string why;
+    if (!ParseUserPoll(answer, poll, why)) return Fail(out, json, nullptr, nullptr, "malformed 0xB204: " + why, 1);
+    if (json) {
+        out << "{\"plugin\":\"session\",\"verb\":\"users\",\"ok\":true,\"b0\":" << unsigned(poll.b0)
+            << ",\"total\":" << poll.total << ",\"second\":" << poll.second << ",\"third\":" << poll.third
+            << ",\"shards\":[";
+        for (size_t i = 0; i < poll.shards.size(); ++i) {
+            out << (i ? "," : "") << "{\"id\":" << poll.shards[i].id << ",\"users\":" << poll.shards[i].users << "}";
+        }
+        out << "]}\n";
+        return 0;
+    }
+    out << "concurrent users: total " << poll.total << ", second " << poll.second << ", third " << poll.third
+        << " (leading byte " << unsigned(poll.b0) << ")\n";
+    for (const UserPoll::Shard &sh : poll.shards) out << "  shard " << sh.id << ": " << sh.users << " user(s)\n";
+    return 0;
+}
+
+// `session architecture`: the 0xB002 record lists the GlobalManager sends after login (asked again when it did not arrive).
+int RunSessionArchitecture(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const silkroad::net::Packet req = BuildArchitectureRequest();
+    silkroad::net::Packet answer;
+    if (!RequestAndWait(link, &req, kOpArchitecture, kSessionAnswerMs, answer)) {
+        return Fail(out, json, nullptr, nullptr, "no 0xB002 answer within 10 s", 1);
+    }
+    Architecture arch;
+    std::string why;
+    if (!ParseArchitecture(answer, arch, why)) return Fail(out, json, nullptr, nullptr, "malformed 0xB002: " + why, 1);
+    if (json) {
+        out << "{\"plugin\":\"session\",\"verb\":\"architecture\",\"ok\":true,\"lists\":[";
+        for (size_t i = 0; i < kArchitectureListCount; ++i) out << (i ? "," : "") << arch.lists[i].size();
+        out << "],\"shards\":[";
+        const std::vector<uint16_t> ids = arch.ShardIds();
+        for (size_t i = 0; i < ids.size(); ++i) out << (i ? "," : "") << ids[i];
+        out << "]}\n";
+        return 0;
+    }
+    for (size_t i = 0; i < kArchitectureListCount; ++i) {
+        out << "list " << i << ": " << arch.lists[i].size() << " record(s) of " << kArchitectureRecordSize[i] << " bytes\n";
+    }
+    for (uint16_t id : arch.ShardIds()) out << "shard " << id << "\n";
+    return 0;
+}
+
 void RegisterBuiltins() {
     static bool done = false;
     if (done) return;
@@ -118,6 +193,18 @@ void RegisterBuiltins() {
         return 0;
     };
     RegisterVerb(std::move(ping));
+    Verb users;
+    users.plugin = "session";
+    users.name = "users";
+    users.writes = false;
+    users.run = RunSessionUsers;
+    RegisterVerb(std::move(users));
+    Verb architecture;
+    architecture.plugin = "session";
+    architecture.name = "architecture";
+    architecture.writes = false;
+    architecture.run = RunSessionArchitecture;
+    RegisterVerb(std::move(architecture));
 }
 
 // Exit 2. Plain: the error then the usage banner. --json: the Fail object only.
