@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.1;net8.0</TargetFrameworks>
+    <RootNamespace>Silkroad.Smc</RootNamespace>
+    <AssemblyName>Silkroad.Smc</AssemblyName>
+    <Version>0.1.0</Version>
+    <Description>Silkroad Online Service Manager (SMC) protocol: the console session and the plugin codecs.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The wire layer is the silkroad-net git submodule of this repository. -->
+    <ProjectReference Include="..\..\..\extern\silkroad-net\dotnet\src\Silkroad.Net\Silkroad.Net.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Silkroad.Smc.Tests" />
+  </ItemGroup>
+
+</Project>

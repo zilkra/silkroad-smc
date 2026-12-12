@@ -9,3 +9,5 @@ CMakeUserPresets.json
 *.dll
 *.dmp
 *.user
+bin/
+obj/
