@@ -6,6 +6,15 @@ All notable changes to silkroad-smc are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-13
+
+### Added
+
+- .NET: the messages of SR_UserEdit, SR_Statistics, SR_Scheduler, Security, ServerControl, CAS and ModulePatch. `Silkroad.Smc`
+  now covers all 14 plugins. The new seven are tested with shared vectors, not yet against a server.
+- 597 shared test vectors for these plugins, read by the C++ and the .NET tests.
+- The C++ tests of the login session and of the console.
+
 ## [0.5.0] - 2026-12-12
 
 ### Changed
@@ -128,6 +137,7 @@ First public release.
 - Windows and Linux support.
 - A manifest of the retail files by hash, a contribution guide and a manual CI workflow.
 
+[0.6.0]: https://github.com/zilkra/silkroad-smc/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/zilkra/silkroad-smc/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/zilkra/silkroad-smc/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/zilkra/silkroad-smc/compare/v0.2.0...v0.3.0

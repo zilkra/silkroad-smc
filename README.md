@@ -113,13 +113,14 @@ If your project already has the target `silkroad::net`, that one is used.
 ## .NET library
 
 `dotnet/` holds `Silkroad.Smc`, a .NET library (netstandard2.1 and net8.0) with the same protocol: the console
-session (connect, login, keep-alive, request and answer queue) and the plugin codecs, with an async API. It is
-being ported plugin by plugin; [dotnet/PORTING.md](dotnet/PORTING.md) describes how. Done so far: UserControl,
-SR_Notice, Notice, ConcurrentUserLog, SR_UserPunishment, SR_UserLog and SR_UserData. The test vectors in
+session and the messages of all 14 plugins that talk to the server. [dotnet/PORTING.md](dotnet/PORTING.md) describes how a
+C++ codec is ported. The test vectors in
 [vectors/](vectors/README.md), which both test suites read, keep the C++ and the .NET codecs in step. It builds on the
 .NET wire layer of the same `silkroad-net` submodule.
 
-The session and all seven plugins have been run against a retail server (2026-12-12). Text outside ASCII needs an encoding:
+The session and seven plugins (UserControl, SR_Notice, Notice, ConcurrentUserLog, SR_UserPunishment, SR_UserLog and
+SR_UserData) have been run against a retail server (2026-12-12). The .NET code of SR_UserEdit, SR_Statistics, SR_Scheduler,
+Security, ServerControl, CAS and ModulePatch has only been tested with the vectors so far. Text outside ASCII needs an encoding:
 the game client reads text with the code page of the player's Windows, so pass that one (for example code page 1254 for
 Turkish players) to the `string` overloads, or pass the bytes.
 
