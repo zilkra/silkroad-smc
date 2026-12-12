@@ -24,6 +24,7 @@ mix with another.
 | `sr_notice.txt` | SR_Notice plugin: send notice (0x4004) and its answer (0x8004) |
 | `notice.txt` | Notice plugin: list (0x7206 / 0xB206), add (0x7207 / 0xB207), delete (0x7208 / 0xB208), edit (0x7209 / 0xB209) |
 | `concurrent_user_log.txt` | ConcurrentUserLog plugin: log request (0x7412) and answer (0xB412) |
+| `sr_user_punishment.txt` | SR_UserPunishment plugin: queries (0x7407, 0x7405), register/update (0x7408), answers (0xB407, 0xB408, 0xB406) |
 
 There is one file per plugin. The comment block at the top of each file says which fields every `kind` has.
 

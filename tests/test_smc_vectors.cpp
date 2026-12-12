@@ -6,8 +6,11 @@
 #include "smc/plugins/concurrent_user_log.h"
 #include "smc/plugins/notice.h"
 #include "smc/plugins/sr_notice.h"
+#include "smc/plugins/sr_user_punishment.h"
 #include "smc/plugins/user_control.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -463,6 +466,199 @@ void ConcurrentUserLogCase(const Case &c) {
     }
 }
 
+std::array<uint8_t, 16> DateField(const View &v, const std::string &key) {
+    const Bytes b = v.Hex(key);
+    std::array<uint8_t, 16> date{};
+    if (b.size() != 16) {
+        Fail(v.Where(), "'" + key + "' must be 16 bytes");
+        return date;
+    }
+    std::copy(b.begin(), b.end(), date.begin());
+    return date;
+}
+
+void SrUserPunishmentCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    if (kind == "change") {
+        smc::sr_user_punishment::PunishmentChange change;
+        change.job = static_cast<uint8_t>(v.Num("job_u8"));
+        change.serial_no = v.Num("serial_u32");
+        change.user_jid = v.Num("jid_u32");
+        change.block_type = static_cast<uint8_t>(v.Num("block_u8"));
+        change.template_text = v.Str("template");
+        change.shard_id = static_cast<uint16_t>(v.Num("shard_u16"));
+        change.text1 = v.Str("text1");
+        change.text2 = v.Str("text2");
+        change.text3 = v.Str("text3");
+        change.text4 = v.Str("text4");
+        change.text5 = v.Str("text5");
+        for (size_t i = 0; i < change.dates.size(); ++i) {
+            change.dates[i] = DateField(v, "date" + std::to_string(i + 1));
+        }
+        CheckBuilt(v, smc::sr_user_punishment::BuildPunishmentChange(change));
+    } else if (kind == "query") {
+        CheckBuilt(v, smc::sr_user_punishment::BuildPunishmentQuery(v.Str("user_id")));
+    } else if (kind == "user_list_query") {
+        CheckBuilt(v, smc::sr_user_punishment::BuildUserListQuery(static_cast<uint8_t>(v.Num("flag_u8")),
+                                                                  v.Str("query")));
+    } else if (kind == "massive") {
+        silkroad::net::Packet inner;
+        inner.opcode = static_cast<uint16_t>(v.Num("inner_opcode_u16"));
+        if (v.Has("inner_body")) {
+            inner.body = v.Hex("inner_body");
+        } else {
+            inner.body.assign(static_cast<size_t>(v.Dec("size")), static_cast<uint8_t>(v.Num("fill_u8")));
+        }
+        const std::vector<silkroad::net::Packet> frames = smc::sr_user_punishment::MassiveFrames(inner);
+        v.SameNum("frames", static_cast<unsigned>(frames.size()), v.Dec("frames"));
+        for (size_t i = 0; i < frames.size() && i < v.Dec("frames"); ++i) {
+            const std::string p = "f" + std::to_string(i) + "_";
+            v.SameNum((p + "opcode_u16").c_str(), frames[i].opcode, v.Num(p + "opcode_u16"));
+            v.SameBytes((p + "body").c_str(), frames[i].body, v.Hex(p + "body"));
+        }
+    } else if (kind == "punishment_list") {
+        smc::sr_user_punishment::PunishmentListResult r;
+        std::string why;
+        const bool ok = smc::sr_user_punishment::ParsePunishmentList(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("user_jid_u32", r.user_jid, v.Num("user_jid_u32"));
+            for (size_t i = 0; i < r.text.size(); ++i) {
+                const std::string p = "text" + std::to_string(i + 1);
+                v.SameBytes(p.c_str(), Bytes(r.text[i].begin(), r.text[i].end()), v.Hex(p));
+            }
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const smc::sr_user_punishment::PunishmentRecord &rec = r.records[i];
+                v.SameNum((p + "status_u8").c_str(), rec.status, v.Num(p + "status_u8"));
+                v.SameNum((p + "serial_u32").c_str(), rec.serial_no, v.Num(p + "serial_u32"));
+                v.SameNum((p + "jid_u32").c_str(), rec.user_jid, v.Num(p + "jid_u32"));
+                v.SameNum((p + "block_u8").c_str(), rec.block_type, v.Num(p + "block_u8"));
+                v.SameBytes((p + "executor").c_str(), Bytes(rec.executor.begin(), rec.executor.end()),
+                            v.Hex(p + "executor"));
+                v.SameNum((p + "shard_u16").c_str(), rec.shard_id, v.Num(p + "shard_u16"));
+                v.SameBytes((p + "char_name").c_str(), Bytes(rec.char_name.begin(), rec.char_name.end()),
+                            v.Hex(p + "char_name"));
+                v.SameBytes((p + "char_info").c_str(), Bytes(rec.char_info.begin(), rec.char_info.end()),
+                            v.Hex(p + "char_info"));
+                v.SameBytes((p + "pos_info").c_str(), Bytes(rec.pos_info.begin(), rec.pos_info.end()),
+                            v.Hex(p + "pos_info"));
+                v.SameBytes((p + "guide").c_str(), Bytes(rec.guide.begin(), rec.guide.end()), v.Hex(p + "guide"));
+                v.SameBytes((p + "description").c_str(), Bytes(rec.description.begin(), rec.description.end()),
+                            v.Hex(p + "description"));
+                for (size_t d = 0; d < rec.dates.size(); ++d) {
+                    const std::string key = p + "date" + std::to_string(d + 1);
+                    v.SameBytes(key.c_str(), Bytes(rec.dates[d].begin(), rec.dates[d].end()), v.Hex(key));
+                }
+                v.SameBytes((p + "raw").c_str(), rec.raw, v.Hex(p + "raw"));
+            }
+        }
+    } else if (kind == "punishment_result") {
+        smc::sr_user_punishment::PunishmentResult r;
+        std::string why;
+        const bool ok = smc::sr_user_punishment::ParsePunishmentResult(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("a_u8", r.a, v.Num("a_u8"));
+            v.SameNum("b_u8", r.b, v.Num("b_u8"));
+            v.Same("has_reason", r.has_reason ? "1" : "0", v.Raw("has_reason"));
+            v.SameNum("reason_u8", r.reason, v.Num("reason_u8"));
+        }
+    } else if (kind == "user_list_page") {
+        smc::sr_user_punishment::PunishmentUserListResult r;
+        std::string why;
+        const bool ok = smc::sr_user_punishment::ParseUserListPage(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("status_u8", r.status, v.Num("status_u8"));
+            v.SameNum("rows", static_cast<unsigned>(r.rows.size()), v.Dec("rows"));
+            for (size_t i = 0; i < r.rows.size() && i < v.Dec("rows"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const smc::sr_user_punishment::UserListRow &row = r.rows[i];
+                const std::string expectedId = v.Str(p + "user_id");
+                v.SameBytes((p + "user_id").c_str(), Bytes(row.user_id.begin(), row.user_id.end()),
+                            Bytes(expectedId.begin(), expectedId.end()));
+                v.SameNum((p + "block_u8").c_str(), row.block_state, v.Num(p + "block_u8"));
+                v.SameBytes((p + "raw").c_str(), row.raw, v.Hex(p + "raw"));
+            }
+        }
+    } else if (kind == "date16") {
+        const std::array<uint8_t, 16> date = smc::sr_user_punishment::MakeDate16(
+            static_cast<uint16_t>(v.Num("year_u16")), static_cast<uint16_t>(v.Num("month_u16")),
+            static_cast<uint16_t>(v.Num("day_u16")), static_cast<uint16_t>(v.Num("hour_u16")),
+            static_cast<uint16_t>(v.Num("minute_u16")), static_cast<uint16_t>(v.Num("second_u16")));
+        v.SameBytes("body", Bytes(date.begin(), date.end()), v.Hex("body"));
+    } else if (kind == "lift") {
+        smc::sr_user_punishment::PunishmentRecord rec;
+        rec.serial_no = v.Num("serial_u32");
+        rec.user_jid = v.Num("jid_u32");
+        rec.block_type = static_cast<uint8_t>(v.Num("block_u8"));
+        rec.executor = v.Str("executor");
+        rec.shard_id = static_cast<uint16_t>(v.Num("shard_u16"));
+        rec.char_name = v.Str("char_name");
+        rec.char_info = v.Str("char_info");
+        rec.pos_info = v.Str("pos_info");
+        rec.guide = v.Str("guide");
+        rec.description = v.Str("description");
+        for (size_t i = 0; i < rec.dates.size(); ++i) {
+            rec.dates[i] = DateField(v, "date" + std::to_string(i + 1));
+        }
+        const std::array<uint8_t, 16> now = DateField(v, "now");
+        CheckBuilt(v, smc::sr_user_punishment::BuildPunishmentChange(
+                          smc::sr_user_punishment::BuildLiftChange(rec, now)));
+    } else if (kind == "user_list_json") {
+        smc::sr_user_punishment::PunishmentUserListResult r;
+        r.status = static_cast<uint8_t>(v.Num("status_u8"));
+        const unsigned rows = static_cast<unsigned>(v.Dec("rows"));
+        for (unsigned i = 0; i < rows; ++i) {
+            smc::sr_user_punishment::UserListRow row;
+            const std::string p = "r" + std::to_string(i) + "_";
+            row.user_id = v.Str(p + "user_id");
+            row.block_state = static_cast<uint8_t>(v.Num(p + "block_u8"));
+            row.raw = v.Hex(p + "raw");
+            r.rows.push_back(row);
+        }
+        v.Same("json", smc::sr_user_punishment::UserListJson(r), v.Raw("json"));
+    } else if (kind == "reason_text") {
+        const std::string text = smc::sr_user_punishment::PunishmentReasonText(static_cast<uint8_t>(v.Num("reason_u8")));
+        v.Same("text", text.empty() ? "-" : text, v.Raw("text"));
+    } else if (kind == "job_text") {
+        const std::string text = smc::sr_user_punishment::PunishmentJobText(static_cast<uint8_t>(v.Num("job_u8")));
+        v.Same("text", text.empty() ? "-" : text, v.Raw("text"));
+    } else if (kind == "status_text") {
+        const std::string text = smc::sr_user_punishment::PunishmentStatusText(static_cast<uint8_t>(v.Num("status_u8")));
+        v.Same("text", text.empty() ? "-" : text, v.Raw("text"));
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "inner_punishment_change") value = smc::sr_user_punishment::kInnerPunishmentChange;
+        else if (name == "punishment_query") value = smc::sr_user_punishment::kOpPunishmentQuery;
+        else if (name == "user_list_query_op") value = smc::sr_user_punishment::kOpUserListQuery;
+        else if (name == "punishment_list") value = smc::sr_user_punishment::kOpPunishmentList;
+        else if (name == "punishment_result") value = smc::sr_user_punishment::kOpPunishmentResult;
+        else if (name == "user_list_page") value = smc::sr_user_punishment::kOpUserListPage;
+        else if (name == "list_ok") value = smc::sr_user_punishment::kPunishmentListOk;
+        else if (name == "no_user_jid") value = smc::sr_user_punishment::kPunishmentNoUserJid;
+        else if (name == "job_done") value = smc::sr_user_punishment::kPunishmentJobDone;
+        else if (name == "job_register") value = smc::sr_user_punishment::kPunishmentJobRegister;
+        else if (name == "job_update") value = smc::sr_user_punishment::kPunishmentJobUpdate;
+        else if (name == "page_check") value = smc::sr_user_punishment::kUserListPageCheck;
+        else if (name == "record_bytes") value = static_cast<unsigned>(smc::sr_user_punishment::kPunishmentRecordBytes);
+        else if (name == "user_list_record_bytes") value = static_cast<unsigned>(smc::sr_user_punishment::kUserListRecordBytes);
+        else if (name == "max_user_id_bytes") value = static_cast<unsigned>(smc::sr_user_punishment::kMaxUserIdBytes);
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
 // A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
 void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
     const std::vector<Case> cases = Load(file);
@@ -487,6 +683,7 @@ int run_smc_vectors_tests() {
     RunFile("sr_notice.txt", 21, SrNoticeCase);
     RunFile("notice.txt", 49, NoticeCase);
     RunFile("concurrent_user_log.txt", 21, ConcurrentUserLogCase);
+    RunFile("sr_user_punishment.txt", 84, SrUserPunishmentCase);
     if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
     return 0;
 }
