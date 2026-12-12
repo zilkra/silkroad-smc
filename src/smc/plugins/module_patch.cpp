@@ -85,6 +85,56 @@ silkroad::net::Packet BuildPreparePatchRequest(uint8_t first_byte_module_key, ui
     return packet;
 }
 
+silkroad::net::Packet BuildPatchUpload(const ModuleVersionRecordRaw &current, const std::string &description,
+                             const std::vector<PatchUploadFile> &files) {
+    constexpr size_t kDescriptionField = 0x40;   // strcpy_s(.., 0x40, ..) at ModulePatch.dll region
+    if (description.size() >= kDescriptionField || files.size() > 0xffff) return silkroad::net::Packet{};
+    ModuleVersionRecordRaw record = current;
+    const uint32_t version = ReadU32(&record[kVersionValueOffset]) + 1;
+    for (int i = 0; i < 4; ++i) record[kVersionValueOffset + i] = static_cast<uint8_t>(version >> (8 * i));
+    for (size_t i = 0; i < kDescriptionField; ++i) {
+        record[kVersionNameOffset + i] = i < description.size() ? static_cast<uint8_t>(description[i]) : 0;
+    }
+    silkroad::net::Packet packet;
+    packet.opcode = kOpPatchUpload;
+    packet.body.assign(record.begin(), record.end());
+    packet.body.push_back(static_cast<uint8_t>(files.size()));
+    packet.body.push_back(static_cast<uint8_t>(files.size() >> 8));
+    uint32_t id = 0;
+    for (const PatchUploadFile &f : files) {
+        const std::string dir = f.directory.empty() ? "." : f.directory;
+        if (f.name.size() >= 0x100 || dir.size() >= 0x100) return silkroad::net::Packet{};
+        std::array<uint8_t, kPatchFileRecordSize> r{};
+        auto put32 = [&](size_t at, uint32_t v) {
+            for (int i = 0; i < 4; ++i) r[at + i] = static_cast<uint8_t>(v >> (8 * i));
+        };
+        put32(0x000, id++);
+        put32(0x004, version);
+        r[0x008] = record[4];
+        r[0x009] = record[5];
+        r[0x00a] = record[6];
+        for (size_t i = 0; i < f.name.size(); ++i) r[kFileNameOffset + i] = static_cast<uint8_t>(f.name[i]);
+        for (size_t i = 0; i < dir.size(); ++i) r[kFilePathOffset + i] = static_cast<uint8_t>(dir[i]);
+        put32(0x20b, f.compressed_size);
+        r[0x225] = 1;
+        packet.body.insert(packet.body.end(), r.begin(), r.end());
+    }
+    return packet;
+}
+
+bool ParsePatchUploadAck(const silkroad::net::Packet &pkt, PatchUploadAckResult &out, std::string &why) {
+    if (pkt.opcode != kOpPatchUploadAck) {
+        why = "wrong opcode";
+        return false;
+    }
+    if (pkt.body.size() != 1) {
+        why = "the body is not exactly one byte";
+        return false;
+    }
+    out.result = pkt.body[0];
+    return true;
+}
+
 silkroad::net::Packet BuildPatchFileAck(uint8_t status) {
     // ModulePatch.dll FUN_10005800 (status 0, FUN_10005800 failure paths) and :6582-6585 (status 1, FUN_10006bd0),
     // both FUN_1000fa30 over one byte.

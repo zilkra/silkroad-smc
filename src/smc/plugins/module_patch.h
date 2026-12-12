@@ -22,9 +22,13 @@
 //   recv 0x6004  server asks for one patch file   FUN_10005800 :5661-5749, body = two u32
 //   recv 0x1004  console framework message        FUN_100055d0 :5630-5654, two u32, both discarded
 //
-// NOT modelled (recorded, not hidden): 0xb100 (:3160) and 0x1005/0x1006 (:3164-3165) are entries of the
-// handler table whose bodies the export never decompiled, so no parser is written for them -- a guessed
-// layout would be worse than an unhandled frame.
+//   send 0x7100  patch upload manifest (massive)  FUN_10004580 :4999 (opcode set by FUN_1001e560, a `mov word
+//                                                 [eax+0x1e], 0x7100` at image 0x1001e560), sent by FUN_1001e3e0
+//   recv 0xb100  patch upload ack                 handler image 0x10005550: [u8 result], 1 logs "start upload patch data"
+//
+// NOT modelled (recorded, not hidden): 0x1005/0x1006 (:3164-3165) are entries of the handler table whose bodies
+// the export never decompiled, so no parser is written for them -- a guessed layout would be worse than an
+// unhandled frame.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -41,7 +45,8 @@ constexpr uint16_t kOpModuleVersionListRequest = 0x7003;   // send, empty
 constexpr uint16_t kOpPreparePatchRequest     = 0x7104;    // send, [u8][u8]
 constexpr uint16_t kOpPatchFileAck            = 0xa004;    // send, [u8]
 constexpr uint16_t kOpModuleVersionList       = 0xb003;    // recv
-constexpr uint16_t kOpPreparePatchSecondary   = 0xb100;    // recv, NOT decompiled (no parser)
+constexpr uint16_t kOpPatchUpload             = 0x7100;    // send, massive: [record 0x14c][u16 n][n * record 0x226]
+constexpr uint16_t kOpPatchUploadAck          = 0xb100;    // recv, [u8 result]
 constexpr uint16_t kOpPreparePatchResult      = 0xb104;    // recv
 constexpr uint16_t kOpPatchProgress           = 0x3101;    // recv push
 constexpr uint16_t kOpPatchResult             = 0x3102;    // recv push (terminal)
@@ -70,6 +75,8 @@ constexpr uint8_t kPatchStatusSuccess = 1;
 constexpr uint8_t kFileAckServed   = 1;   // FUN_10006bd0 value (:6582); see CAPTURE_GATED note above
 constexpr uint8_t kFileAckAbnormal = 0;   // FUN_10005800 failure value (:5747)
 
+using ModuleVersionRecordRaw = std::array<uint8_t, kModuleVersionRecordSize>;
+
 // ---- requests ------------------------------------------------------------------------------------------------
 
 // 0x7003, empty body (nothing is appended between alloc and send).
@@ -82,6 +89,27 @@ silkroad::net::Packet BuildModuleVersionListRequest();
 silkroad::net::Packet BuildPreparePatchRequest(uint8_t first_byte_module_key, uint8_t second_byte_menu_choice);
 // 0xa004, one status byte (written by FUN_1000fa30 over a 1-byte local, :5747-5749, :6582-6585).
 silkroad::net::Packet BuildPatchFileAck(uint8_t status);
+
+// 0x7100: the manifest the console sends when the operator starts an upload, as a 0x600d massive message (the sender
+// FUN_1001e3e0 announces [01][u16 chunks][u16 0x7100], then data frames). Body, in the order FUN_10004580 appends it
+// (:4999 and the 0x14c / 2 / 0x226 appends of FUN_1001e1c0):
+//   [record 0x14c]  a copy of the module's current version record with the u32 at +7 raised by one and the 0x40 bytes
+//                   at +0xb replaced by the patch description (NUL terminated; strcpy_s limit 0x40, byte +0x4b = 0)
+//   [u16 n]         the number of file records
+//   n * [record 0x226]  +0x000 u32 file id (0,1,2,...), +0x004 u32 the new version, +0x008..+0x00a the record bytes
+//                   +4,+5,+6 of the version record (the last is the module id), +0x00b file name, +0x10b directory
+//                   ("." for none), +0x20b u32 compressed size, +0x225 u8 = 1
+// The GlobalManager reads the same three parts (GlobalManager.exe.bn.c sub_445820: 0x14c, 2, 0x226 each). CAPTURE_GATED:
+// the meaning of the version record bytes +4/+5 and of the byte at +0x225. A real upload is NOT run by the CLI: it
+// would patch the server, so there is no verb for it.
+struct PatchUploadFile {
+    std::string name;            // +0x00b, at most 0xff bytes
+    std::string directory;       // +0x10b, at most 0xff bytes; empty is sent as "."
+    uint32_t compressed_size = 0;   // +0x20b
+};
+// Opcode 0 when the description (> 0x3f bytes), a name or a directory is too long, or there are over 0xffff files.
+silkroad::net::Packet BuildPatchUpload(const ModuleVersionRecordRaw &current, const std::string &description,
+                             const std::vector<PatchUploadFile> &files);
 
 // ---- records -------------------------------------------------------------------------------------------------
 
@@ -113,6 +141,13 @@ bool DecodeModuleVersionRecord(const uint8_t *data, size_t len, ModuleVersionRec
 bool DecodePatchFileRecord(const uint8_t *data, size_t len, PatchFileRecord &out, std::string &why);
 
 // ---- answers and pushes --------------------------------------------------------------------------------------
+
+// 0xb100: [u8 result]; 1 = "start upload patch data". Other values are consumed without a message. Exactly one byte.
+struct PatchUploadAckResult {
+    uint8_t result = 0;
+    bool started() const { return result == 1; }
+};
+bool ParsePatchUploadAck(const silkroad::net::Packet &pkt, PatchUploadAckResult &out, std::string &why);
 
 // 0xb003: [u8 result] then, unless result == 2, [u8 more] and (record[0x14c], u8 more)* (:3864-3891).
 struct ModuleVersionListResult {

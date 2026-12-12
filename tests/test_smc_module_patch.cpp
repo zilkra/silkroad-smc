@@ -566,6 +566,45 @@ void test_smc_module_patch_verb_upload_bad_args() {
 
 } // namespace
 
+void test_smc_module_patch_build_upload() {
+    mp::ModuleVersionRecordRaw cur{};
+    cur[4] = 0x11; cur[5] = 0x22; cur[6] = 0x07;
+    cur[7] = 0xff; cur[8] = 0x00; cur[9] = 0; cur[10] = 0;
+    for (size_t i = 0; i < 0x40; ++i) cur[0x0b + i] = 'x';
+    mp::PatchUploadFile f1; f1.name = "a.dll"; f1.directory = ""; f1.compressed_size = 0x01020304;
+    mp::PatchUploadFile f2; f2.name = "b.txt"; f2.directory = "sub";
+    const silkroad::net::Packet p = mp::BuildPatchUpload(cur, "fix", {f1, f2});
+    CHECK_EQ(p.opcode, 0x7100);
+    CHECK_EQ(long(p.body.size()), long(0x14c + 2 + 2 * 0x226));
+    CHECK_EQ(long(p.body[7]), 0x00);               // 0x00ff + 1 = 0x0100
+    CHECK_EQ(long(p.body[8]), 0x01);
+    CHECK_EQ(long(p.body[0x0b]), long('f'));
+    CHECK_EQ(long(p.body[0x0b + 3]), 0);           // description NUL-padded, old 'x' bytes gone
+    CHECK_EQ(long(p.body[0x0b + 0x3f]), 0);
+    CHECK_EQ(long(p.body[0x14c]), 2);              // file count u16
+    const uint8_t *r0 = p.body.data() + 0x14e;
+    const uint8_t *r1 = r0 + 0x226;
+    CHECK_EQ(long(r0[0]), 0);
+    CHECK_EQ(long(r1[0]), 1);                      // sequential file id
+    CHECK_EQ(long(r0[5]), 0x01);                   // new version 0x100, u32 at +4
+    CHECK_EQ(long(r0[8]), 0x11);
+    CHECK_EQ(long(r0[9]), 0x22);
+    CHECK_EQ(long(r0[0xa]), 0x07);
+    CHECK_EQ(std::string(reinterpret_cast<const char *>(r0 + 0x0b)), std::string("a.dll"));
+    CHECK_EQ(std::string(reinterpret_cast<const char *>(r0 + 0x10b)), std::string("."));
+    CHECK_EQ(std::string(reinterpret_cast<const char *>(r1 + 0x10b)), std::string("sub"));
+    CHECK_EQ(long(r0[0x20b]), 0x04);
+    CHECK_EQ(long(r0[0x225]), 1);
+    CHECK(mp::BuildPatchUpload(cur, std::string(0x40, 'd'), {}).opcode == 0);
+    mp::PatchUploadAckResult ack; std::string why;
+    silkroad::net::Packet a;
+    a.opcode = 0xb100;
+    a.body = {0x01};
+    CHECK(mp::ParsePatchUploadAck(a, ack, why) && ack.started());
+    a.body.clear();
+    CHECK(!mp::ParsePatchUploadAck(a, ack, why));
+}
+
 int run_smc_module_patch_tests() {
     int mark = check::g_failures;
     auto done = [&](const char *name) {
@@ -588,5 +627,6 @@ int run_smc_module_patch_tests() {
     test_smc_module_patch_verbs_versions(); done("test_smc_module_patch_verbs_versions");
     test_smc_module_patch_verb_upload_serves_file(); done("test_smc_module_patch_verb_upload_serves_file");
     test_smc_module_patch_verb_upload_bad_args(); done("test_smc_module_patch_verb_upload_bad_args");
+    test_smc_module_patch_build_upload(); done("test_smc_module_patch_build_upload");
     return 0;
 }
