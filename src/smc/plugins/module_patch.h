@@ -136,7 +136,7 @@ struct PatchFileRecord {
 };
 
 // Decode one record from `len` bytes (at least the record size). A string that has no NUL before the record
-// ends fails (retail would read past the record with %s; the clone refuses instead).
+// ends fails (retail would read past the record with %s; this parser refuses instead).
 bool DecodeModuleVersionRecord(const uint8_t *data, size_t len, ModuleVersionRecord &out, std::string &why);
 bool DecodePatchFileRecord(const uint8_t *data, size_t len, PatchFileRecord &out, std::string &why);
 

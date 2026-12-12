@@ -47,7 +47,7 @@ void PrintUsage(std::ostream &out) {
            "[--json]\n"
            "         CAPTURE_GATED: the two byte meanings come from ModulePatch.dll (call site) and :4239 "
            "(0xb104 compare), not a capture\n"
-           "         note: our GlobalManager clone reads these two bytes as [ContentID][ModuleID]; capture-gated\n";
+           "         note: the GlobalManager reads these two bytes as [ContentID][ModuleID]; capture-gated\n";
 }
 
 // Decimal or 0x-prefixed hex, capped at `max`.

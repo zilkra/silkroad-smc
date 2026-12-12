@@ -46,7 +46,7 @@ LoginError MapRefusal(const std::vector<uint8_t> &body) {
     if (body.size() == 1) return LoginError::Version;         // {02}: no version field
     if (body.size() >= 2) {
         switch (body[1]) {
-            case 0x01: return LoginError::Version;            // clone GM: version u32 != 0x18
+            case 0x01: return LoginError::Version;            // version u32 != 0x18; not captured from retail
             case 0x03: return LoginError::DbError;
             default:   return LoginError::BadCredentials;     // {02 02}, {02 04} permission refused
         }

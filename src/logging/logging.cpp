@@ -59,10 +59,7 @@ std::string LogTimestamp() {
 //
 // A4, fixed 2026-08-30: before this the emitted line carried NEITHER. FormatLogLine discarded the
 // category ("(void)category;") and LogTimestamp() was defined and called from nowhere in the tree, so
-// the two comments asserting the stamp is the only way to correlate a client minidump to a server frame
-// were both false in exactly the scenario they were written for. Correlating a clone log line against a
-// wire event 17 ms away -- the GameServer S1 root cause -- had to be done from pcap frame times and
-// inference instead, and a log with no time of its own was nearly read as evidence for a different run.
+// a log line could not be matched to a wire event by time.
 const char *LogSeverityTag(LogCategory category) {
     switch (category) {
         case LogCategory::Info:       return "INFO ";

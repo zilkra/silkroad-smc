@@ -80,7 +80,7 @@ std::optional<silkroad::net::Packet> BuildShardNameChange(uint16_t shard_id, con
 
 // ---- sweeps (timer-driven) --------------------------------------------------------------------------------
 // FUN_10011500: for every module that is NOT GlobalManager / Certification / MachineManager (these three are
-// skipped by NAME -- why a clone GM never sees a 0x7005 for itself or for MachineManager): if its state is 4 or
+// skipped by NAME -- so a GlobalManager never sees a 0x7005 for itself or for MachineManager): if its state is 4 or
 // 5 increment its pending-probe counter and emit 0x7005; otherwise reset the counter to 0 and emit nothing.
 std::vector<silkroad::net::Packet> FacultySweep(std::vector<SmcNode>& nodes);
 // FUN_10011546: for every machine whose module record is in state 4 or 5, emit 0x7009 with that record's id.
