@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to silkroad-smc are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [0.2.0] - 2026-12-12
+
+### Added
+
+- `smc help` lists every plugin and verb, and `smc <plugin> help` lists the verbs of one plugin. A verb that
+  changes server state is marked `(write)`. Neither command connects to a server.
+- `smc --version` prints the version.
+- `docs/usage.md`: how to connect, every command with its arguments, the `--json` output, exit codes, worked
+  examples and safety notes.
+- `docs/STATUS.md`: one table with every plugin operation, its opcodes, its verb and how far it is confirmed
+  (accepted by a retail server, read from the binaries only, unconfirmed, or no wire message).
+- Prebuilt `smc` programs for Windows x64 and Linux x64. The CI workflow packages them on request, and with a
+  release tag it attaches them to that release.
+- `session users` and `session architecture`: the concurrent-user counts per shard and the server lists the
+  GlobalManager sends after login.
+- `user-control query` (list logged-in users, `*` for all) and `user-control ban`.
+- `sr-user-punishment lift`, and decoding of the punishment records and of the reasons the server gives when a
+  punishment cannot be registered.
+- `sr-user-log` records decoded for the game log, the server event log, the siege log and the console action log.
+- The ModulePatch upload manifest (`0x7100`) in the library.
+- The CAS list request (`0x7413`).
+
+### Changed
+
+- The usage line printed on a command-line error now names the program `smc` (it said `SmcConsole`).
+- `sr-user-log event`, `sr-user-log siege` and `sr-user-log smlog` send the request layouts the retail server
+  accepts. The earlier layouts were wrong.
+- `cas stats` sends opcode `0x741A`. It sent a wrong opcode before.
+- `silkroad-net` is updated to v0.1.0.
+- The CMake project version is 0.2.0.
+
+## [0.1.0] - 2026-12-12
+
+First public release.
+
+### Added
+
+- A C++17 library for the vSRO 1.188 Service Manager (SMC) protocol: packet framing, session security and a
+  TCP connector (in the `silkroad-net` submodule), the console link with login and keep-alive, and multipart
+  messages.
+- A codec and tests for 14 retail plugins: CAS, ConcurrentUserLog, ModulePatch, Notice, SR_Notice,
+  SR_Scheduler, SR_Statistics, SR_UserData, SR_UserEdit, SR_UserLog, SR_UserPunishment, Security,
+  ServerControl and UserControl.
+- Protocol notes for all 17 plugins, including the three that have no wire messages (IPBlock, UserStatistics
+  and SR_UserBlock).
+- The `smc` command-line program with verbs for 14 plugins. Verbs that change server state need `--yes`.
+  The password is read from an environment variable.
+- Windows and Linux support.
+- A manifest of the retail files by hash, a contribution guide and a manual CI workflow.
+
+[0.2.0]: https://github.com/zilkra/silkroad-smc/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/zilkra/silkroad-smc/releases/tag/v0.1.0
