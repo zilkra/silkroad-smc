@@ -287,7 +287,7 @@ LogTimestamp TimeAt(const std::vector<uint8_t> &b, size_t o) {
 }  // namespace
 
 LogTimestamp DecodeLogTimestamp(const std::vector<uint8_t> &bytes, size_t offset) {
-    if (offset + 16 > bytes.size()) return LogTimestamp{};
+    if (bytes.size() < 16 || offset > bytes.size() - 16) return LogTimestamp{};   // no sum: a huge offset would wrap
     return TimeAt(bytes, offset);
 }
 

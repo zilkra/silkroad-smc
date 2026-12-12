@@ -57,8 +57,8 @@ silkroad::net::Packet BuildCashLogQuery(const std::string &text1, const std::str
 //   * :16657-:16662  account/character site (no tail)
 //   * :23205-:23211  item-serial site (`%I64d` at :23176); a u32 limit follows
 // The marker is an explicit has_marker field: the serial-history sites (:16141-16149, :23203-23211) end
-// with the limit only. CAPTURE_GATED: (a) the marker appended at :15902-:15904 is a two-byte value 0x32 read from the same
-// stack slot that held the u16 opcode -- a u16 is the best-supported width; (b) the record limit
+// with the limit only. (a) The marker appended at :15902-:15904 is the value 0x32, sent as a u32: the
+// ShardManager's type 4 reader takes four bytes. CAPTURE_GATED: (b) the record limit
 // (:16149 and :23211) is an `int` object field (`param_1[0x1004c] = 0x1e` at :16126), so u32; (c) which
 // UI control feeds the two selector bytes and the four strings (open question 2).
 struct GameLogQuery {
