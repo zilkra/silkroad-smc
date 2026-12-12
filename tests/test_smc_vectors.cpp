@@ -6,6 +6,8 @@
 #include "smc/plugins/concurrent_user_log.h"
 #include "smc/plugins/notice.h"
 #include "smc/plugins/sr_notice.h"
+#include "smc/plugins/sr_user_data.h"
+#include "smc/plugins/sr_user_log.h"
 #include "smc/plugins/sr_user_punishment.h"
 #include "smc/plugins/user_control.h"
 
@@ -659,6 +661,237 @@ void SrUserPunishmentCase(const Case &c) {
     }
 }
 
+// A decimal u64 field (serial numbers, gold, union values).
+uint64_t DecU64(const View &v, const std::string &key) {
+    return std::strtoull(v.Raw(key).c_str(), nullptr, 10);
+}
+
+void SrUserLogCase(const Case &c) {
+    const View v(c);
+    const std::string kind = v.Raw("kind");
+    std::string why;
+    if (kind == "cash_query") {
+        CheckBuilt(v, smc::sr_user_log::BuildCashLogQuery(v.Str("text1"), v.Str("text2"), v.Str("text3")));
+    } else if (kind == "game_query") {
+        smc::sr_user_log::GameLogQuery q;
+        q.selector_a = static_cast<uint8_t>(v.Num("selector_a_u8"));
+        q.selector_b = static_cast<uint8_t>(v.Num("selector_b_u8"));
+        q.text1 = v.Str("text1");
+        q.text2 = v.Str("text2");
+        q.text3 = v.Str("text3");
+        q.text4 = v.Str("text4");
+        q.has_marker = v.Flag("has_marker");
+        q.has_limit = v.Flag("has_limit");
+        q.limit = v.Num("limit_u32");
+        CheckBuilt(v, smc::sr_user_log::BuildGameLogQuery(q));
+    } else if (kind == "event_query") {
+        CheckBuilt(v, smc::sr_user_log::BuildServerEventLogQuery(
+                          v.Num("field1_u32"), v.Num("field2_u32"), static_cast<uint8_t>(v.Num("field3_u8")),
+                          v.Str("text1"), v.Str("text2")));
+    } else if (kind == "siege_query") {
+        CheckBuilt(v, smc::sr_user_log::BuildSiegeLogQuery(v.Num("fortress_u32"),
+                                                           static_cast<uint8_t>(v.Num("category_u8")),
+                                                           v.Str("from"), v.Str("to")));
+    } else if (kind == "smlog_query") {
+        CheckBuilt(v, smc::sr_user_log::BuildSmLogQuery(v.Str("user_id"), static_cast<uint8_t>(v.Num("category_u8")),
+                                                        v.Str("begin"), v.Str("end")));
+    } else if (kind == "cash_log") {
+        smc::sr_user_log::CashLogResult r;
+        const bool ok = smc::sr_user_log::ParseCashLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                for (size_t d = 0; d < 5; ++d) {
+                    const std::string k = p + "date" + std::to_string(d + 1) + "_u16";
+                    v.SameNum(k.c_str(), r.records[i].date[d], v.Num(k));
+                }
+                v.SameBytes((p + "raw").c_str(), r.records[i].raw, v.Hex(p + "raw"));
+            }
+        }
+    } else if (kind == "game_log") {
+        smc::sr_user_log::GameLogResult r;
+        const bool ok = smc::sr_user_log::ParseGameLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("extra_u8", r.extra, v.Num("extra_u8"));
+            v.SameNum("type_u8", r.type, v.Num("type_u8"));
+            v.SameNum("unused_u8", r.unused, v.Num("unused_u8"));
+            v.SameNum("count_u16", r.count, v.Num("count_u16"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const smc::sr_user_log::GameLogRecord &rec = r.records[i];
+                v.SameNum((p + "type_u8").c_str(), rec.type, v.Num(p + "type_u8"));
+                v.SameBytes((p + "head").c_str(), rec.head, v.Hex(p + "head"));
+                v.SameBytes((p + "text1").c_str(), Bytes(rec.text1.begin(), rec.text1.end()), v.Hex(p + "text1"));
+                v.SameBytes((p + "text2").c_str(), Bytes(rec.text2.begin(), rec.text2.end()), v.Hex(p + "text2"));
+                v.SameBytes((p + "tail").c_str(), rec.tail, v.Hex(p + "tail"));
+            }
+            v.Same("has_tail", r.has_tail ? "1" : "0", v.Raw("has_tail"));
+            v.SameBytes("tail", Bytes(r.tail.begin(), r.tail.end()), v.Hex("tail"));
+        }
+    } else if (kind == "event_log") {
+        smc::sr_user_log::ServerEventLogResult r;
+        const bool ok = smc::sr_user_log::ParseServerEventLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("extra_u8", r.extra, v.Num("extra_u8"));
+            v.SameNum("count_u8", r.count, v.Num("count_u8"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const smc::sr_user_log::ServerEventLogRecord &rec = r.records[i];
+                v.SameNum((p + "id_u32").c_str(), rec.id, v.Num(p + "id_u32"));
+                v.SameBytes((p + "data").c_str(), rec.data, v.Hex(p + "data"));
+                v.SameNum((p + "server_event_id_u32").c_str(), rec.server_event_id,
+                          v.Num(p + "server_event_id_u32"));
+                v.SameNum((p + "log_type_u8").c_str(), rec.log_type, v.Num(p + "log_type_u8"));
+                v.SameBytes((p + "text").c_str(), Bytes(rec.text.begin(), rec.text.end()), v.Hex(p + "text"));
+            }
+            v.Same("has_tail", r.has_tail ? "1" : "0", v.Raw("has_tail"));
+            v.SameBytes("tail", Bytes(r.tail.begin(), r.tail.end()), v.Hex("tail"));
+        }
+    } else if (kind == "siege_log") {
+        smc::sr_user_log::SiegeLogResult r;
+        const bool ok = smc::sr_user_log::ParseSiegeLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("extra_u8", r.extra, v.Num("extra_u8"));
+            v.SameNum("count_u16", r.count, v.Num("count_u16"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const smc::sr_user_log::SiegeLogRecord &rec = r.records[i];
+                v.SameNum((p + "fortress_u32").c_str(), rec.fortress_id, v.Num(p + "fortress_u32"));
+                v.SameBytes((p + "data").c_str(), rec.data, v.Hex(p + "data"));
+                v.SameNum((p + "event_u8").c_str(), rec.event, v.Num(p + "event_u8"));
+                v.SameNum((p + "char_u32").c_str(), rec.char_id, v.Num(p + "char_u32"));
+                v.SameNum((p + "data1_u32").c_str(), rec.data1, v.Num(p + "data1_u32"));
+                v.SameNum((p + "data2_u32").c_str(), rec.data2, v.Num(p + "data2_u32"));
+                v.SameBytes((p + "text").c_str(), Bytes(rec.text.begin(), rec.text.end()), v.Hex(p + "text"));
+            }
+            v.Same("has_tail", r.has_tail ? "1" : "0", v.Raw("has_tail"));
+            v.SameBytes("tail", Bytes(r.tail.begin(), r.tail.end()), v.Hex("tail"));
+        }
+    } else if (kind == "smlog") {
+        smc::sr_user_log::SmLogResult r;
+        const bool ok = smc::sr_user_log::ParseSmLog(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                const smc::sr_user_log::SmLogRecord &rec = r.records[i];
+                v.SameNum((p + "category_u8").c_str(), rec.category, v.Num(p + "category_u8"));
+                v.SameBytes((p + "user_id").c_str(), Bytes(rec.user_id.begin(), rec.user_id.end()),
+                            v.Hex(p + "user_id"));
+                v.SameBytes((p + "text").c_str(), Bytes(rec.text.begin(), rec.text.end()), v.Hex(p + "text"));
+                v.SameNum((p + "year_u16").c_str(), rec.time.year, v.Num(p + "year_u16"));
+                v.SameNum((p + "month_u16").c_str(), rec.time.month, v.Num(p + "month_u16"));
+                v.SameNum((p + "day_u16").c_str(), rec.time.day, v.Num(p + "day_u16"));
+                v.SameNum((p + "hour_u16").c_str(), rec.time.hour, v.Num(p + "hour_u16"));
+                v.SameNum((p + "minute_u16").c_str(), rec.time.minute, v.Num(p + "minute_u16"));
+                v.SameNum((p + "second_u16").c_str(), rec.time.second, v.Num(p + "second_u16"));
+                v.SameNum((p + "fraction_ns_u32").c_str(), rec.time.fraction_ns, v.Num(p + "fraction_ns_u32"));
+                v.SameBytes((p + "raw").c_str(), rec.raw, v.Hex(p + "raw"));
+            }
+        }
+    } else if (kind == "relay_error") {
+        smc::sr_user_log::RelayError r;
+        const bool ok = smc::sr_user_log::ParseRelayError(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("body_id_u16", r.body_id, v.Num("body_id_u16"));
+            v.SameNum("inner_opcode_u16", r.opcode, v.Num("inner_opcode_u16"));
+        }
+    } else if (kind == "char_event") {
+        smc::sr_user_log::GameLogRecord rec;
+        rec.type = static_cast<uint8_t>(v.Num("type_u8"));
+        rec.head = v.Hex("head");
+        smc::sr_user_log::CharEventFields f;
+        const bool ok = smc::sr_user_log::DecodeCharEvent(rec, f);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("year_u16", f.time.year, v.Num("year_u16"));
+            v.SameNum("month_u16", f.time.month, v.Num("month_u16"));
+            v.SameNum("day_u16", f.time.day, v.Num("day_u16"));
+            v.SameNum("hour_u16", f.time.hour, v.Num("hour_u16"));
+            v.SameNum("minute_u16", f.time.minute, v.Num("minute_u16"));
+            v.SameNum("second_u16", f.time.second, v.Num("second_u16"));
+            v.SameNum("fraction_ns_u32", f.time.fraction_ns, v.Num("fraction_ns_u32"));
+            v.SameNum("event_u8", f.event_id, v.Num("event_u8"));
+            v.SameNum("data1_u32", f.data1, v.Num("data1_u32"));
+            v.SameNum("data2_u32", f.data2, v.Num("data2_u32"));
+        }
+    } else if (kind == "item_event") {
+        smc::sr_user_log::GameLogRecord rec;
+        rec.type = static_cast<uint8_t>(v.Num("type_u8"));
+        rec.head = v.Hex("head");
+        rec.tail = v.Hex("tail");
+        smc::sr_user_log::ItemEventFields f;
+        const bool ok = smc::sr_user_log::DecodeItemEvent(rec, f);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.Same("serial", std::to_string(f.serial), v.Raw("serial"));
+            v.SameNum("year_u16", f.time.year, v.Num("year_u16"));
+            v.SameNum("month_u16", f.time.month, v.Num("month_u16"));
+            v.SameNum("day_u16", f.time.day, v.Num("day_u16"));
+            v.SameNum("hour_u16", f.time.hour, v.Num("hour_u16"));
+            v.SameNum("minute_u16", f.time.minute, v.Num("minute_u16"));
+            v.SameNum("second_u16", f.time.second, v.Num("second_u16"));
+            v.SameNum("fraction_ns_u32", f.time.fraction_ns, v.Num("fraction_ns_u32"));
+            v.SameNum("item_ref_u32", f.item_ref_id, v.Num("item_ref_u32"));
+            v.SameNum("data_u32", f.data, v.Num("data_u32"));
+            v.SameNum("target_u8", f.target_storage, v.Num("target_u8"));
+            v.SameNum("operation_u8", f.operation, v.Num("operation_u8"));
+            v.SameNum("slot_from_u8", f.slot_from, v.Num("slot_from_u8"));
+            v.SameNum("slot_to_u8", f.slot_to, v.Num("slot_to_u8"));
+            v.Same("gold", std::to_string(f.gold), v.Raw("gold"));
+        }
+    } else if (kind == "log_timestamp") {
+        const smc::sr_user_log::LogTimestamp t =
+            smc::sr_user_log::DecodeLogTimestamp(v.Hex("bytes"), static_cast<size_t>(v.Num("offset_u32")));
+        v.SameNum("year_u16", t.year, v.Num("year_u16"));
+        v.SameNum("month_u16", t.month, v.Num("month_u16"));
+        v.SameNum("day_u16", t.day, v.Num("day_u16"));
+        v.SameNum("hour_u16", t.hour, v.Num("hour_u16"));
+        v.SameNum("minute_u16", t.minute, v.Num("minute_u16"));
+        v.SameNum("second_u16", t.second, v.Num("second_u16"));
+        v.SameNum("fraction_ns_u32", t.fraction_ns, v.Num("fraction_ns_u32"));
+    } else if (kind == "constant") {
+        const std::string name = v.Raw("name");
+        unsigned value = 0;
+        if (name == "inner_cash_log") value = smc::sr_user_log::kInnerCashLog;
+        else if (name == "inner_game_log") value = smc::sr_user_log::kInnerGameLog;
+        else if (name == "inner_server_event_log") value = smc::sr_user_log::kInnerServerEventLog;
+        else if (name == "inner_siege_log") value = smc::sr_user_log::kInnerSiegeLog;
+        else if (name == "sm_log") value = smc::sr_user_log::kOpSmLog;
+        else if (name == "game_log_answer") value = smc::sr_user_log::kOpGameLogAnswer;
+        else if (name == "cash_log_answer") value = smc::sr_user_log::kOpCashLogAnswer;
+        else if (name == "server_event_log_answer") value = smc::sr_user_log::kOpServerEventLogAnswer;
+        else if (name == "siege_log_answer") value = smc::sr_user_log::kOpSiegeLogAnswer;
+        else if (name == "sm_log_answer") value = smc::sr_user_log::kOpSmLogAnswer;
+        else if (name == "relay_error") value = smc::sr_user_log::kOpRelayError;
+        else if (name == "query_failed") value = smc::sr_user_log::kQueryFailed;
+        else if (name == "cash_record_bytes") value = static_cast<unsigned>(smc::sr_user_log::kCashRecordBytes);
+        else if (name == "sm_log_record_bytes") value = static_cast<unsigned>(smc::sr_user_log::kSmLogRecordBytes);
+        else {
+            Fail(v.Where(), "unknown constant '" + name + "'");
+            return;
+        }
+        v.SameNum("value_u32", value, v.Num("value_u32"));
+    } else {
+        Fail(v.Where(), "unknown kind '" + kind + "'");
+    }
+}
+
 // A file that holds fewer cases than expected is a failure: a parse that finds nothing must not pass.
 void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
     const std::vector<Case> cases = Load(file);
@@ -684,6 +917,7 @@ int run_smc_vectors_tests() {
     RunFile("notice.txt", 49, NoticeCase);
     RunFile("concurrent_user_log.txt", 21, ConcurrentUserLogCase);
     RunFile("sr_user_punishment.txt", 84, SrUserPunishmentCase);
+    RunFile("sr_user_log.txt", 241, SrUserLogCase);
     if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
     return 0;
 }
