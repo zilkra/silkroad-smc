@@ -256,7 +256,7 @@ namespace Silkroad.Smc.Plugins.Security
             {
                 return new Packet();
             }
-            return new Packet { Opcode = OpAddUser, Body = record };
+            return new Packet { Opcode = OpAddUser, Body = (byte[])record.Clone() };
         }
 
         /// <summary>The 0x7402 delete-user request: one u32 user id. The width is not confirmed against a server.</summary>
@@ -282,7 +282,7 @@ namespace Silkroad.Smc.Plugins.Security
             {
                 return new Packet();
             }
-            return new Packet { Opcode = OpChangeUser, Body = record };
+            return new Packet { Opcode = OpChangeUser, Body = (byte[])record.Clone() };
         }
 
         /// <summary>Reads the 0xB300 add-description answer; only the opcode is checked and the body is kept verbatim.</summary>

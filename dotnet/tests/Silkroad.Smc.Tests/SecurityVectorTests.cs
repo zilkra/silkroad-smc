@@ -184,6 +184,18 @@ namespace Silkroad.Smc.Tests
             }
         }
 
+        [Fact]
+        public void TheUserRecordIsCopiedIntoThePacket()
+        {
+            byte[] record = new byte[SecurityCodec.UserRecordSize];
+            record[0] = 7;
+            Silkroad.Net.Packet add = SecurityCodec.BuildAddUser(record);
+            Silkroad.Net.Packet change = SecurityCodec.BuildChangeUser(record);
+            Array.Clear(record, 0, record.Length);   // a caller wipes the password hash
+            Assert.Equal(7, add.Body[0]);
+            Assert.Equal(7, change.Body[0]);
+        }
+
         private static uint Constant(string name)
         {
             switch (name)
