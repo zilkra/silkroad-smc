@@ -1,8 +1,11 @@
 using System;
 using System.Text;
 using Silkroad.Net;
+using Silkroad.Smc.Plugins.Cas;
+using Silkroad.Smc.Plugins.ModulePatch;
 using Silkroad.Smc.Plugins.Notice;
 using Silkroad.Smc.Plugins.Security;
+using Silkroad.Smc.Plugins.ServerControl;
 using Silkroad.Smc.Plugins.SrNotice;
 using Silkroad.Smc.Plugins.SrScheduler;
 using Silkroad.Smc.Plugins.SrUserEdit;
@@ -27,6 +30,10 @@ namespace Silkroad.Smc.Tests
             Assert.Equal("userName", Assert.Throws<ArgumentException>(() => SrUserEditCodec.BuildAccountLookup(Turkish)).ParamName);
             Assert.Equal("beginTime", Assert.Throws<ArgumentException>(() => SrSchedulerCodec.BuildScheduleLog(Turkish, "2026-01-01")).ParamName);
             Assert.Equal("query", Assert.Throws<ArgumentException>(() => SecurityCodec.BuildQueryUsers(Turkish)).ParamName);
+            Assert.Equal("name", Assert.Throws<ArgumentException>(() => ServerControlCodec.BuildShardNameChange(3, Turkish)).ParamName);
+            Assert.Equal("name", Assert.Throws<ArgumentException>(() => CasCodec.BuildCharLookup(Turkish)).ParamName);
+            Assert.Equal("description", Assert.Throws<ArgumentException>(() =>
+                ModulePatchCodec.BuildPatchUpload(new byte[332], Turkish, Array.Empty<PatchUploadFile>())).ParamName);
         }
 
         [Fact]
@@ -35,6 +42,13 @@ namespace Silkroad.Smc.Tests
             Packet packet = SrNoticeCodec.BuildSendNotice(Turkish, Encoding.GetEncoding(1254));
             Assert.Equal(new byte[] { 5, 0, 0xde, 0x65, 0x68, 0x69, 0x72 }, packet.Body);
             Assert.Equal(new byte[] { 6, 0, 0xc5, 0x9e, 0x65, 0x68, 0x69, 0x72 }, SrNoticeCodec.BuildSendNotice(Turkish, Encoding.UTF8).Body);
+            Assert.Equal(new byte[] { 3, 0, 0, 5, 0, 0xde, 0x65, 0x68, 0x69, 0x72 },
+                ServerControlCodec.BuildShardNameChange(3, Turkish, Encoding.GetEncoding(1254)).Body);
+            Assert.Equal(new byte[] { 5, 0, 0xde, 0x65, 0x68, 0x69, 0x72 },
+                CasCodec.BuildCharLookup(Turkish, Encoding.GetEncoding(1254)).Body);
+            byte[] upload = ModulePatchCodec.BuildPatchUpload(
+                new byte[332], Turkish, Array.Empty<PatchUploadFile>(), Encoding.GetEncoding(1254)).Body;
+            Assert.Equal(new byte[] { 0xde, 0x65, 0x68, 0x69, 0x72 }, upload[0x0b..0x10]);
         }
 
         [Fact]

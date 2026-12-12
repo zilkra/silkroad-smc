@@ -1,0 +1,1001 @@
+# CAS vectors, game build vsro-1.188. Format: see ../README.md.
+# build: vsro-1.188
+#
+# The console's customer assistance service plugin: the character lookups (0x4009 / 0x400A, inner
+# messages of the shard relay), the chat session (0x7416), the chat log (0x7418), the searches
+# (0x7419 / 0x741B), the item action (0x3414), the statistics (0x741A) and the list request
+# (0x7413), plus every answer (0x8009, 0x800A, 0x3415, 0x3417, 0xB203, 0xB413, 0xB416, 0xB418,
+# 0xB419, 0xB41A, 0xB41B). c2s cases build the message from the fields, s2c cases decode it.
+#
+# kind = request          direction = c2s, message and its parameters, opcode_u16, body,
+#                         result (ok | refused).
+#                         message = char_lookup: name.
+#                         message = char_lookup_flagged: flag_u8, name.
+#                         message = chat_session: op_u8, arg_u32, text (sent only for op 2).
+#                         message = chat_log: key_u32, field_u16, account, char.
+#                         message = search: text1..text5, flag1_u8, flag2_u8, value1_u32,
+#                           value2_u32.
+#                         message = search_query: category_u16, flag_u8, str1, str2, query.
+#                         message = item_action: action_u8, cas_index_u32, has_flag (0 | 1),
+#                           flag_u8, strings (comma separated plain text, '-' = none).
+#                         message = statistics: category_u8, begin, end.
+#                         message = list_request: an empty field list.
+#                         A text is plain text ('-' = empty); text over 65535 bytes is refused.
+# kind = relay_error      direction = s2c, opcode_u16, body, result, and for ok: body_id_u16,
+#                         inner_opcode_u16. [u8 02][u16 body][u16 inner]; another first byte is
+#                         refused. Trailing bytes are ignored.
+# kind = chat_session     direction = s2c, opcode_u16, body, result, and for ok: operation_u8,
+#                         result_u8, has_tail, id1_u32, id2_u32, has_text, text (bytes).
+#                         [u8 operation][u8 result]; result 2 = failure (operation 0 reads one
+#                         u32); else op 0 = two u32, op 1 = u32, op 2 = u32 + [u16 len]text
+#                         (clamped), other ops nothing. Trailing bytes are ignored.
+# kind = item_event       direction = s2c, opcode_u16, body, result, event_u8, gmcall_id_u32,
+#                         has_text, text. [u8 event][u32 id], plus [u16 len]text for event 3
+#                         (clamped). Trailing bytes are ignored.
+# kind = raw_result       direction = s2c, message (list | statistics | chat_log | search |
+#                         query_search | item_list | char_lookup | char_lookup_flagged),
+#                         opcode_u16, body, result. Only the opcode is checked; the body is kept
+#                         verbatim and any length is accepted.
+#
+# Byte sources: the bodies of the standard requests are the golden bodies of
+# cpp/tests/test_smc_cas.cpp (written there from the retail export, never from the builder). The
+# boundary requests and every answer body are written out from the documented layout, and the same
+# C++ test decodes each one and compares every field. Truncation cases are the strict prefixes the
+# C++ parser checks.
+case req_char_lookup
+kind = request
+direction = c2s
+message = char_lookup
+name = Abc
+opcode_u16 = 4009
+body = 0300416263
+result = ok
+end
+
+case req_char_lookup_empty
+kind = request
+direction = c2s
+message = char_lookup
+name = -
+opcode_u16 = 4009
+body = 0000
+result = ok
+end
+
+case req_char_lookup_too_long
+kind = request
+direction = c2s
+message = char_lookup
+name = repeat:a:65536
+opcode_u16 = 0000
+body = -
+result = refused
+end
+
+case req_char_lookup_flagged
+kind = request
+direction = c2s
+message = char_lookup_flagged
+flag_u8 = 01
+name = xy
+opcode_u16 = 400a
+body = 0102007879
+result = ok
+end
+
+case req_char_lookup_flagged_empty
+kind = request
+direction = c2s
+message = char_lookup_flagged
+flag_u8 = ff
+name = -
+opcode_u16 = 400a
+body = ff0000
+result = ok
+end
+
+case req_char_lookup_flagged_too_long
+kind = request
+direction = c2s
+message = char_lookup_flagged
+flag_u8 = 01
+name = repeat:a:65536
+opcode_u16 = 0000
+body = -
+result = refused
+end
+
+case req_chat_invite
+kind = request
+direction = c2s
+message = chat_session
+op_u8 = 00
+arg_u32 = 00000033
+text = -
+opcode_u16 = 7416
+body = 0033000000
+result = ok
+end
+
+case req_chat_close
+kind = request
+direction = c2s
+message = chat_session
+op_u8 = 01
+arg_u32 = 00000007
+text = -
+opcode_u16 = 7416
+body = 0107000000
+result = ok
+end
+
+case req_chat_line
+kind = request
+direction = c2s
+message = chat_session
+op_u8 = 02
+arg_u32 = 11223344
+text = hi
+opcode_u16 = 7416
+body = 024433221102006869
+result = ok
+end
+
+case req_chat_line_empty
+kind = request
+direction = c2s
+message = chat_session
+op_u8 = 02
+arg_u32 = 00000000
+text = -
+opcode_u16 = 7416
+body = 02000000000000
+result = ok
+end
+
+case req_chat_line_too_long
+kind = request
+direction = c2s
+message = chat_session
+op_u8 = 02
+arg_u32 = 00000000
+text = repeat:a:65536
+opcode_u16 = 0000
+body = -
+result = refused
+end
+
+case req_chat_log
+kind = request
+direction = c2s
+message = chat_log
+key_u32 = 01020304
+field_u16 = 0005
+account = acc
+char = Ch
+opcode_u16 = 7418
+body = 040302010500030061636302004368
+result = ok
+end
+
+case req_chat_log_too_long
+kind = request
+direction = c2s
+message = chat_log
+key_u32 = 01020304
+field_u16 = 0005
+account = repeat:a:65536
+char = Ch
+opcode_u16 = 0000
+body = -
+result = refused
+end
+
+case req_search
+kind = request
+direction = c2s
+message = search
+text1 = acc
+text2 = A
+flag1_u8 = 01
+flag2_u8 = 02
+value1_u32 = 01020304
+value2_u32 = 05060708
+text3 = x
+text4 = y
+text5 = z
+opcode_u16 = 7419
+body = 03006163630100410102040302010807060501007801007901007a
+result = ok
+end
+
+case req_search_bare
+kind = request
+direction = c2s
+message = search
+text1 = a
+text2 = b
+flag1_u8 = 00
+flag2_u8 = 00
+value1_u32 = 00000000
+value2_u32 = 00000000
+text3 = -
+text4 = -
+text5 = -
+opcode_u16 = 7419
+body = 01006101006200000000000000000000000000000000
+result = ok
+end
+
+case req_search_too_long
+kind = request
+direction = c2s
+message = search
+text1 = a
+text2 = b
+flag1_u8 = 00
+flag2_u8 = 00
+value1_u32 = 00000000
+value2_u32 = 00000000
+text3 = -
+text4 = -
+text5 = repeat:a:65536
+opcode_u16 = 0000
+body = -
+result = refused
+end
+
+case req_search_query
+kind = request
+direction = c2s
+message = search_query
+category_u16 = 1234
+flag_u8 = 09
+str1 = a
+str2 = b
+query = q1
+opcode_u16 = 741b
+body = 34120901006101006202007131
+result = ok
+end
+
+case req_item_action_none
+kind = request
+direction = c2s
+message = item_action
+action_u8 = 02
+cas_index_u32 = 0000002a
+has_flag = 0
+flag_u8 = 00
+strings = -
+opcode_u16 = 3414
+body = 022a000000
+result = ok
+end
+
+case req_item_action_flag
+kind = request
+direction = c2s
+message = item_action
+action_u8 = 04
+cas_index_u32 = 00000001
+has_flag = 1
+flag_u8 = 05
+strings = -
+opcode_u16 = 3414
+body = 040100000005
+result = ok
+end
+
+case req_item_action_three_strings
+kind = request
+direction = c2s
+message = item_action
+action_u8 = 00
+cas_index_u32 = 00000001
+has_flag = 0
+flag_u8 = 00
+strings = yes,no,z
+opcode_u16 = 3414
+body = 0001000000030079657302006e6f01007a
+result = ok
+end
+
+case req_item_action_two_strings
+kind = request
+direction = c2s
+message = item_action
+action_u8 = 01
+cas_index_u32 = 00000002
+has_flag = 0
+flag_u8 = 00
+strings = p,q
+opcode_u16 = 3414
+body = 0102000000010070010071
+result = ok
+end
+
+case req_item_action_free_action
+kind = request
+direction = c2s
+message = item_action
+action_u8 = 7f
+cas_index_u32 = 00000001
+has_flag = 0
+flag_u8 = 00
+strings = yes,no,z
+opcode_u16 = 3414
+body = 7f01000000030079657302006e6f01007a
+result = ok
+end
+
+case req_item_action_too_long
+kind = request
+direction = c2s
+message = item_action
+action_u8 = 00
+cas_index_u32 = 00000001
+has_flag = 0
+flag_u8 = 00
+strings = repeat:a:65536
+opcode_u16 = 0000
+body = -
+result = refused
+end
+
+case req_statistics
+kind = request
+direction = c2s
+message = statistics
+category_u8 = 07
+begin = 20260101
+end = 20260131
+opcode_u16 = 741a
+body = 070800323032363031303108003230323630313331
+result = ok
+end
+
+case req_statistics_too_long
+kind = request
+direction = c2s
+message = statistics
+category_u8 = 07
+begin = repeat:a:65536
+end = 20260131
+opcode_u16 = 0000
+body = -
+result = refused
+end
+
+case req_list_request
+kind = request
+direction = c2s
+message = list_request
+opcode_u16 = 7413
+body = 00
+result = ok
+end
+
+case relay_error
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 0207000273
+result = ok
+body_id_u16 = 0007
+inner_opcode_u16 = 7302
+end
+
+case relay_error_trailing
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 020700027300
+result = ok
+body_id_u16 = 0007
+inner_opcode_u16 = 7302
+end
+
+case relay_error_wrong_kind
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 0107000273
+result = refused
+body_id_u16 = 0007
+inner_opcode_u16 = 7302
+end
+
+case relay_error_truncated_0
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = -
+result = refused
+body_id_u16 = 0000
+inner_opcode_u16 = 0000
+end
+
+case relay_error_truncated_1
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 02
+result = refused
+body_id_u16 = 0000
+inner_opcode_u16 = 0000
+end
+
+case relay_error_truncated_2
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 0207
+result = refused
+body_id_u16 = 0000
+inner_opcode_u16 = 0000
+end
+
+case relay_error_truncated_3
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 020700
+result = refused
+body_id_u16 = 0000
+inner_opcode_u16 = 0000
+end
+
+case relay_error_truncated_4
+kind = relay_error
+direction = s2c
+opcode_u16 = b203
+body = 02070002
+result = refused
+body_id_u16 = 0000
+inner_opcode_u16 = 0000
+end
+
+case relay_error_wrong_opcode
+kind = relay_error
+direction = s2c
+opcode_u16 = b202
+body = 0207000273
+result = refused
+body_id_u16 = 0000
+inner_opcode_u16 = 0000
+end
+
+case chat_session_line_failure
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 0202
+result = ok
+operation_u8 = 02
+result_u8 = 02
+has_tail = 0
+id1_u32 = 00000000
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case chat_session_invite_failure
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 000233000000
+result = ok
+operation_u8 = 00
+result_u8 = 02
+has_tail = 1
+id1_u32 = 00000033
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case chat_session_invite_failure_truncated
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 000233
+result = refused
+operation_u8 = 00
+result_u8 = 00
+has_tail = 0
+id1_u32 = 00000000
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case chat_session_close_failure
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 0102
+result = ok
+operation_u8 = 01
+result_u8 = 02
+has_tail = 0
+id1_u32 = 00000000
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case chat_session_invite
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 00001100000022000000
+result = ok
+operation_u8 = 00
+result_u8 = 00
+has_tail = 1
+id1_u32 = 00000011
+id2_u32 = 00000022
+has_text = 0
+text = -
+end
+
+case chat_session_invite_truncated
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 000001000000
+result = refused
+operation_u8 = 00
+result_u8 = 00
+has_tail = 0
+id1_u32 = 00000000
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case chat_session_close
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 010005000000eeee
+result = ok
+operation_u8 = 01
+result_u8 = 00
+has_tail = 1
+id1_u32 = 00000005
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case chat_session_close_truncated
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 01000100
+result = refused
+operation_u8 = 00
+result_u8 = 00
+has_tail = 0
+id1_u32 = 00000000
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case chat_session_line
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 02010900000002006f6b
+result = ok
+operation_u8 = 02
+result_u8 = 01
+has_tail = 1
+id1_u32 = 00000009
+id2_u32 = 00000000
+has_text = 1
+text = 6f6b
+end
+
+case chat_session_line_clamped
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 020109000000ff006f
+result = ok
+operation_u8 = 02
+result_u8 = 01
+has_tail = 1
+id1_u32 = 00000009
+id2_u32 = 00000000
+has_text = 1
+text = 6f
+end
+
+case chat_session_line_truncated
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 02000100000005
+result = refused
+operation_u8 = 00
+result_u8 = 00
+has_tail = 0
+id1_u32 = 00000000
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case chat_session_other_operation
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 030099
+result = ok
+operation_u8 = 03
+result_u8 = 00
+has_tail = 0
+id1_u32 = 00000000
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case chat_session_truncated_0
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = -
+result = refused
+operation_u8 = 00
+result_u8 = 00
+has_tail = 0
+id1_u32 = 00000000
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case chat_session_truncated_1
+kind = chat_session
+direction = s2c
+opcode_u16 = b416
+body = 02
+result = refused
+operation_u8 = 00
+result_u8 = 00
+has_tail = 0
+id1_u32 = 00000000
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case chat_session_wrong_opcode
+kind = chat_session
+direction = s2c
+opcode_u16 = b417
+body = 0202
+result = refused
+operation_u8 = 00
+result_u8 = 00
+has_tail = 0
+id1_u32 = 00000000
+id2_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case item_event_accepted
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = 0007000000
+result = ok
+event_u8 = 00
+gmcall_id_u32 = 00000007
+has_text = 0
+text = -
+end
+
+case item_event_accepted_trailing
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = 0007000000aa
+result = ok
+event_u8 = 00
+gmcall_id_u32 = 00000007
+has_text = 0
+text = -
+end
+
+case item_event_open_chat
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = 03070000000300686921
+result = ok
+event_u8 = 03
+gmcall_id_u32 = 00000007
+has_text = 1
+text = 686921
+end
+
+case item_event_clamped
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = 0307000000050068
+result = ok
+event_u8 = 03
+gmcall_id_u32 = 00000007
+has_text = 1
+text = 68
+end
+
+case item_event_overlong_length
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = 0307000000ffff
+result = ok
+event_u8 = 03
+gmcall_id_u32 = 00000007
+has_text = 1
+text = -
+end
+
+case item_event_empty_text
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = 03070000000000
+result = ok
+event_u8 = 03
+gmcall_id_u32 = 00000007
+has_text = 1
+text = -
+end
+
+case item_event_missing_text_length
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = 030700000005
+result = refused
+event_u8 = 00
+gmcall_id_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case item_event_truncated_0
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = -
+result = refused
+event_u8 = 00
+gmcall_id_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case item_event_truncated_1
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = 00
+result = refused
+event_u8 = 00
+gmcall_id_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case item_event_truncated_2
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = 0007
+result = refused
+event_u8 = 00
+gmcall_id_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case item_event_truncated_3
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = 000700
+result = refused
+event_u8 = 00
+gmcall_id_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case item_event_truncated_4
+kind = item_event
+direction = s2c
+opcode_u16 = 3415
+body = 00070000
+result = refused
+event_u8 = 00
+gmcall_id_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case item_event_wrong_opcode
+kind = item_event
+direction = s2c
+opcode_u16 = 3416
+body = 0007000000
+result = refused
+event_u8 = 00
+gmcall_id_u32 = 00000000
+has_text = 0
+text = -
+end
+
+case raw_list
+kind = raw_result
+direction = s2c
+message = list
+opcode_u16 = b413
+body = deadbeef
+result = ok
+end
+
+case raw_list_empty
+kind = raw_result
+direction = s2c
+message = list
+opcode_u16 = b413
+body = -
+result = ok
+end
+
+case raw_list_wrong_opcode
+kind = raw_result
+direction = s2c
+message = list
+opcode_u16 = b414
+body = deadbeef
+result = refused
+end
+
+case raw_statistics
+kind = raw_result
+direction = s2c
+message = statistics
+opcode_u16 = b41a
+body = deadbeef
+result = ok
+end
+
+case raw_statistics_wrong_opcode
+kind = raw_result
+direction = s2c
+message = statistics
+opcode_u16 = b413
+body = deadbeef
+result = refused
+end
+
+case raw_chat_log
+kind = raw_result
+direction = s2c
+message = chat_log
+opcode_u16 = b418
+body = deadbeef
+result = ok
+end
+
+case raw_chat_log_wrong_opcode
+kind = raw_result
+direction = s2c
+message = chat_log
+opcode_u16 = b419
+body = deadbeef
+result = refused
+end
+
+case raw_search
+kind = raw_result
+direction = s2c
+message = search
+opcode_u16 = b419
+body = deadbeef
+result = ok
+end
+
+case raw_search_wrong_opcode
+kind = raw_result
+direction = s2c
+message = search
+opcode_u16 = b41a
+body = deadbeef
+result = refused
+end
+
+case raw_query_search
+kind = raw_result
+direction = s2c
+message = query_search
+opcode_u16 = b41b
+body = deadbeef
+result = ok
+end
+
+case raw_query_search_wrong_opcode
+kind = raw_result
+direction = s2c
+message = query_search
+opcode_u16 = b413
+body = deadbeef
+result = refused
+end
+
+case raw_item_list
+kind = raw_result
+direction = s2c
+message = item_list
+opcode_u16 = 3417
+body = deadbeef
+result = ok
+end
+
+case raw_item_list_wrong_opcode
+kind = raw_result
+direction = s2c
+message = item_list
+opcode_u16 = 3415
+body = deadbeef
+result = refused
+end
+
+case raw_char_lookup
+kind = raw_result
+direction = s2c
+message = char_lookup
+opcode_u16 = 8009
+body = deadbeef
+result = ok
+end
+
+case raw_char_lookup_wrong_opcode
+kind = raw_result
+direction = s2c
+message = char_lookup
+opcode_u16 = 800a
+body = deadbeef
+result = refused
+end
+
+case raw_char_lookup_flagged
+kind = raw_result
+direction = s2c
+message = char_lookup_flagged
+opcode_u16 = 800a
+body = deadbeef
+result = ok
+end
+
+case raw_char_lookup_flagged_wrong_opcode
+kind = raw_result
+direction = s2c
+message = char_lookup_flagged
+opcode_u16 = 8009
+body = deadbeef
+result = refused
+end
