@@ -2,6 +2,15 @@ name: build
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to attach the Windows and Linux archives to (for example v0.2.0). Leave empty to only build and keep the archives as workflow artifacts."
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   windows:
@@ -28,3 +37,76 @@ jobs:
         run: cmake --build build -j
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+  package-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Configure (x64, C runtime linked into the program)
+        run: cmake -S . -B build-release -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+      - name: Build
+        run: cmake --build build-release --config Release --target smc_console
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = ((& build-release/Release/smc.exe --version) -split ' ')[1]
+          if (-not $version) { throw "smc --version printed nothing" }
+          $name = "smc-$version-windows-x64"
+          New-Item -ItemType Directory -Path $name | Out-Null
+          Copy-Item build-release/Release/smc.exe, LICENSE, README.md -Destination $name
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+          "ARCHIVE=$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVE }}
+          path: ${{ env.ARCHIVE }}
+          compression-level: 0
+
+  package-linux:
+    # Built on Ubuntu 22.04 (glibc 2.35), so the program runs on that glibc or a newer one.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Configure (x64, C++ runtime linked into the program)
+        run: cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+      - name: Build
+        run: cmake --build build-release -j --target smc_console
+      - name: Package
+        run: |
+          version="$(./build-release/smc --version | cut -d' ' -f2)"
+          test -n "$version"
+          name="smc-${version}-linux-x64"
+          mkdir "$name"
+          cp build-release/smc LICENSE README.md "$name/"
+          tar -czf "$name.tar.gz" "$name"
+          echo "ARCHIVE=$name.tar.gz" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARCHIVE }}
+          path: ${{ env.ARCHIVE }}
+          compression-level: 0
+
+  release:
+    # Runs only when release_tag is set. This is the only job that can write to the repository.
+    if: ${{ inputs.release_tag != '' }}
+    needs: [package-windows, package-linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: smc-*
+          merge-multiple: true
+          path: dist
+      - name: Attach the archives to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          ls -l dist
+          gh release upload "$TAG" dist/smc-*-windows-x64.zip dist/smc-*-linux-x64.tar.gz --clobber --repo "${{ github.repository }}"
