@@ -88,3 +88,10 @@ Label: accepted by retail server.
    server-side — the export has nothing else to send.
 5. **Who calls `FUN_10001230`.** Nothing in the export references it (the button handler is reached through the MFC
    message map), so the exact UI event that triggers the send is inferred from the strings, not from a call site.
+
+## Text encoding (live run 2026-12-12)
+
+The servers pass the notice bytes on unchanged and echo them in `0x8004`. The game client turns them into text with the
+code page of the player's Windows (`MultiByteToWideChar(CP_ACP)`, `Sro_Client` `FUN_00877810` case 7 through `FUN_004fc700`), not
+as UTF-8. Non-English notices must therefore be sent in the code page the players use (for example 1254 or 1256). No
+player was online in this run, so the display itself was not seen.

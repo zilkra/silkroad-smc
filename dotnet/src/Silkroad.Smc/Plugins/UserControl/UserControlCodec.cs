@@ -47,26 +47,26 @@ namespace Silkroad.Smc.Plugins.UserControl
 
         /// <summary>
         /// The user query: [u16 len][text], 1 to 128 bytes. The text "*" asks for every user, otherwise the text is a
-        /// wildcard on the user name. The string is sent as UTF-8.
+        /// wildcard on the user name. Text outside ASCII needs <c>encoding</c>.
         /// </summary>
-        public static Packet BuildUserQuery(string text) => BuildTextRequest(OpUserQuery, text);
+        public static Packet BuildUserQuery(string text, Encoding? encoding = null) => BuildTextRequest(OpUserQuery, text, encoding);
 
         /// <summary>The user query with the text as raw bytes.</summary>
         public static Packet BuildUserQuery(ReadOnlySpan<byte> text) => BuildTextRequest(OpUserQuery, text);
 
-        /// <summary>The ban request: [u16 len][account name], 1 to 128 bytes. The string is sent as UTF-8.</summary>
-        public static Packet BuildBan(string name) => BuildTextRequest(OpBan, name);
+        /// <summary>The ban request: [u16 len][account name], 1 to 128 bytes. Text outside ASCII needs <c>encoding</c>.</summary>
+        public static Packet BuildBan(string name, Encoding? encoding = null) => BuildTextRequest(OpBan, name, encoding);
 
         /// <summary>The ban request with the name as raw bytes.</summary>
         public static Packet BuildBan(ReadOnlySpan<byte> name) => BuildTextRequest(OpBan, name);
 
-        private static Packet BuildTextRequest(ushort opcode, string text)
+        private static Packet BuildTextRequest(ushort opcode, string text, Encoding? encoding)
         {
             if (text == null)
             {
                 throw new ArgumentNullException(nameof(text));
             }
-            return BuildTextRequest(opcode, Encoding.UTF8.GetBytes(text));
+            return BuildTextRequest(opcode, WireText.Encode(text, encoding, nameof(text)));
         }
 
         private static Packet BuildTextRequest(ushort opcode, ReadOnlySpan<byte> text)

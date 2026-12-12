@@ -95,3 +95,8 @@ Parser policy (fix round 1): retail reads only what each handler consumes, so sm
 bytes after the list and after every answer. The three write-answer bodies are not in the export; the parser
 accepts any body, reports `body[0]` as the result when there is one and says so ("assumed layout"). That is
 a convenience, not retail behaviour.
+
+## Answer opcodes and text bytes (live run 2026-12-12)
+
+- Edit (`0x7209`) is answered with `0xb209` and delete (`0x7208`) with `0xb208`. This settles the pairing (accepted by retail server).
+- The server stores and lists the subject and the text byte for byte. UTF-8, cp1252, cp1254 and cp1256 bytes all came back unchanged.

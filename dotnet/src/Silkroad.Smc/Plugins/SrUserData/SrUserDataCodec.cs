@@ -55,13 +55,13 @@ namespace Silkroad.Smc.Plugins.SrUserData
         /// empty and "SMC"), then the u32 0x32. CAPTURE_GATED: the two leading bytes' width is not visible in
         /// the export.
         /// </summary>
-        public static Packet BuildHistoryBySerial(string serial)
+        public static Packet BuildHistoryBySerial(string serial, Encoding? encoding = null)
         {
             if (serial == null)
             {
                 throw new ArgumentNullException(nameof(serial));
             }
-            return BuildHistoryBySerial(Encoding.UTF8.GetBytes(serial));
+            return BuildHistoryBySerial(WireText.Encode(serial, encoding, nameof(serial)));
         }
 
         /// <summary>The history-by-serial query with the serial as raw bytes.</summary>
@@ -81,13 +81,13 @@ namespace Silkroad.Smc.Plugins.SrUserData
         /// The inner 0x4002 character-detail query: the page byte, <c>[u16 len]</c> character name, then the four
         /// raw bytes of <paramref name="extra"/>. CAPTURE_GATED: the page value and the four-byte trailer.
         /// </summary>
-        public static Packet BuildCharDetail(byte page, string charName, uint extra)
+        public static Packet BuildCharDetail(byte page, string charName, uint extra, Encoding? encoding = null)
         {
             if (charName == null)
             {
                 throw new ArgumentNullException(nameof(charName));
             }
-            return BuildCharDetail(page, Encoding.UTF8.GetBytes(charName), extra);
+            return BuildCharDetail(page, WireText.Encode(charName, encoding, nameof(charName)), extra);
         }
 
         /// <summary>The character-detail query with the name as raw bytes.</summary>
@@ -103,13 +103,13 @@ namespace Silkroad.Smc.Plugins.SrUserData
         }
 
         /// <summary>The inner 0x4008 nickname search: the mode byte, then <c>[u16 len]</c> nickname (a null name is a zero length).</summary>
-        public static Packet BuildNickSearch(byte mode, string nickname)
+        public static Packet BuildNickSearch(byte mode, string nickname, Encoding? encoding = null)
         {
             if (nickname == null)
             {
                 throw new ArgumentNullException(nameof(nickname));
             }
-            return BuildNickSearch(mode, Encoding.UTF8.GetBytes(nickname));
+            return BuildNickSearch(mode, WireText.Encode(nickname, encoding, nameof(nickname)));
         }
 
         /// <summary>The nickname search with the nickname as raw bytes.</summary>
@@ -128,13 +128,13 @@ namespace Silkroad.Smc.Plugins.SrUserData
         /// The one-string search used for characters and guilds: the builder's opcode, one selector byte and
         /// the name. CAPTURE_GATED: the opcode and selector values at the send sites.
         /// </summary>
-        public static Packet BuildNameSearch(ushort innerOpcode, byte selector, string name)
+        public static Packet BuildNameSearch(ushort innerOpcode, byte selector, string name, Encoding? encoding = null)
         {
             if (name == null)
             {
                 throw new ArgumentNullException(nameof(name));
             }
-            return BuildNameSearch(innerOpcode, selector, Encoding.UTF8.GetBytes(name));
+            return BuildNameSearch(innerOpcode, selector, WireText.Encode(name, encoding, nameof(name)));
         }
 
         /// <summary>The one-string search with the name as raw bytes.</summary>
@@ -153,13 +153,13 @@ namespace Silkroad.Smc.Plugins.SrUserData
         /// The item search: the builder's opcode, one selector byte, the key, then the opcode re-appended as a
         /// u16. CAPTURE_GATED: the opcode, the selector and the width of the re-appended opcode (2 bytes assumed).
         /// </summary>
-        public static Packet BuildItemSearch(ushort innerOpcode, byte selector, string key)
+        public static Packet BuildItemSearch(ushort innerOpcode, byte selector, string key, Encoding? encoding = null)
         {
             if (key == null)
             {
                 throw new ArgumentNullException(nameof(key));
             }
-            return BuildItemSearch(innerOpcode, selector, Encoding.UTF8.GetBytes(key));
+            return BuildItemSearch(innerOpcode, selector, WireText.Encode(key, encoding, nameof(key)));
         }
 
         /// <summary>The item search with the key as raw bytes.</summary>
@@ -179,13 +179,13 @@ namespace Silkroad.Smc.Plugins.SrUserData
         /// the opcode as a u16 only when <paramref name="page7"/> is true. CAPTURE_GATED: the opcode, the selector
         /// and the re-appended opcode width.
         /// </summary>
-        public static Packet BuildCharItemSearch(ushort innerOpcode, byte selector, string charName, bool page7)
+        public static Packet BuildCharItemSearch(ushort innerOpcode, byte selector, string charName, bool page7, Encoding? encoding = null)
         {
             if (charName == null)
             {
                 throw new ArgumentNullException(nameof(charName));
             }
-            return BuildCharItemSearch(innerOpcode, selector, Encoding.UTF8.GetBytes(charName), page7);
+            return BuildCharItemSearch(innerOpcode, selector, WireText.Encode(charName, encoding, nameof(charName)), page7);
         }
 
         /// <summary>The character item-page search with the name as raw bytes.</summary>
@@ -270,14 +270,14 @@ namespace Silkroad.Smc.Plugins.SrUserData
                 error = null;
                 return true;
             }
-            if (!reader.TryU8(out byte a) || !reader.TryString(out byte[] name) || !reader.TryString(out byte[] b) ||
-                !reader.TryU8(out byte c) || !reader.TryU8(out byte d) || !TryU64(reader, out ulong gold) ||
-                !reader.TryU32(out uint e) || !reader.TryU16(out ushort f) || !reader.TryU16(out ushort g) ||
-                !TryU64(reader, out ulong h) || !reader.TryU32(out uint i) || !reader.TryU16(out ushort j) ||
-                !reader.TryU8(out byte k) || !reader.TryU32(out uint l) || !reader.TryU32(out uint m) ||
-                !reader.TryString(out byte[] n) || !reader.TryU16(out ushort o) || !reader.TryU32(out uint p) ||
-                !reader.TryU32(out uint q) || !reader.TryU32(out uint r) || !reader.TryU8(out byte s) ||
-                !reader.TryU16(out ushort t) || !reader.TryU32(out uint u) || !reader.TryString(out byte[] v) ||
+            if (!reader.TryU8(out byte a) || !reader.TryString(out byte[] refCode) || !reader.TryString(out byte[] b) ||
+                !reader.TryU8(out byte level) || !reader.TryU8(out byte maxLevel) || !TryU64(reader, out ulong exp) ||
+                !reader.TryU32(out uint skillExp) || !reader.TryU16(out ushort strength) || !reader.TryU16(out ushort intellect) ||
+                !TryU64(reader, out ulong gold) || !reader.TryU32(out uint skillPoints) || !reader.TryU16(out ushort j) ||
+                !reader.TryU8(out byte hwanCount) || !reader.TryU32(out uint hp) || !reader.TryU32(out uint mp) ||
+                !reader.TryString(out byte[] regionName) || !reader.TryU16(out ushort region) || !TryF32(reader, out float posX) ||
+                !TryF32(reader, out float posY) || !TryF32(reader, out float posZ) || !reader.TryU8(out byte s) ||
+                !reader.TryU16(out ushort t) || !reader.TryU32(out uint u) || !reader.TryString(out byte[] lastLogout) ||
                 !reader.TryString(out byte[] w) || !reader.TryString(out byte[] x) || !reader.TryU8(out byte y) ||
                 !reader.TryU8(out byte z) || !reader.TryU32(out uint aa) || !reader.TryU32(out uint ab) ||
                 !reader.TryU32(out uint ac))
@@ -285,8 +285,8 @@ namespace Silkroad.Smc.Plugins.SrUserData
                 error = "truncated page-1 field";
                 return false;
             }
-            UserPage user = new UserPage(a, name, b, c, d, gold, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v,
-                w, x, y, z, aa, ab, ac);
+            UserPage user = new UserPage(a, refCode, b, level, maxLevel, exp, skillExp, strength, intellect, gold, skillPoints, j,
+                hwanCount, hp, mp, regionName, region, posX, posY, posZ, s, t, u, lastLogout, w, x, y, z, aa, ab, ac);
             result = new PageDataResult(status, false, 0, page, true, user, Array.Empty<byte>());
             error = null;
             return true;
@@ -577,6 +577,17 @@ namespace Silkroad.Smc.Plugins.SrUserData
                 default:
                     return "Unknown";
             }
+        }
+
+        private static bool TryF32(BodyReader reader, out float value)
+        {
+            value = 0;
+            if (!reader.TryU32(out uint bits))
+            {
+                return false;
+            }
+            value = BitConverter.Int32BitsToSingle(unchecked((int)bits));
+            return true;
         }
 
         private static bool TryU64(BodyReader reader, out ulong value)

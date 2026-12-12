@@ -11,6 +11,7 @@
 #include "smc/plugins/sr_user_punishment.h"
 #include "smc/plugins/user_control.h"
 
+#include <cstring>
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -661,6 +662,12 @@ void SrUserPunishmentCase(const Case &c) {
     }
 }
 
+uint32_t FloatBits(float f) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &f, sizeof(bits));
+    return bits;
+}
+
 // A decimal u64 field (serial numbers, gold, union values).
 uint64_t DecU64(const View &v, const std::string &key) {
     return std::strtoull(v.Raw(key).c_str(), nullptr, 10);
@@ -937,29 +944,29 @@ void SrUserDataCase(const Case &c) {
             if (r.has_user_page) {
                 const smc::sr_user_data::UserPage &u = r.user;
                 v.SameNum("a_u8", u.a, v.Num("a_u8"));
-                v.SameBytes("name", Bytes(u.name.begin(), u.name.end()), v.Hex("name"));
+                v.SameBytes("ref_code", Bytes(u.ref_code.begin(), u.ref_code.end()), v.Hex("ref_code"));
                 v.SameBytes("b", Bytes(u.b.begin(), u.b.end()), v.Hex("b"));
-                v.SameNum("c_u8", u.c, v.Num("c_u8"));
-                v.SameNum("d_u8", u.d, v.Num("d_u8"));
+                v.SameNum("level_u8", u.level, v.Num("level_u8"));
+                v.SameNum("max_level_u8", u.max_level, v.Num("max_level_u8"));
+                v.Same("exp", std::to_string(u.exp), v.Raw("exp"));
+                v.SameNum("skill_exp_u32", u.skill_exp, v.Num("skill_exp_u32"));
+                v.SameNum("strength_u16", u.strength, v.Num("strength_u16"));
+                v.SameNum("intellect_u16", u.intellect, v.Num("intellect_u16"));
                 v.Same("gold", std::to_string(u.gold), v.Raw("gold"));
-                v.SameNum("e_u32", u.e, v.Num("e_u32"));
-                v.SameNum("f_u16", u.f, v.Num("f_u16"));
-                v.SameNum("g_u16", u.g, v.Num("g_u16"));
-                v.Same("h", std::to_string(u.h), v.Raw("h"));
-                v.SameNum("i_u32", u.i, v.Num("i_u32"));
+                v.SameNum("skill_points_u32", u.skill_points, v.Num("skill_points_u32"));
                 v.SameNum("j_u16", u.j, v.Num("j_u16"));
-                v.SameNum("k_u8", u.k, v.Num("k_u8"));
-                v.SameNum("l_u32", u.l, v.Num("l_u32"));
-                v.SameNum("m_u32", u.m, v.Num("m_u32"));
-                v.SameBytes("n", Bytes(u.n.begin(), u.n.end()), v.Hex("n"));
-                v.SameNum("o_u16", u.o, v.Num("o_u16"));
-                v.SameNum("p_u32", u.p, v.Num("p_u32"));
-                v.SameNum("q_u32", u.q, v.Num("q_u32"));
-                v.SameNum("r_u32", u.r, v.Num("r_u32"));
+                v.SameNum("hwan_count_u8", u.hwan_count, v.Num("hwan_count_u8"));
+                v.SameNum("hp_u32", u.hp, v.Num("hp_u32"));
+                v.SameNum("mp_u32", u.mp, v.Num("mp_u32"));
+                v.SameBytes("region_name", Bytes(u.region_name.begin(), u.region_name.end()), v.Hex("region_name"));
+                v.SameNum("region_u16", u.region, v.Num("region_u16"));
+                v.SameNum("pos_x_bits_u32", FloatBits(u.pos_x), v.Num("pos_x_bits_u32"));
+                v.SameNum("pos_y_bits_u32", FloatBits(u.pos_y), v.Num("pos_y_bits_u32"));
+                v.SameNum("pos_z_bits_u32", FloatBits(u.pos_z), v.Num("pos_z_bits_u32"));
                 v.SameNum("s_u8", u.s, v.Num("s_u8"));
                 v.SameNum("t_u16", u.t, v.Num("t_u16"));
                 v.SameNum("u_u32", u.u, v.Num("u_u32"));
-                v.SameBytes("v", Bytes(u.v.begin(), u.v.end()), v.Hex("v"));
+                v.SameBytes("last_logout", Bytes(u.last_logout.begin(), u.last_logout.end()), v.Hex("last_logout"));
                 v.SameBytes("w", Bytes(u.w.begin(), u.w.end()), v.Hex("w"));
                 v.SameBytes("x", Bytes(u.x.begin(), u.x.end()), v.Hex("x"));
                 v.SameNum("y_u8", u.y, v.Num("y_u8"));
@@ -1102,7 +1109,7 @@ int run_smc_vectors_tests() {
     RunFile("concurrent_user_log.txt", 21, ConcurrentUserLogCase);
     RunFile("sr_user_punishment.txt", 84, SrUserPunishmentCase);
     RunFile("sr_user_log.txt", 241, SrUserLogCase);
-    RunFile("sr_user_data.txt", 475, SrUserDataCase);
+    RunFile("sr_user_data.txt", 476, SrUserDataCase);
     if (check::g_failures == before) std::printf("PASS test_smc_vectors\n");
     return 0;
 }

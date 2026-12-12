@@ -158,3 +158,19 @@ Label: accepted by retail server (the shard on the test server answered; no byte
    reads a `u16` first); each of those needs its own read-out before the item, guild, union, rent and history
    pages can be specified. Their row/column headers are known from the UI strings (item list, character
    items, guild, union, rent) but not the byte layout behind them.
+
+## Page 1 fields matched to a database row (live run 2026-12-12)
+
+The letters are the ones of the receive table above; the code uses the names in brackets. The answer for one character was compared with its `_Char` row. Every non-zero value matches one column:
+
+| Field | Column | Field | Column |
+|---|---|---|---|
+| `name` (ref code) | code name of `RefObjID`, not the character name | `l` / `m` | `HP` / `MP` |
+| `c` / `d` | `CurLevel` / `MaxLevel` | `n` | name of the region |
+| `gold?` (exp) | **`ExpOffset`**; it was read as gold before | `o` | `LatestRegion` |
+| `e` | `SExpOffset` | `p` / `q` / `r` | `PosX` / `PosY` / `PosZ`, as 32-bit floats |
+| `f` / `g` | `Strength` / `Intellect` | `v` | `LastLogout` as text |
+| `h` (gold) | **`RemainGold`** | `i` / `k` | `RemainSkillPoint` / `RemainHwanCount` |
+
+`j` sits where `RemainStatPoint` belongs, but it was 0 in this row. `a`, `b`, `s`, `t`, `u`, `w` to `ac` are not matched: the
+row had only zeros, empty strings or ones to compare.

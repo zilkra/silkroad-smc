@@ -7,6 +7,7 @@
 #include "smc/link.h"
 #include "smc/text_safe.h"
 
+#include <cmath>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -185,32 +186,43 @@ std::shared_ptr<Answer> WaitFor(Link &link, const std::vector<uint16_t> &ops, in
     return state;
 }
 
+// A position as the game stores it. A value that is not a number has no JSON form.
+std::string PosText(float v, bool json) {
+    if (!std::isfinite(v)) return json ? "null" : "?";
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.4f", static_cast<double>(v));
+    return buf;
+}
+
 void PrintUserPage(const UserPage &u, bool json, std::ostream &out) {
     if (json) {
-        out << "\"name\":" << JsonString(u.name) << ",\"a\":" << static_cast<unsigned>(u.a) << ",\"b\":"
-            << JsonString(u.b) << ",\"c\":" << static_cast<unsigned>(u.c) << ",\"d\":"
-            << static_cast<unsigned>(u.d) << ",\"gold\":" << u.gold << ",\"e\":" << u.e << ",\"f\":" << u.f
-            << ",\"g\":" << u.g << ",\"h\":" << u.h << ",\"i\":" << u.i << ",\"j\":" << u.j << ",\"k\":"
-            << static_cast<unsigned>(u.k) << ",\"l\":" << u.l << ",\"m\":" << u.m << ",\"n\":"
-            << JsonString(u.n) << ",\"o\":" << u.o << ",\"p\":" << u.p << ",\"q\":" << u.q << ",\"r\":"
-            << u.r << ",\"s\":" << static_cast<unsigned>(u.s) << ",\"t\":" << u.t << ",\"u\":" << u.u
-            << ",\"v\":" << JsonString(u.v) << ",\"w\":" << JsonString(u.w) << ",\"x\":" << JsonString(u.x)
+        out << "\"refCode\":" << JsonString(u.ref_code) << ",\"level\":" << static_cast<unsigned>(u.level)
+            << ",\"maxLevel\":" << static_cast<unsigned>(u.max_level) << ",\"exp\":" << u.exp << ",\"skillExp\":"
+            << u.skill_exp << ",\"strength\":" << u.strength << ",\"intellect\":" << u.intellect << ",\"gold\":"
+            << u.gold << ",\"skillPoints\":" << u.skill_points << ",\"hwanCount\":"
+            << static_cast<unsigned>(u.hwan_count) << ",\"hp\":" << u.hp << ",\"mp\":" << u.mp << ",\"regionName\":"
+            << JsonString(u.region_name) << ",\"region\":" << u.region << ",\"posX\":" << PosText(u.pos_x, true)
+            << ",\"posY\":" << PosText(u.pos_y, true) << ",\"posZ\":" << PosText(u.pos_z, true) << ",\"lastLogout\":"
+            << JsonString(u.last_logout) << ",\"a\":" << static_cast<unsigned>(u.a) << ",\"b\":" << JsonString(u.b)
+            << ",\"j\":" << u.j << ",\"s\":" << static_cast<unsigned>(u.s) << ",\"t\":" << u.t << ",\"u\":" << u.u
+            << ",\"w\":" << JsonString(u.w) << ",\"x\":" << JsonString(u.x)
             << ",\"y\":" << static_cast<unsigned>(u.y) << ",\"z\":" << static_cast<unsigned>(u.z)
             << ",\"aa\":" << u.aa << ",\"ab\":" << u.ab << ",\"ac\":" << u.ac;
         return;
     }
-    out << "  name: " << SafeText(u.name) << "\n"
-        << "  a/b: " << static_cast<unsigned>(u.a) << " / " << SafeText(u.b) << "\n"
-        << "  c/d: " << static_cast<unsigned>(u.c) << " / " << static_cast<unsigned>(u.d) << "\n"
+    out << "  model: " << SafeText(u.ref_code) << "\n"
+        << "  level: " << static_cast<unsigned>(u.level) << " (highest " << static_cast<unsigned>(u.max_level) << ")\n"
+        << "  exp: " << u.exp << ", skill exp: " << u.skill_exp << ", skill points: " << u.skill_points << "\n"
         << "  gold: " << u.gold << "\n"
-        << "  h: " << u.h << "\n"
-        << "  n: " << SafeText(u.n) << "\n"
-        << "  v/w/x: " << SafeText(u.v) << " / " << SafeText(u.w) << " / " << SafeText(u.x) << "\n"
-        << "  e/f/g/i/j/k/l/m/o/p/q/r/s/t/u/y/z: " << u.e << ' ' << u.f << ' ' << u.g << ' ' << u.i << ' '
-        << u.j << ' ' << static_cast<unsigned>(u.k) << ' ' << u.l << ' ' << u.m << ' ' << u.o << ' ' << u.p
-        << ' ' << u.q << ' ' << u.r << ' ' << static_cast<unsigned>(u.s) << ' ' << u.t << ' ' << u.u << ' '
-        << static_cast<unsigned>(u.y) << ' ' << static_cast<unsigned>(u.z) << "\n"
-        << "  aa/ab/ac: " << u.aa << ' ' << u.ab << ' ' << u.ac << "\n";
+        << "  strength: " << u.strength << ", intellect: " << u.intellect << "\n"
+        << "  hp: " << u.hp << ", mp: " << u.mp << ", hwan count: " << static_cast<unsigned>(u.hwan_count) << "\n"
+        << "  position: " << SafeText(u.region_name) << " (region " << u.region << ") " << PosText(u.pos_x, false) << ' '
+        << PosText(u.pos_y, false) << ' ' << PosText(u.pos_z, false) << "\n"
+        << "  last logout: " << SafeText(u.last_logout) << "\n"
+        << "  unnamed fields a/b/j/s/t/u/w/x/y/z/aa/ab/ac: " << static_cast<unsigned>(u.a) << " / " << SafeText(u.b)
+        << " / " << u.j << " / " << static_cast<unsigned>(u.s) << " / " << u.t << " / " << u.u << " / " << SafeText(u.w)
+        << " / " << SafeText(u.x) << " / " << static_cast<unsigned>(u.y) << " / " << static_cast<unsigned>(u.z) << " / "
+        << u.aa << " / " << u.ab << " / " << u.ac << "\n";
 }
 
 // The retail shard answers a 0x4001 history query with 0x8001 (live check 2026-12-11: `{02 07}` for a serial it does

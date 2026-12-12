@@ -41,7 +41,7 @@ namespace Silkroad.Smc.Plugins.Notice
         public const ushort OpEditAnswer = 0xb209;
 
         /// <summary>The add-article request: <c>[u8 content id][u16 len]subject[u16 len]text</c>. The content id is one byte.</summary>
-        public static Packet BuildAddNotice(byte contentId, string subject, string text)
+        public static Packet BuildAddNotice(byte contentId, string subject, string text, Encoding? encoding = null)
         {
             if (subject == null)
             {
@@ -51,7 +51,7 @@ namespace Silkroad.Smc.Plugins.Notice
             {
                 throw new ArgumentNullException(nameof(text));
             }
-            return BuildAddNotice(contentId, Encoding.UTF8.GetBytes(subject), Encoding.UTF8.GetBytes(text));
+            return BuildAddNotice(contentId, WireText.Encode(subject, encoding, nameof(subject)), WireText.Encode(text, encoding, nameof(text)));
         }
 
         /// <summary>The add-article request with the subject and text as raw bytes.</summary>
@@ -63,7 +63,7 @@ namespace Silkroad.Smc.Plugins.Notice
             };
 
         /// <summary>The edit-article request: <c>[u32 id][u16 len]subject[u16 len]text</c>.</summary>
-        public static Packet BuildEditNotice(uint id, string subject, string text)
+        public static Packet BuildEditNotice(uint id, string subject, string text, Encoding? encoding = null)
         {
             if (subject == null)
             {
@@ -73,7 +73,7 @@ namespace Silkroad.Smc.Plugins.Notice
             {
                 throw new ArgumentNullException(nameof(text));
             }
-            return BuildEditNotice(id, Encoding.UTF8.GetBytes(subject), Encoding.UTF8.GetBytes(text));
+            return BuildEditNotice(id, WireText.Encode(subject, encoding, nameof(subject)), WireText.Encode(text, encoding, nameof(text)));
         }
 
         /// <summary>The edit-article request with the subject and text as raw bytes.</summary>

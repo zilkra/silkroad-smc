@@ -2,6 +2,7 @@
 // the append or read it follows. See src/smc/plugins/sr_user_data.h and docs/plugins/SR_UserData.md.
 #include "smc/plugins/sr_user_data.h"
 
+#include <cstring>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -52,6 +53,12 @@ public:
         if (pos_ + 2 > body_.size()) return false;
         v = static_cast<uint16_t>(body_[pos_] | (body_[pos_ + 1] << 8));
         pos_ += 2;
+        return true;
+    }
+    bool F32(float &v) {
+        uint32_t bits = 0;
+        if (!U32(bits)) return false;
+        std::memcpy(&v, &bits, sizeof(v));
         return true;
     }
     bool U32(uint32_t &v) {
@@ -224,10 +231,10 @@ bool ParsePageData(const silkroad::net::Packet &pkt, PageDataResult &out, std::s
     }
     // FUN_1000ea60 @ :13354-:13408, in the export's read order.
     UserPage &u = out.user;
-    if (!r.U8(u.a) || !r.Str(u.name) || !r.Str(u.b) || !r.U8(u.c) || !r.U8(u.d) || !r.U64(u.gold) ||
-        !r.U32(u.e) || !r.U16(u.f) || !r.U16(u.g) || !r.U64(u.h) || !r.U32(u.i) || !r.U16(u.j) ||
-        !r.U8(u.k) || !r.U32(u.l) || !r.U32(u.m) || !r.Str(u.n) || !r.U16(u.o) || !r.U32(u.p) ||
-        !r.U32(u.q) || !r.U32(u.r) || !r.U8(u.s) || !r.U16(u.t) || !r.U32(u.u) || !r.Str(u.v) ||
+    if (!r.U8(u.a) || !r.Str(u.ref_code) || !r.Str(u.b) || !r.U8(u.level) || !r.U8(u.max_level) || !r.U64(u.exp) ||
+        !r.U32(u.skill_exp) || !r.U16(u.strength) || !r.U16(u.intellect) || !r.U64(u.gold) || !r.U32(u.skill_points) || !r.U16(u.j) ||
+        !r.U8(u.hwan_count) || !r.U32(u.hp) || !r.U32(u.mp) || !r.Str(u.region_name) || !r.U16(u.region) || !r.F32(u.pos_x) ||
+        !r.F32(u.pos_y) || !r.F32(u.pos_z) || !r.U8(u.s) || !r.U16(u.t) || !r.U32(u.u) || !r.Str(u.last_logout) ||
         !r.Str(u.w) || !r.Str(u.x) || !r.U8(u.y) || !r.U8(u.z) || !r.U32(u.aa) || !r.U32(u.ab) ||
         !r.U32(u.ac)) {
         why = "truncated page-1 field";

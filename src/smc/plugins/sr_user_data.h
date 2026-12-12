@@ -94,34 +94,34 @@ silkroad::net::Packet BuildTwoKeyRefresh(uint16_t inner_opcode, uint8_t first, u
 
 // ---- answers ------------------------------------------------------------------------------------
 
-// The user/character page (0x8002 page 1), read field by field by FUN_1000ea60 (:13354-:13408). The
-// field names are the inventory's a..ac; only `name`, the strings and the two 8-byte values (printed
-// with %I64d at :13423 and :13432) carry a known meaning.
+// The user/character page (0x8002 page 1), read field by field by FUN_1000ea60 (:13354-:13408). The fields with a name
+// were matched to one `_Char` row in a live run (2026-12-12, SR_UserData.md); the others were zero or empty there and
+// keep the letters of the read order.
 struct UserPage {
     uint8_t a = 0;
-    std::string name;
+    std::string ref_code;          // code name of the character model (CHAR_EU_MAN_PRIEST), not the character name
     std::string b;
-    uint8_t c = 0;
-    uint8_t d = 0;
-    uint64_t gold = 0;      // :13362, eight bytes, printed %I64d :13423
-    uint32_t e = 0;
-    uint16_t f = 0;
-    uint16_t g = 0;
-    uint64_t h = 0;         // :13370, eight bytes, printed %I64d :13432
-    uint32_t i = 0;
+    uint8_t level = 0;             // CurLevel
+    uint8_t max_level = 0;         // MaxLevel
+    uint64_t exp = 0;              // ExpOffset; :13362, printed %I64d :13423
+    uint32_t skill_exp = 0;        // SExpOffset
+    uint16_t strength = 0;
+    uint16_t intellect = 0;
+    uint64_t gold = 0;             // RemainGold; :13370, printed %I64d :13432
+    uint32_t skill_points = 0;     // RemainSkillPoint
     uint16_t j = 0;
-    uint8_t k = 0;
-    uint32_t l = 0;
-    uint32_t m = 0;
-    std::string n;
-    uint16_t o = 0;
-    uint32_t p = 0;
-    uint32_t q = 0;
-    uint32_t r = 0;
+    uint8_t hwan_count = 0;        // RemainHwanCount
+    uint32_t hp = 0;
+    uint32_t mp = 0;
+    std::string region_name;
+    uint16_t region = 0;           // LatestRegion
+    float pos_x = 0;
+    float pos_y = 0;
+    float pos_z = 0;
     uint8_t s = 0;
     uint16_t t = 0;
     uint32_t u = 0;
-    std::string v;
+    std::string last_logout;       // LastLogout as text
     std::string w;
     std::string x;
     uint8_t y = 0;

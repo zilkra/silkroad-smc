@@ -24,12 +24,13 @@ Namespace: `Silkroad.Smc.Plugins.Foo`. No game build in a name. Do not add a pro
   `TryParseXxx(Packet, out Result? result, out string? error)` with `[NotNullWhen]` attributes.
 - A builder that refuses its input (the C++ one returns opcode 0) returns `new Packet()`.
 - Decode with the internal `BodyReader` (`TryU8/U16/U32/TryBytes/TryString`) and encode with `BodyWriter`. Text that
-  is raw on the wire stays `byte[]`.
+  is raw on the wire stays `byte[]`. A builder that takes `string` also takes `Encoding? encoding = null` and goes
+  through `WireText.Encode`, so text outside ASCII is never sent in a guessed encoding.
 - Every check the C++ codec makes (opcode, truncation, trailing bytes, limits) is made in the same order with
   the same outcome. If the C++ ignores trailing bytes, so does the port.
 - No static state, nullable enabled, XML docs on every public type and member, no logging.
 - Keep the codec free of any connection. A plugin that needs the session gets a small class later
-  that calls `SmcSession.RequestAsync(request, answerOpcode, ct)` or `SendToShardAsync`; do that only when asked.
+  that calls `SmcSession.RequestAsync`, `RequestFromShardAsync` or `RequestMassiveAsync`; do that only when asked.
 
 ## Vectors
 

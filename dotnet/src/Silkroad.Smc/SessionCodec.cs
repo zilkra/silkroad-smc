@@ -43,6 +43,8 @@ namespace Silkroad.Smc
         /// <summary>Concurrent-user answer.</summary>
         public const ushort OpUserPoll = 0xb204;
 
+        private const int MassivePartBytes = 4090;   // the size the retail servers use
+
         /// <summary>Relay of a message to a shard's module: [u16 target body id][u16 inner opcode][inner payload].</summary>
         public const ushort OpShardRelay = 0x7203;
 
@@ -284,6 +286,38 @@ namespace Silkroad.Smc
             poll = new UserPoll(b0, total, second, third, shards);
             error = null;
             return true;
+        }
+
+        /// <summary>
+        /// The 0x600D frames of a multi-part ("massive") message: an announce <c>[01][u16 parts][u16 inner opcode]</c>, then one
+        /// frame <c>[00][up to 4090 bytes]</c> per part. An empty body gives the announce alone; more than 65535 parts give no
+        /// frames at all.
+        /// </summary>
+        public static IReadOnlyList<Packet> BuildMassiveFrames(Packet inner)
+        {
+            if (inner == null)
+            {
+                throw new ArgumentNullException(nameof(inner));
+            }
+            List<Packet> frames = new List<Packet>();
+            int size = inner.Body.Length;
+            int parts = (size + MassivePartBytes - 1) / MassivePartBytes;
+            if (parts > 0xffff)
+            {
+                return frames;
+            }
+            frames.Add(new Packet
+            {
+                Opcode = Multipart.Opcode,
+                Body = new BodyWriter().U8(1).U16((ushort)parts).U16(inner.Opcode).ToArray()
+            });
+            for (int start = 0; start < size; start += MassivePartBytes)
+            {
+                BodyWriter part = new BodyWriter().U8(0);
+                part.Bytes(new ReadOnlySpan<byte>(inner.Body, start, Math.Min(MassivePartBytes, size - start)));
+                frames.Add(new Packet { Opcode = Multipart.Opcode, Body = part.ToArray() });
+            }
+            return frames;
         }
     }
 }

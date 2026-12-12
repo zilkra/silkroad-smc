@@ -17,7 +17,7 @@ namespace Silkroad.Smc.Tests
         [Fact]
         public void TheFileHoldsAllItsCases()
         {
-            Assert.True(VectorFile.Load(File).Count >= 475);
+            Assert.True(VectorFile.Load(File).Count >= 476);
         }
 
         [Theory]
@@ -81,29 +81,29 @@ namespace Silkroad.Smc.Tests
                         {
                             UserPage user = page.User;
                             Assert.Equal(c.Num("a_u8"), (uint)user.A);
-                            Assert.Equal(c.Bytes("name"), user.Name);
+                            Assert.Equal(c.Bytes("ref_code"), user.RefCode);
                             Assert.Equal(c.Bytes("b"), user.B);
-                            Assert.Equal(c.Num("c_u8"), (uint)user.C);
-                            Assert.Equal(c.Num("d_u8"), (uint)user.D);
+                            Assert.Equal(c.Num("level_u8"), (uint)user.Level);
+                            Assert.Equal(c.Num("max_level_u8"), (uint)user.MaxLevel);
+                            Assert.Equal(U64(c, "exp"), user.Exp);
+                            Assert.Equal(c.Num("skill_exp_u32"), user.SkillExp);
+                            Assert.Equal(c.Num("strength_u16"), (uint)user.Strength);
+                            Assert.Equal(c.Num("intellect_u16"), (uint)user.Intellect);
                             Assert.Equal(U64(c, "gold"), user.Gold);
-                            Assert.Equal(c.Num("e_u32"), user.E);
-                            Assert.Equal(c.Num("f_u16"), (uint)user.F);
-                            Assert.Equal(c.Num("g_u16"), (uint)user.G);
-                            Assert.Equal(U64(c, "h"), user.H);
-                            Assert.Equal(c.Num("i_u32"), user.I);
+                            Assert.Equal(c.Num("skill_points_u32"), user.SkillPoints);
                             Assert.Equal(c.Num("j_u16"), (uint)user.J);
-                            Assert.Equal(c.Num("k_u8"), (uint)user.K);
-                            Assert.Equal(c.Num("l_u32"), user.L);
-                            Assert.Equal(c.Num("m_u32"), user.M);
-                            Assert.Equal(c.Bytes("n"), user.N);
-                            Assert.Equal(c.Num("o_u16"), (uint)user.O);
-                            Assert.Equal(c.Num("p_u32"), user.P);
-                            Assert.Equal(c.Num("q_u32"), user.Q);
-                            Assert.Equal(c.Num("r_u32"), user.R);
+                            Assert.Equal(c.Num("hwan_count_u8"), (uint)user.HwanCount);
+                            Assert.Equal(c.Num("hp_u32"), user.Hp);
+                            Assert.Equal(c.Num("mp_u32"), user.Mp);
+                            Assert.Equal(c.Bytes("region_name"), user.RegionName);
+                            Assert.Equal(c.Num("region_u16"), (uint)user.Region);
+                            Assert.Equal(c.Num("pos_x_bits_u32"), unchecked((uint)BitConverter.SingleToInt32Bits(user.PosX)));
+                            Assert.Equal(c.Num("pos_y_bits_u32"), unchecked((uint)BitConverter.SingleToInt32Bits(user.PosY)));
+                            Assert.Equal(c.Num("pos_z_bits_u32"), unchecked((uint)BitConverter.SingleToInt32Bits(user.PosZ)));
                             Assert.Equal(c.Num("s_u8"), (uint)user.S);
                             Assert.Equal(c.Num("t_u16"), (uint)user.T);
                             Assert.Equal(c.Num("u_u32"), user.U);
-                            Assert.Equal(c.Bytes("v"), user.V);
+                            Assert.Equal(c.Bytes("last_logout"), user.LastLogout);
                             Assert.Equal(c.Bytes("w"), user.W);
                             Assert.Equal(c.Bytes("x"), user.X);
                             Assert.Equal(c.Num("y_u8"), (uint)user.Y);

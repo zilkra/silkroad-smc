@@ -21,19 +21,21 @@ namespace Silkroad.Smc.Plugins.SrNotice
         public const int MaxNoticeBytes = 200;
 
         /// <summary>
-        /// The 0x4004 send-notice request: the notice text as <c>[u16 len][text]</c>. The text is sent as UTF-8.
+        /// The 0x4004 send-notice request: the notice text as <c>[u16 len][text]</c>. Players
+        /// see the text decoded with the code page of their own Windows, so text outside ASCII needs <paramref name="encoding"/>
+        /// (for example code page 1254 for Turkish players); without it an <see cref="ArgumentException"/> is thrown.
         /// The caller wraps the packet in the shard relay envelope; the notice limit belongs to the console, not to
         /// the codec, so it is not enforced here.
         /// CAPTURE_GATED: whether the export sends the text raw or after a transformation is unproven; raw text is the
         /// best-supported reading.
         /// </summary>
-        public static Packet BuildSendNotice(string text)
+        public static Packet BuildSendNotice(string text, Encoding? encoding = null)
         {
             if (text == null)
             {
                 throw new ArgumentNullException(nameof(text));
             }
-            return BuildSendNotice(Encoding.UTF8.GetBytes(text));
+            return BuildSendNotice(WireText.Encode(text, encoding, nameof(text)));
         }
 
         /// <summary>The send-notice request with the text as raw bytes.</summary>

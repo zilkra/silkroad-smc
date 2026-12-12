@@ -65,7 +65,7 @@ namespace Silkroad.Smc.Plugins.SrUserLog
         /// The inner 0x400B cash-log query: three <c>[u16 len]</c> strings and nothing else. The UI control
         /// that feeds each string is not visible in the export (CAPTURE_GATED).
         /// </summary>
-        public static Packet BuildCashLogQuery(string text1, string text2, string text3)
+        public static Packet BuildCashLogQuery(string text1, string text2, string text3, Encoding? encoding = null)
         {
             if (text1 == null)
             {
@@ -79,8 +79,8 @@ namespace Silkroad.Smc.Plugins.SrUserLog
             {
                 throw new ArgumentNullException(nameof(text3));
             }
-            return BuildCashLogQuery(Encoding.UTF8.GetBytes(text1), Encoding.UTF8.GetBytes(text2),
-                Encoding.UTF8.GetBytes(text3));
+            return BuildCashLogQuery(WireText.Encode(text1, encoding, nameof(text1)), WireText.Encode(text2, encoding, nameof(text2)),
+                WireText.Encode(text3, encoding, nameof(text3)));
         }
 
         /// <summary>The cash-log query with the three strings as raw bytes.</summary>
@@ -128,7 +128,7 @@ namespace Silkroad.Smc.Plugins.SrUserLog
         /// The inner 0x4018 server-event-log query: <c>[u32 cursor][u32 event id][u8]</c> then the from and
         /// to date strings.
         /// </summary>
-        public static Packet BuildServerEventLogQuery(uint field1, uint field2, byte field3, string text1, string text2)
+        public static Packet BuildServerEventLogQuery(uint field1, uint field2, byte field3, string text1, string text2, Encoding? encoding = null)
         {
             if (text1 == null)
             {
@@ -138,8 +138,8 @@ namespace Silkroad.Smc.Plugins.SrUserLog
             {
                 throw new ArgumentNullException(nameof(text2));
             }
-            return BuildServerEventLogQuery(field1, field2, field3, Encoding.UTF8.GetBytes(text1),
-                Encoding.UTF8.GetBytes(text2));
+            return BuildServerEventLogQuery(field1, field2, field3, WireText.Encode(text1, encoding, nameof(text1)),
+                WireText.Encode(text2, encoding, nameof(text2)));
         }
 
         /// <summary>The server-event-log query with the two strings as raw bytes.</summary>
@@ -156,7 +156,7 @@ namespace Silkroad.Smc.Plugins.SrUserLog
         }
 
         /// <summary>The inner 0x400E siege-log query: <c>[u32 fortress][u8 category]</c> then the two date strings.</summary>
-        public static Packet BuildSiegeLogQuery(uint fortressId, byte category, string from, string to)
+        public static Packet BuildSiegeLogQuery(uint fortressId, byte category, string from, string to, Encoding? encoding = null)
         {
             if (from == null)
             {
@@ -166,7 +166,7 @@ namespace Silkroad.Smc.Plugins.SrUserLog
             {
                 throw new ArgumentNullException(nameof(to));
             }
-            return BuildSiegeLogQuery(fortressId, category, Encoding.UTF8.GetBytes(from), Encoding.UTF8.GetBytes(to));
+            return BuildSiegeLogQuery(fortressId, category, WireText.Encode(from, encoding, nameof(from)), WireText.Encode(to, encoding, nameof(to)));
         }
 
         /// <summary>The siege-log query with the two strings as raw bytes.</summary>
@@ -182,7 +182,7 @@ namespace Silkroad.Smc.Plugins.SrUserLog
         }
 
         /// <summary>The direct 0x7404 SM log query: <c>[u16 len]user id</c>, a category byte, then two date strings.</summary>
-        public static Packet BuildSmLogQuery(string userId, byte category, string begin, string end)
+        public static Packet BuildSmLogQuery(string userId, byte category, string begin, string end, Encoding? encoding = null)
         {
             if (userId == null)
             {
@@ -196,8 +196,8 @@ namespace Silkroad.Smc.Plugins.SrUserLog
             {
                 throw new ArgumentNullException(nameof(end));
             }
-            return BuildSmLogQuery(Encoding.UTF8.GetBytes(userId), category, Encoding.UTF8.GetBytes(begin),
-                Encoding.UTF8.GetBytes(end));
+            return BuildSmLogQuery(WireText.Encode(userId, encoding, nameof(userId)), category, WireText.Encode(begin, encoding, nameof(begin)),
+                WireText.Encode(end, encoding, nameof(end)));
         }
 
         /// <summary>The SM log query with the three strings as raw bytes.</summary>

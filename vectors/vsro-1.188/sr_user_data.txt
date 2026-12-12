@@ -25,11 +25,13 @@
 #   A string over 65535 bytes gives an empty packet (result = refused).
 # kind = page_data      direction = s2c, opcode_u16, body, result; for failed pages result_u8 = 02,
 #                       failed = 1, error_u8; otherwise result_u8, failed = 0, page_u8,
-#                       has_user_page (1 for page 1) and, for page 1: a_u8, name, b, c_u8, d_u8,
-#                       gold, h (decimal u64), e_u32, f_u16, g_u16, i_u32, j_u16, k_u8, l_u32, m_u32,
-#                       n, o_u16, p_u32, q_u32, r_u32, s_u8, t_u16, u_u32, v, w, x, y_u8, z_u8,
-#                       aa_u32, ab_u32, ac_u32. Every other page keeps payload (raw bytes) and no
-#                       user page. Bytes after page 1 are ignored.
+#                       has_user_page (1 for page 1) and, for page 1: a_u8, ref_code, b,
+#                       level_u8, max_level_u8, exp (decimal u64), skill_exp_u32, strength_u16,
+#                       intellect_u16, gold (decimal u64), skill_points_u32, j_u16, hwan_count_u8,
+#                       hp_u32, mp_u32, region_name, region_u16, pos_x_bits_u32, pos_y_bits_u32,
+#                       pos_z_bits_u32 (the bits of 32-bit floats), s_u8, t_u16, u_u32, last_logout,
+#                       w, x, y_u8, z_u8, aa_u32, ab_u32, ac_u32, in this order on the wire.
+#                       Every other page keeps payload (raw bytes) and no user page. Bytes after page 1 are ignored.
 # kind = nick_page      direction = s2c, opcode_u16, body, result; for ok result_u8, failed,
 #                       error_u8, flag_u8, shard_u16, entries (decimal), and per entry N: rN_name,
 #                       rN_nick (the first 128 and next 64 record bytes up to a zero). result 2 reads
@@ -274,29 +276,29 @@ error_u8 = 00
 page_u8 = 01
 has_user_page = 1
 a_u8 = 09
-name = 4865726f
+ref_code = 4865726f
 b = 4555
-c_u8 = 02
-d_u8 = 03
-gold = 1000
-h = 2000
-e_u32 = 00000004
-f_u16 = 0005
-g_u16 = 0006
-i_u32 = 00000007
+level_u8 = 02
+max_level_u8 = 03
+exp = 1000
+gold = 2000
+skill_exp_u32 = 00000004
+strength_u16 = 0005
+intellect_u16 = 0006
+skill_points_u32 = 00000007
 j_u16 = 0008
-k_u8 = 0a
-l_u32 = 0000000b
-m_u32 = 0000000c
-n = 6e2d74657874
-o_u16 = 000d
-p_u32 = 0000000e
-q_u32 = 0000000f
-r_u32 = 00000010
+hwan_count_u8 = 0a
+hp_u32 = 0000000b
+mp_u32 = 0000000c
+region_name = 6e2d74657874
+region_u16 = 000d
+pos_x_bits_u32 = 0000000e
+pos_y_bits_u32 = 0000000f
+pos_z_bits_u32 = 00000010
 s_u8 = 11
 t_u16 = 0012
 u_u32 = 00000013
-v = 76
+last_logout = 76
 w = 77
 x = 78
 y_u8 = 14
@@ -319,29 +321,29 @@ error_u8 = 00
 page_u8 = 01
 has_user_page = 1
 a_u8 = 09
-name = 4865726f
+ref_code = 4865726f
 b = 4555
-c_u8 = 02
-d_u8 = 03
-gold = 1000
-h = 2000
-e_u32 = 00000004
-f_u16 = 0005
-g_u16 = 0006
-i_u32 = 00000007
+level_u8 = 02
+max_level_u8 = 03
+exp = 1000
+gold = 2000
+skill_exp_u32 = 00000004
+strength_u16 = 0005
+intellect_u16 = 0006
+skill_points_u32 = 00000007
 j_u16 = 0008
-k_u8 = 0a
-l_u32 = 0000000b
-m_u32 = 0000000c
-n = 6e2d74657874
-o_u16 = 000d
-p_u32 = 0000000e
-q_u32 = 0000000f
-r_u32 = 00000010
+hwan_count_u8 = 0a
+hp_u32 = 0000000b
+mp_u32 = 0000000c
+region_name = 6e2d74657874
+region_u16 = 000d
+pos_x_bits_u32 = 0000000e
+pos_y_bits_u32 = 0000000f
+pos_z_bits_u32 = 00000010
 s_u8 = 11
 t_u16 = 0012
 u_u32 = 00000013
-v = 76
+last_logout = 76
 w = 77
 x = 78
 y_u8 = 14
@@ -1264,6 +1266,51 @@ direction = s2c
 opcode_u16 = 8008
 body = 01010904004865726f020045550203e8030000000000000400000005000600d0070000000000000700000008000a0b0000000c00000006006e2d746578740d000e0000000f00000010000000111200130000000100760100770100781415160000001700000018000000
 result = refused
+end
+
+case page_data_page1_character
+kind = page_data
+direction = s2c
+opcode_u16 = 8002
+body = 0101001200434841525f45555f4d414e5f50524945535400004646c03b47030000000019010000e20b581000127a0000000000aac2000000000239d60100c18602000b00546f776e5f4b686f74616e875b0000714400d0734300e0db44000000000000001200323032362d31322d31312032333a33323a30000000000001000000000000000000000000
+result = ok
+result_u8 = 01
+failed = 0
+error_u8 = 00
+page_u8 = 01
+has_user_page = 1
+a_u8 = 00
+ref_code = 434841525f45555f4d414e5f505249455354
+b = -
+level_u8 = 46
+max_level_u8 = 46
+exp = 55000000
+skill_exp_u32 = 00000119
+strength_u16 = 0be2
+intellect_u16 = 1058
+gold = 8000000
+skill_points_u32 = 0000c2aa
+j_u16 = 0000
+hwan_count_u8 = 02
+hp_u32 = 0001d639
+mp_u32 = 000286c1
+region_name = 546f776e5f4b686f74616e
+region_u16 = 5b87
+pos_x_bits_u32 = 44710000
+pos_y_bits_u32 = 4373d000
+pos_z_bits_u32 = 44dbe000
+s_u8 = 00
+t_u16 = 0000
+u_u32 = 00000000
+last_logout = 323032362d31322d31312032333a33323a30
+w = -
+x = -
+y_u8 = 00
+z_u8 = 01
+aa_u32 = 00000000
+ab_u32 = 00000000
+ac_u32 = 00000000
+payload = -
 end
 
 case nick_page_two

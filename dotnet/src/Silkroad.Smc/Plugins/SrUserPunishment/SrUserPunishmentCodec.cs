@@ -13,7 +13,7 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
     /// <c>vectors/&lt;game build&gt;/sr_user_punishment.txt</c> pin every message.
     /// <para>
     /// The register/update request is an inner 0x7408 message; retail sends it as 0x600D framing, so the caller
-    /// wraps it with <see cref="MassiveFrames"/>. The two queries are plain single frames.
+    /// sends it with <see cref="SmcSession.RequestMassiveAsync"/> (or builds the frames with <see cref="MassiveFrames"/>). The two queries are plain single frames.
     /// </para>
     /// </summary>
     public static class SrUserPunishmentCodec
@@ -64,8 +64,6 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
         public const int MaxUserIdBytes = 0x80;
 
         private const int DateBytes = 16;
-        private const int MassiveChunk = 4090;
-        private const ushort OpMassiveFrame = 0x600d;
 
         /// <summary>
         /// The inner 0x7408 register/update request:
@@ -113,41 +111,17 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
         /// </summary>
         public static IReadOnlyList<Packet> MassiveFrames(Packet inner)
         {
-            if (inner == null)
-            {
-                throw new ArgumentNullException(nameof(inner));
-            }
-            List<Packet> frames = new List<Packet>();
-            int size = inner.Body.Length;
-            int chunks = size == 0 ? 0 : (size + MassiveChunk - 1) / MassiveChunk;
-            if (chunks > 0xffff)
-            {
-                return frames;
-            }
-            frames.Add(new Packet
-            {
-                Opcode = OpMassiveFrame,
-                Body = new BodyWriter().U8(1).U16((ushort)chunks).U16(inner.Opcode).ToArray()
-            });
-            for (int i = 0; i < chunks; i++)
-            {
-                int start = i * MassiveChunk;
-                int length = Math.Min(MassiveChunk, size - start);
-                BodyWriter data = new BodyWriter().U8(0);
-                data.Bytes(new ReadOnlySpan<byte>(inner.Body, start, length));
-                frames.Add(new Packet { Opcode = OpMassiveFrame, Body = data.ToArray() });
-            }
-            return frames;
+            return SessionCodec.BuildMassiveFrames(inner);
         }
 
         /// <summary>The 0x7407 punishment query: one <c>[u16 len]</c> user id. A user id over 65535 bytes gives an empty packet.</summary>
-        public static Packet BuildPunishmentQuery(string userId)
+        public static Packet BuildPunishmentQuery(string userId, Encoding? encoding = null)
         {
             if (userId == null)
             {
                 throw new ArgumentNullException(nameof(userId));
             }
-            return BuildPunishmentQuery(Encoding.UTF8.GetBytes(userId));
+            return BuildPunishmentQuery(WireText.Encode(userId, encoding, nameof(userId)));
         }
 
         /// <summary>The punishment query with the user id as raw bytes.</summary>
@@ -166,13 +140,13 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
         /// The 0x7405 user-list query: <c>[u8 flag][u16 len]query</c>. CAPTURE_GATED: the leading byte's meaning and
         /// value are not visible in the export. A query over 65535 bytes gives an empty packet.
         /// </summary>
-        public static Packet BuildUserListQuery(byte flag, string query)
+        public static Packet BuildUserListQuery(byte flag, string query, Encoding? encoding = null)
         {
             if (query == null)
             {
                 throw new ArgumentNullException(nameof(query));
             }
-            return BuildUserListQuery(flag, Encoding.UTF8.GetBytes(query));
+            return BuildUserListQuery(flag, WireText.Encode(query, encoding, nameof(query)));
         }
 
         /// <summary>The user-list query with the query as raw bytes.</summary>

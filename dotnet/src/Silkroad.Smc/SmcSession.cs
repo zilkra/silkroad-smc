@@ -46,6 +46,7 @@ namespace Silkroad.Smc
         private readonly Dictionary<ushort, Action<Packet>> _handlers = new Dictionary<ushort, Action<Packet>>();
         private readonly Dictionary<ushort, Packet> _unhandled = new Dictionary<ushort, Packet>();
         private readonly Dictionary<ushort, TaskCompletionSource<Packet>> _pending = new Dictionary<ushort, TaskCompletionSource<Packet>>();
+        private readonly Dictionary<ushort, (ushort Body, ushort Inner)> _relays = new Dictionary<ushort, (ushort Body, ushort Inner)>();   // the pending requests that went through a relay
         private readonly ConcurrentDictionary<ushort, SemaphoreSlim> _gates = new ConcurrentDictionary<ushort, SemaphoreSlim>();
 
         private bool _secured;                      // frames are stamped with the negotiated count and crc (under _sendLock)
@@ -199,15 +200,7 @@ namespace Silkroad.Smc
         /// </summary>
         public async Task SendToShardAsync(ushort shardBodyId, Packet inner, CancellationToken cancellationToken = default)
         {
-            if (inner == null)
-            {
-                throw new ArgumentNullException(nameof(inner));
-            }
-            Packet relay = new Packet
-            {
-                Opcode = SessionCodec.OpShardRelay,
-                Body = new BodyWriter().U16(shardBodyId).U16(inner.Opcode).Bytes(inner.Body).ToArray()
-            };
+            Packet relay = BuildRelay(shardBodyId, inner);
             if (!await Task.Run(() => SendFrame(relay, false), cancellationToken).ConfigureAwait(false))
             {
                 throw new IOException("The packet was not sent: the connection is closed or the body is too long.");
@@ -226,6 +219,43 @@ namespace Silkroad.Smc
         public async Task<Packet> RequestAsync(Packet request, ushort answerOpcode, CancellationToken cancellationToken = default)
         {
             Task<Packet> answer = await BeginRequestAsync(request, answerOpcode, true, cancellationToken).ConfigureAwait(false);
+            return await answer.ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Sends <paramref name="inner"/> to the module with the ServerBody id <paramref name="shardBodyId"/> (see
+        /// <see cref="SendToShardAsync"/>) and waits for its answer, which has the opcode <paramref name="answerOpcode"/>. Waiting,
+        /// timeouts and late answers work as in <see cref="RequestAsync"/>. Throws <see cref="ShardRelayException"/> at once when
+        /// the GlobalManager reports that it cannot reach that module.
+        /// </summary>
+        public async Task<Packet> RequestFromShardAsync(ushort shardBodyId, Packet inner, ushort answerOpcode, CancellationToken cancellationToken = default)
+        {
+            Packet relay = BuildRelay(shardBodyId, inner);
+            Task<Packet> answer = await BeginRequestAsync(() => SendFrame(relay, false), answerOpcode, cancellationToken, (shardBodyId, inner.Opcode)).ConfigureAwait(false);
+            return await answer.ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Sends <paramref name="inner"/> as a multi-part ("massive", 0x600D) message. No other message goes out between its
+        /// parts. Throws <see cref="IOException"/> when the link is gone.
+        /// </summary>
+        public async Task SendMassiveAsync(Packet inner, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<Packet> frames = BuildMassive(inner);
+            if (!await Task.Run(() => SendFrames(frames), cancellationToken).ConfigureAwait(false))
+            {
+                throw new IOException("The message was not sent: the connection is closed.");
+            }
+        }
+
+        /// <summary>
+        /// Sends <paramref name="inner"/> as a multi-part message and waits for the message with
+        /// <paramref name="answerOpcode"/>, as <see cref="RequestAsync"/> does. A punishment (0x7408) is sent this way.
+        /// </summary>
+        public async Task<Packet> RequestMassiveAsync(Packet inner, ushort answerOpcode, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<Packet> frames = BuildMassive(inner);
+            Task<Packet> answer = await BeginRequestAsync(() => SendFrames(frames), answerOpcode, cancellationToken).ConfigureAwait(false);
             return await answer.ConfigureAwait(false);
         }
 
@@ -333,6 +363,54 @@ namespace Silkroad.Smc
             }
         }
 
+        private bool SendFrames(IReadOnlyList<Packet> frames)
+        {
+            lock (_sendLock)
+            {
+                foreach (Packet frame in frames)
+                {
+                    if (!SendFrame(frame, true))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+
+        private static Packet BuildRelay(ushort shardBodyId, Packet inner)
+        {
+            CheckBuilt(inner, nameof(inner));
+            return new Packet
+            {
+                Opcode = SessionCodec.OpShardRelay,
+                Body = new BodyWriter().U16(shardBodyId).U16(inner.Opcode).Bytes(inner.Body).ToArray()
+            };
+        }
+
+        private static IReadOnlyList<Packet> BuildMassive(Packet inner)
+        {
+            CheckBuilt(inner, nameof(inner));
+            IReadOnlyList<Packet> frames = SessionCodec.BuildMassiveFrames(inner);
+            if (frames.Count == 0)
+            {
+                throw new ArgumentException("The message is too long.", nameof(inner));
+            }
+            return frames;
+        }
+
+        private static void CheckBuilt(Packet packet, string parameter)
+        {
+            if (packet == null)
+            {
+                throw new ArgumentNullException(parameter);
+            }
+            if (packet.Opcode == 0)
+            {
+                throw new ArgumentException("The message is an empty packet (a builder refused its input).", parameter);
+            }
+        }
+
         private void MaybeKeepAlive()
         {
             TimeSpan idle = _options.KeepAliveIdle;
@@ -350,16 +428,14 @@ namespace Silkroad.Smc
 
         // Takes the gate of the answer opcode, registers the waiter and sends. The returned task completes with the
         // answer; it releases the gate when it finishes.
-        private async Task<Task<Packet>> BeginRequestAsync(Packet request, ushort answerOpcode, bool markIdle, CancellationToken ct)
+        private Task<Task<Packet>> BeginRequestAsync(Packet request, ushort answerOpcode, bool markIdle, CancellationToken ct)
         {
-            if (request == null)
-            {
-                throw new ArgumentNullException(nameof(request));
-            }
-            if (request.Opcode == 0)
-            {
-                throw new ArgumentException("The request is an empty packet (a builder refused its input).", nameof(request));
-            }
+            CheckBuilt(request, nameof(request));
+            return BeginRequestAsync(() => SendFrame(request, markIdle), answerOpcode, ct);
+        }
+
+        private async Task<Task<Packet>> BeginRequestAsync(Func<bool> send, ushort answerOpcode, CancellationToken ct, (ushort Body, ushort Inner)? relay = null)
+        {
             SemaphoreSlim gate = _gates.GetOrAdd(answerOpcode, _ => new SemaphoreSlim(1, 1));
             await gate.WaitAsync(ct).ConfigureAwait(false);
             TaskCompletionSource<Packet> waiter = new TaskCompletionSource<Packet>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -372,8 +448,12 @@ namespace Silkroad.Smc
                         throw new IOException("The connection to the GlobalManager is closed.");
                     }
                     _pending[answerOpcode] = waiter;
+                    if (relay != null)
+                    {
+                        _relays[answerOpcode] = relay.Value;
+                    }
                 }
-                if (!await Task.Run(() => SendFrame(request, markIdle), ct).ConfigureAwait(false))
+                if (!await Task.Run(send, ct).ConfigureAwait(false))
                 {
                     throw new IOException("The request was not sent: the connection is closed or the body is too long.");
                 }
@@ -421,6 +501,7 @@ namespace Silkroad.Smc
                 if (_pending.TryGetValue(answerOpcode, out TaskCompletionSource<Packet>? current) && current == waiter)
                 {
                     _pending.Remove(answerOpcode);
+                    _relays.Remove(answerOpcode);
                 }
             }
         }
@@ -674,9 +755,15 @@ namespace Silkroad.Smc
             Action<Packet>? handler = null;
             lock (_stateLock)
             {
+                if (TryTakeFailedRelay(packet, out TaskCompletionSource<Packet>? failed, out ShardRelayException? failure))
+                {
+                    failed.TrySetException(failure);
+                    return;
+                }
                 if (_pending.TryGetValue(packet.Opcode, out waiter))
                 {
                     _pending.Remove(packet.Opcode);
+                    _relays.Remove(packet.Opcode);
                 }
                 else if (!_handlers.TryGetValue(packet.Opcode, out handler))
                 {
@@ -698,6 +785,31 @@ namespace Silkroad.Smc
                     // A handler must not stop the session.
                 }
             }
+        }
+
+        // 0xB203 {02, u16 body id, u16 inner opcode}: ends the request that was relayed to that body, if one waits. Under _stateLock.
+        private bool TryTakeFailedRelay(Packet packet, [NotNullWhen(true)] out TaskCompletionSource<Packet>? waiter, [NotNullWhen(true)] out ShardRelayException? failure)
+        {
+            waiter = null;
+            failure = null;
+            if (packet.Opcode != SessionCodec.OpShardReply || packet.Body.Length < 5 || packet.Body[0] != 0x02)
+            {
+                return false;
+            }
+            ushort body = (ushort)(packet.Body[1] | (packet.Body[2] << 8));
+            ushort inner = (ushort)(packet.Body[3] | (packet.Body[4] << 8));
+            foreach (KeyValuePair<ushort, (ushort Body, ushort Inner)> relay in _relays)
+            {
+                if (relay.Value.Body == body && relay.Value.Inner == inner && _pending.TryGetValue(relay.Key, out waiter))
+                {
+                    _pending.Remove(relay.Key);
+                    _relays.Remove(relay.Key);
+                    failure = new ShardRelayException(body, inner);
+                    return true;
+                }
+            }
+            waiter = null;
+            return false;
         }
 
         // The login runs inside the reader: the peer's ident (GlobalManager) is answered with the login request, and the
@@ -772,6 +884,7 @@ namespace Silkroad.Smc
             {
                 waiters = new List<TaskCompletionSource<Packet>>(_pending.Values);
                 _pending.Clear();
+                _relays.Clear();
                 loginWaiting = _loginDone != null;
             }
             foreach (TaskCompletionSource<Packet> waiter in waiters)

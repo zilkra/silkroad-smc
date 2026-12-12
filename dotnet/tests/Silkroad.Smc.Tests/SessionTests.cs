@@ -414,6 +414,83 @@ namespace Silkroad.Smc.Tests
         }
 
         [Fact]
+        public async Task ARequestToAShardReturnsTheModulesAnswer()
+        {
+            using (Rig rig = await LoggedIn())
+            {
+                Task<Packet> request = rig.Session.RequestFromShardAsync(5, new Packet { Opcode = 0x7779, Body = new byte[] { 0xaa } }, 0xb779);
+                Packet relay = rig.Server.Expect(SessionCodec.OpShardRelay);
+                Assert.Equal(new byte[] { 0x05, 0x00, 0x79, 0x77, 0xaa }, relay.Body);
+                rig.Server.Send(SessionCodec.OpShardReply, 0x01, 0x79, 0xb7, 0x42);
+                Packet answer = await request.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(0xb779, answer.Opcode);
+                Assert.Equal(new byte[] { 0x42 }, answer.Body);
+            }
+        }
+
+        [Fact]
+        public async Task AFailedRelayEndsOnlyTheRequestItBelongsTo()
+        {
+            using (Rig rig = await LoggedIn())
+            {
+                Task<Packet> lost = rig.Session.RequestFromShardAsync(99, new Packet { Opcode = 0x7779 }, 0xb779);
+                rig.Server.Expect(SessionCodec.OpShardRelay);
+                Task<Packet> other = rig.Session.RequestFromShardAsync(5, new Packet { Opcode = 0x777a }, 0xb77a);
+                rig.Server.Expect(SessionCodec.OpShardRelay);
+
+                rig.Server.Send(SessionCodec.OpShardReply, 0x02, 0x63, 0x00, 0x79, 0x77);
+                ShardRelayException e = await Assert.ThrowsAsync<ShardRelayException>(() => lost.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.Equal(99, e.ShardBodyId);
+                Assert.Equal(0x7779, e.InnerOpcode);
+                Assert.False(other.IsCompleted);
+                rig.Server.Send(SessionCodec.OpShardReply, 0x01, 0x7a, 0xb7);
+                Assert.Equal(0xb77a, (await other.WaitAsync(TimeSpan.FromSeconds(5))).Opcode);
+
+                // the next request with the same answer opcode is not stuck behind the failed one
+                Task<Packet> again = rig.Session.RequestFromShardAsync(5, new Packet { Opcode = 0x7779 }, 0xb779);
+                rig.Server.Expect(SessionCodec.OpShardRelay);
+                rig.Server.Send(SessionCodec.OpShardReply, 0x01, 0x79, 0xb7);
+                Assert.Equal(0xb779, (await again.WaitAsync(TimeSpan.FromSeconds(5))).Opcode);
+            }
+        }
+
+        [Fact]
+        public async Task TwoMassiveRequestsDoNotMixTheirParts()
+        {
+            using (Rig rig = await LoggedIn())
+            {
+                byte[] a = Enumerable.Repeat((byte)0xaa, 9000).ToArray(), b = Enumerable.Repeat((byte)0xbb, 9000).ToArray();
+                Task<Packet> first = rig.Session.RequestMassiveAsync(new Packet { Opcode = 0x7701, Body = a }, 0xb701);
+                Task<Packet> second = rig.Session.RequestMassiveAsync(new Packet { Opcode = 0x7702, Body = b }, 0xb702);
+                for (int i = 0; i < 2; i++)
+                {
+                    Multipart message = new Multipart();
+                    for (int part = 0; part < 4; part++)   // the announce and three parts
+                    {
+                        Assert.True(message.Feed(rig.Server.Expect(Multipart.Opcode)));
+                    }
+                    Assert.True(message.Complete);
+                    Packet whole = message.Take();
+                    Assert.Equal(whole.Opcode == 0x7701 ? a : b, whole.Body);
+                    rig.Server.Send((ushort)(whole.Opcode + 0x4000), 0x01);
+                }
+                Assert.Equal(0xb701, (await first.WaitAsync(TimeSpan.FromSeconds(5))).Opcode);
+                Assert.Equal(0xb702, (await second.WaitAsync(TimeSpan.FromSeconds(5))).Opcode);
+            }
+        }
+
+        [Fact]
+        public async Task AnEmptyPacketIsNotSent()
+        {
+            using (Rig rig = await LoggedIn())
+            {
+                await Assert.ThrowsAsync<ArgumentException>(() => rig.Session.RequestFromShardAsync(5, new Packet(), 0xb779));
+                await Assert.ThrowsAsync<ArgumentException>(() => rig.Session.SendToShardAsync(5, new Packet()));
+                await Assert.ThrowsAsync<ArgumentException>(() => rig.Session.RequestMassiveAsync(new Packet(), 0xb779));
+            }
+        }
+
+        [Fact]
         public async Task AMessageNobodyWaitsForCanBeTakenOnce()
         {
             using (Rig rig = await LoggedIn())

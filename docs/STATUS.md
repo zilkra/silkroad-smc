@@ -54,7 +54,7 @@ with no answer there is not proof that the layout is wrong; it is not proof that
 | SR_Statistics | report, kinds 6, 8, 13, 25 | `0x7203` inner `0x4005`, answer `0x8005` | `sr-statistics report` | CAPTURE_GATED |
 | SR_UserBlock | none (the DLL holds no plugin) | none | none | no wire message |
 | SR_UserData | history by item serial | `0x7203` inner `0x4001`, answer `0x8001` | `sr-user-data history` | CAPTURE_GATED |
-| SR_UserData | character detail page | `0x7203` inner `0x4002`, answer `0x8002` | `sr-user-data detail` | accepted by retail server (2026-12-11) |
+| SR_UserData | character detail page | `0x7203` inner `0x4002`, answer `0x8002` | `sr-user-data detail` | accepted by retail server (2026-12-11); page 1 fields matched to a character row (2026-12-12), other pages are raw bytes |
 | SR_UserData | nickname search on a shard | `0x7203` inner `0x4008`, answer `0x8008` | `sr-user-data nick` | accepted by retail server (2026-12-11) |
 | SR_UserData | character, guild, item, character item, siege and refresh requests | `0x7203` with an inner opcode you give | `sr-user-data char`, `guild`, `item`, `char-item`, `siege`, `refresh` (write) | CAPTURE_GATED |
 | SR_UserEdit | account lookup by user name | `0x7411`, `0xB411` | `sr-user-edit account` | CAPTURE_GATED |

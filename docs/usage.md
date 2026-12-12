@@ -134,6 +134,9 @@ if ! ./smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS session pin
   server configuration.
 - A `time` is text such as `"2026-01-02 03:04:05"`.
 - A `hex` argument is hexadecimal bytes, for example `0a1b2c`.
+- A text is sent as the bytes your shell passes to `smc`. The servers do not convert it, and the game client reads it with
+  the code page of the player's Windows. For non-English notices those two must match. On Windows `smc` uses your system's
+  ANSI code page. On Linux the shell gives UTF-8, so convert the text first, for example with `iconv -t CP1254`.
 - A number written `u8`, `u16` or `u32` must fit in 8, 16 or 32 bits. `smc` rejects a larger value.
 
 ## Commands
@@ -315,6 +318,10 @@ Do not run them on a live server.
 
 A date is 32 hexadecimal digits (16 bytes): six 16-bit words (year, month, day, hour, minute, second), then four
 zero bytes.
+
+The account database must have the table `sr_member1`, which the server's own ban procedures read. The stock database script
+does not create it. Without it the server records the punishment and answers with a failure (reason 1), but the account is
+not blocked. Check for the table before you use `register`.
 
 ### user-control
 

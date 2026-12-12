@@ -26,7 +26,7 @@ namespace Silkroad.Smc.Plugins.ConcurrentUserLog
         /// The 0x7412 log request: <c>[u16 period][u8 shard index][u16 len]begin[u16 len]end</c>. CAPTURE_GATED: the
         /// period's width is not proven; a u16 is the best-supported reading.
         /// </summary>
-        public static Packet BuildGetConcurrentUserLog(ushort period, byte shardIndex, string beginTime, string endTime)
+        public static Packet BuildGetConcurrentUserLog(ushort period, byte shardIndex, string beginTime, string endTime, Encoding? encoding = null)
         {
             if (beginTime == null)
             {
@@ -36,7 +36,7 @@ namespace Silkroad.Smc.Plugins.ConcurrentUserLog
             {
                 throw new ArgumentNullException(nameof(endTime));
             }
-            return BuildGetConcurrentUserLog(period, shardIndex, Encoding.UTF8.GetBytes(beginTime), Encoding.UTF8.GetBytes(endTime));
+            return BuildGetConcurrentUserLog(period, shardIndex, WireText.Encode(beginTime, encoding, nameof(beginTime)), WireText.Encode(endTime, encoding, nameof(endTime)));
         }
 
         /// <summary>The log request with the two date-time strings as raw bytes.</summary>

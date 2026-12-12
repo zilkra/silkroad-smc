@@ -7,6 +7,7 @@
 #include "smc/plugins/sr_user_data.h"
 #include "smc/plugins/sr_user_data_verbs.h"
 
+#include <cstring>
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
@@ -118,34 +119,40 @@ void test_sr_user_data_build_rejects_oversize() {
 
 // ---- page 1 (FUN_1000ea60 @ :13354-:13408) ------------------------------------------------------
 
+uint32_t FloatBits(float v) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &v, sizeof(bits));
+    return bits;
+}
+
 std::vector<uint8_t> UserPageBody() {
     std::vector<uint8_t> b;
     b.push_back(1);                    // result
     b.push_back(1);                    // page
     b.push_back(9);                    // a
-    PushStr(b, "Hero");                // name
+    PushStr(b, "Hero");                // ref_code
     PushStr(b, "EU");                  // b
-    b.push_back(2);                    // c
-    b.push_back(3);                    // d
-    PushU64(b, 1000);                  // gold
-    PushU32(b, 4);                     // e
-    PushU16(b, 5);                     // f
-    PushU16(b, 6);                     // g
-    PushU64(b, 2000);                  // h
-    PushU32(b, 7);                     // i
+    b.push_back(2);                    // level
+    b.push_back(3);                    // max_level
+    PushU64(b, 1000);                  // exp
+    PushU32(b, 4);                     // skill_exp
+    PushU16(b, 5);                     // strength
+    PushU16(b, 6);                     // intellect
+    PushU64(b, 2000);                  // gold
+    PushU32(b, 7);                     // skill_points
     PushU16(b, 8);                     // j
-    b.push_back(10);                   // k
-    PushU32(b, 11);                    // l
-    PushU32(b, 12);                    // m
-    PushStr(b, "n-text");              // n
-    PushU16(b, 13);                    // o
-    PushU32(b, 14);                    // p
-    PushU32(b, 15);                    // q
-    PushU32(b, 16);                    // r
+    b.push_back(10);                   // hwan_count
+    PushU32(b, 11);                    // hp
+    PushU32(b, 12);                    // mp
+    PushStr(b, "n-text");              // region_name
+    PushU16(b, 13);                    // region
+    PushU32(b, 14);                    // pos_x
+    PushU32(b, 15);                    // pos_y
+    PushU32(b, 16);                    // pos_z
     b.push_back(17);                   // s
     PushU16(b, 18);                    // t
     PushU32(b, 19);                    // u
-    PushStr(b, "v");                   // v
+    PushStr(b, "v");                   // last_logout
     PushStr(b, "w");                   // w
     PushStr(b, "x");                   // x
     b.push_back(20);                   // y
@@ -167,29 +174,29 @@ void test_sr_user_data_parse_page1_golden() {
     check::eq_u(r.page, 1, "sr_user_data page1 number");
     check::is_true(r.has_user_page, "sr_user_data page1 decoded");
     check::eq_u(r.user.a, 9, "sr_user_data page1 a");
-    check::eq(r.user.name, "Hero", "sr_user_data page1 name");
+    check::eq(r.user.ref_code, "Hero", "sr_user_data page1 ref_code");
     check::eq(r.user.b, "EU", "sr_user_data page1 b");
-    check::eq_u(r.user.c, 2, "sr_user_data page1 c");
-    check::eq_u(r.user.d, 3, "sr_user_data page1 d");
-    check::is_true(r.user.gold == 1000, "sr_user_data page1 gold");
-    check::eq_u(r.user.e, 4, "sr_user_data page1 e");
-    check::eq_u(r.user.f, 5, "sr_user_data page1 f");
-    check::eq_u(r.user.g, 6, "sr_user_data page1 g");
-    check::is_true(r.user.h == 2000, "sr_user_data page1 h");
-    check::eq_u(r.user.i, 7, "sr_user_data page1 i");
+    check::eq_u(r.user.level, 2, "sr_user_data page1 level");
+    check::eq_u(r.user.max_level, 3, "sr_user_data page1 max_level");
+    check::is_true(r.user.exp == 1000, "sr_user_data page1 exp");
+    check::eq_u(r.user.skill_exp, 4, "sr_user_data page1 skill_exp");
+    check::eq_u(r.user.strength, 5, "sr_user_data page1 strength");
+    check::eq_u(r.user.intellect, 6, "sr_user_data page1 intellect");
+    check::is_true(r.user.gold == 2000, "sr_user_data page1 gold");
+    check::eq_u(r.user.skill_points, 7, "sr_user_data page1 skill_points");
     check::eq_u(r.user.j, 8, "sr_user_data page1 j");
-    check::eq_u(r.user.k, 10, "sr_user_data page1 k");
-    check::eq_u(r.user.l, 11, "sr_user_data page1 l");
-    check::eq_u(r.user.m, 12, "sr_user_data page1 m");
-    check::eq(r.user.n, "n-text", "sr_user_data page1 n");
-    check::eq_u(r.user.o, 13, "sr_user_data page1 o");
-    check::eq_u(r.user.p, 14, "sr_user_data page1 p");
-    check::eq_u(r.user.q, 15, "sr_user_data page1 q");
-    check::eq_u(r.user.r, 16, "sr_user_data page1 r");
+    check::eq_u(r.user.hwan_count, 10, "sr_user_data page1 hwan_count");
+    check::eq_u(r.user.hp, 11, "sr_user_data page1 hp");
+    check::eq_u(r.user.mp, 12, "sr_user_data page1 mp");
+    check::eq(r.user.region_name, "n-text", "sr_user_data page1 region_name");
+    check::eq_u(r.user.region, 13, "sr_user_data page1 region");
+    check::eq_u(FloatBits(r.user.pos_x), 14, "sr_user_data page1 pos_x");
+    check::eq_u(FloatBits(r.user.pos_y), 15, "sr_user_data page1 pos_y");
+    check::eq_u(FloatBits(r.user.pos_z), 16, "sr_user_data page1 pos_z");
     check::eq_u(r.user.s, 17, "sr_user_data page1 s");
     check::eq_u(r.user.t, 18, "sr_user_data page1 t");
     check::eq_u(r.user.u, 19, "sr_user_data page1 u");
-    check::eq(r.user.v, "v", "sr_user_data page1 v");
+    check::eq(r.user.last_logout, "v", "sr_user_data page1 last_logout");
     check::eq(r.user.w, "w", "sr_user_data page1 w");
     check::eq(r.user.x, "x", "sr_user_data page1 x");
     check::eq_u(r.user.y, 20, "sr_user_data page1 y");
@@ -233,7 +240,7 @@ void test_sr_user_data_parse_page1_trailing_bytes_accepted() {
     std::string why;
     check::is_true(smc::sr_user_data::ParsePageData(Pkt(0x8002, body), r, why),
                    "sr_user_data page1 trailing bytes");
-    check::eq(r.user.name, "Hero", "sr_user_data page1 trailing bytes name");
+    check::eq(r.user.ref_code, "Hero", "sr_user_data page1 trailing bytes ref_code");
 }
 
 // result 2 -> one error byte and every page cleared (:3449-:3452).
