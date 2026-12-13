@@ -1,7 +1,7 @@
 #pragma once
 // the SR_Scheduler plugin (shard schedule editor + schedule log viewer) as a pure
 // codec: every builder writes exactly the bytes retail's SMPlugins\SR_Scheduler.dll writes, every parser
-// reads exactly what its handler reads. Layouts and evidence: docs/plugins/SR_Scheduler.md and the
+// reads exactly what its handler reads. Layouts and evidence: docs/plugins/SR_Scheduler.md.
 //
 // Shard-relayed requests: a builder returns the INNER message; the caller sends it with
 // silkroad::smc::Link::SendToShard(body_id, inner), which writes retail's [u16 body id][u16 inner opcode][payload]
@@ -18,10 +18,10 @@ namespace silkroad::smc {
 namespace sr_scheduler {
 
 // ---- opcodes ------------------------------------------------------------------------------------
-constexpr uint16_t kOpScheduleCreate      = 0x4019;   // inner request; opcode inferred (see ScheduleCreateRequest)
-constexpr uint16_t kOpScheduleList        = 0x401a;   // SR_Scheduler.dll
-constexpr uint16_t kOpScheduleUpdate      = 0x401b;   // SR_Scheduler.dll
-constexpr uint16_t kOpScheduleLog         = 0x4020;   // SR_Scheduler.dll
+constexpr uint16_t kOpDefineList          = 0x4019;   // SR_Scheduler.dll LAB_100033c0: asks for the definition list, no payload
+constexpr uint16_t kOpScheduleList        = 0x401a;   // SR_Scheduler.dll FUN_10003440
+constexpr uint16_t kOpScheduleAction      = 0x401b;   // SR_Scheduler.dll FUN_10002fa0 (create), FUN_10003c60 (delete), FUN_10003060 (update)
+constexpr uint16_t kOpScheduleLog         = 0x4020;   // SR_Scheduler.dll FUN_10007020
 
 constexpr uint16_t kOpDefineListResult    = 0x8019;   // handler FUN_10003d80 (SR_Scheduler.dll FUN_10003d80, reg)
 constexpr uint16_t kOpScheduleListResult  = 0x801a;   // handler FUN_10003f50 (reg)
@@ -29,43 +29,96 @@ constexpr uint16_t kOpActionResult        = 0x801b;   // handler &LAB_100042f0
 constexpr uint16_t kOpLogResult           = 0x8020;   // handler FUN_10007450 (reg)
 constexpr uint16_t kOpRelayError          = 0xb203;   // console-session.md c3
 
+// The first byte of a 0x401b request. The retail ShardManager runs SQL for 0 and 1 only
+// (SR_ShardManager.exe FUN_004729a0); any other value, including the console's "update" (2), is acknowledged
+// and changes nothing, so this library has no builder for it.
+constexpr uint8_t kActionCreate = 0;
+constexpr uint8_t kActionDelete = 1;
+
 // Record widths the 0x8019 handler reads literally.
 constexpr size_t kDefineNameBytes = 124;    // 0x7c
 constexpr size_t kDefineDescBytes = 2000;   // 2000
 constexpr size_t kOccurrenceTimeBytes = 16; // 0x10
 
+// The schedule record of 0x401b, 0x801b and 0x801a: 0x913 bytes.
+constexpr size_t kScheduleRecordBytes = 0x913;
+constexpr size_t kScheduleParamBytes = 256;          // char[256], "reserved" text
+constexpr size_t kScheduleDescriptionBytes = 2000;   // char[2000]
+
+// ---- the schedule record ------------------------------------------------------------------------
+// A date-time of the console: six little-endian u16 (year, month, day, hour, minute, second) and four reserved
+// bytes (SR_Scheduler.dll FUN_100034e0 writes them, FUN_10003f50 reads them). The year is a signed word in the
+// console, a real year is far below 0x8000. The same 16 bytes are the occurrence time of 0x8020.
+struct ScheduleTime {
+    uint16_t year = 0;
+    uint16_t month = 0;
+    uint16_t day = 0;
+    uint16_t hour = 0;
+    uint16_t minute = 0;
+    uint16_t second = 0;
+    uint32_t reserved = 0;   // the console writes 0; kept so a record that was read can be written back unchanged
+};
+
+// One schedule: 0x913 bytes, packed, little endian (SR_Scheduler.dll FUN_100034e0 builds it, FUN_10003f50 reads it,
+// SR_ShardManager.exe FUN_004729a0 passes it to `_InsertSchedule`). Names follow the captions of the console dialog.
+struct ScheduleRecord {
+    uint32_t schedule_index = 0;      // +0x000 ScheduleIdx: 0 in a request, the server's number in an answer
+    uint32_t define_index = 0;        // +0x004 ScheduleDefineIdx
+    ScheduleTime start;               // +0x008 first day
+    ScheduleTime end;                 // +0x018 last day
+    uint32_t type = 0;                // +0x028 1..10, see PrepareScheduleRecord
+    uint32_t type_data = 0;           // +0x02c "Type Data" (the day / week / month term)
+    uint8_t day_of_week = 0;          // +0x030 1 = Sunday .. 7 = Saturday
+    uint8_t day = 0;                  // +0x031
+    uint8_t week = 0;                 // +0x032
+    uint8_t month = 0;                // +0x033
+    uint8_t start_hour = 0;           // +0x034 time of day of the start
+    uint8_t start_minute = 0;         // +0x035
+    uint8_t start_second = 0;         // +0x036
+    uint32_t duration_seconds = 0;    // +0x037 days*86400 + hours*3600 + minutes*60 + seconds of the dialog
+    uint32_t repeat_minutes = 0;      // +0x03b "Repeat Min"
+    uint32_t active_minutes = 0;      // +0x03f "Active Min"
+    std::array<uint8_t, kScheduleParamBytes> param{};                  // +0x043 NUL-terminated text
+    std::array<uint8_t, kScheduleDescriptionBytes> description{};      // +0x143 NUL-terminated text
+};
+
+// The text of param / description up to the first NUL.
+std::string ParamText(const ScheduleRecord &rec);
+std::string DescriptionText(const ScheduleRecord &rec);
+// Stores a text and clears the rest of the buffer; false (nothing changed) when it does not fit with its NUL.
+bool SetParamText(ScheduleRecord &rec, const std::string &text);
+bool SetDescriptionText(ScheduleRecord &rec, const std::string &text);
+
+// The 0x913 bytes of a record, and the reverse (false unless the input is exactly 0x913 bytes).
+std::vector<uint8_t> EncodeScheduleRecord(const ScheduleRecord &rec);
+bool DecodeScheduleRecord(const std::vector<uint8_t> &bytes, ScheduleRecord &out);
+
+// The console's own check before it sends a create (SR_Scheduler.dll FUN_10001fa0), with its side effects:
+// the hour, minute and second of both dates are cleared; for type 10 the start gets the time of day of
+// start_hour/minute/second and the end becomes start + duration + 10 seconds. Rules, in the console's order:
+// duration > 0 (signed compare) for every type, then
+//   type 2: type_data, day; 3: day_of_week; 4: type_data, week, day_of_week; 5: week, day_of_week; 6: day;
+//   7: type_data, month, week, day_of_week; 8: type_data, month, day; 9: repeat_minutes, active_minutes.
+// Every listed value must be > 0 (signed compare). Type 1, 10 and any other value have no further rule.
+// False with the console's message in `why` when a rule fails; the record is then only partly changed.
+bool PrepareScheduleRecord(ScheduleRecord &rec, std::string &why);
+
 // ---- requests -----------------------------------------------------------------------------------
-// 0x4019: the "new mode" body of the editor dialog, FUN_10002fa0. Retail makes six
-// FUN_10006000 appends after the 0x7203 envelope: the first is the body id and the second the
-// inner opcode (both written by Link / the packet opcode), leaving FOUR payload fields. FUN_10002d90 only
-// prepares the next value (the selected definition index), as FUN_10002e90 does for 0x401b.
-// The export does not render the append widths (FUN_10006000 copies `unaff_DI` bytes), so:
-// Unconfirmed: every payload field is emitted as u32, and the 0x4019 opcode is inferred from the handler
-// table and the sibling literals. The export does not say whether this request lists
-// definitions or creates a schedule (only that 0x8019 answers it). SR_Scheduler.md open Q1.
-struct ScheduleCreateRequest {
-    uint32_t field1 = 0;          // Unconfirmed: a zero-initialised slot
-    uint32_t define_index = 0;    // unconfirmed width: FUN_10002d90's `_atol` result
-    uint32_t field3 = 0;          // Unconfirmed: an unresolved stack slot
-    uint32_t field4 = 0;          // Unconfirmed: the dialog object treated as a source
-};
-silkroad::net::Packet BuildScheduleCreate(const ScheduleCreateRequest &req);
+// 0x4019: the list of schedule definitions of the shard. The body is EMPTY (SR_Scheduler.dll LAB_100033c0 appends only the
+// body id and the opcode). It reads; it is answered with 0x8019.
+silkroad::net::Packet BuildScheduleDefineList();
 
-// 0x401b: update the selected schedule, FUN_10003060. The two opcodes are literal and
-// the schedule index is FUN_10002e90's value; the other three fields are stack slots.
-// Unconfirmed: field1 is emitted as u8 (its source `&stack0xfffffff7` is a byte-sized slot) and
-// field2/field4 as u32; the widths are not shown by the export (SR_Scheduler.md Q2).
-struct ScheduleUpdateRequest {
-    uint8_t field1 = 0;           // Unconfirmed: byte-sized slot
-    uint32_t field2 = 0;          // Unconfirmed: the zeroed `uint` slot
-    uint32_t schedule_index = 0;  // unconfirmed width: FUN_10002e90's value
-    uint32_t field4 = 0;          // Unconfirmed: `unaff_retaddr`
-};
-silkroad::net::Packet BuildScheduleUpdate(const ScheduleUpdateRequest &req);
+// 0x401b with action 0, create a schedule: [u8 0][u32 define index][u32 0][0x913-byte record]
+// (SR_Scheduler.dll FUN_10002fa0). The record is checked and completed like the console does (PrepareScheduleRecord),
+// its schedule_index is sent as 0 and its define_index as `define_index`. Returns an empty packet (opcode 0)
+// when the check fails; `why` (may be null) then holds the reason. It writes on a live shard.
+silkroad::net::Packet BuildScheduleCreate(uint32_t define_index, const ScheduleRecord &record, std::string *why = nullptr);
 
-// 0x401a: the schedule list of one definition, FUN_10003440. Opcodes are literal;
-// unconfirmed width of define_index: FUN_10002d90's value stored in a `uint` slot, read as
-// 1-4 bytes by the export (SR_Scheduler.md Q2) -- emitted as u32.
+// 0x401b with action 1, delete one schedule: [u8 1][u32 define index][u32 schedule index][0x913 zero bytes]
+// (SR_Scheduler.dll FUN_10003c60). The server runs `DELETE FROM _Schedule WHERE ScheduleIdx = <schedule index>`.
+silkroad::net::Packet BuildScheduleDelete(uint32_t define_index, uint32_t schedule_index);
+
+// 0x401a: the schedule list of one definition, FUN_10003440: one u32, the definition index (the index of a 0x8019 row).
 silkroad::net::Packet BuildScheduleList(uint32_t define_index);
 
 // 0x4020: the schedule log of one shard over a period, FUN_10007020. Both times are the
@@ -74,10 +127,12 @@ silkroad::net::Packet BuildScheduleList(uint32_t define_index);
 silkroad::net::Packet BuildScheduleLog(const std::string &begin_time, const std::string &end_time);
 
 // ---- answers ------------------------------------------------------------------------------------
-// 0x8019: FUN_10003d80 reads [u8 result][u32 count][u8 more] then, while more != 0,
+// 0x8019: FUN_10003d80 reads [u8 result][u32 server time][u8 more] then, while more != 0,
 // [u32 index][char name[124]][char description[2000]][u8 more]. The name/description are
 // fixed-size NUL-terminated buffers handed straight to the list control. The leading u8 is read
-// into local_ca5 and never compared, so it is kept but not interpreted.
+// into local_ca5 and never compared, so it is kept but not interpreted. The u32 is the shard's current time
+// as seconds since 1970 (the server writes _time32(0), SR_ShardManager.exe FUN_004721b0; the console shows
+// it in its two "Current Time" pickers). It is not a count.
 struct DefineRow {
     uint32_t index = 0;
     std::string name;          // kDefineNameBytes bytes, cut at the first NUL
@@ -85,25 +140,44 @@ struct DefineRow {
 };
 struct DefineListResult {
     uint8_t result = 0;        // read, never compared
-    uint32_t count = 0;        // handed to the list control's item count
+    uint32_t server_time = 0;  // the shard's clock, seconds since 1970 (UTC)
     std::vector<DefineRow> rows;
 };
 bool ParseDefineList(const silkroad::net::Packet &pkt, DefineListResult &out, std::string &why);
 
-// 0x801a: FUN_10003f50 -- the export keeps only the two 1-byte reads; the record
-// loop was cut ("Removing unreachable block"). Unconfirmed: nothing after the two bytes is interpreted.
-// Trailing bytes are ignored, as retail stops reading after them.
+// 0x801a: FUN_10003f50 reads [u8 result][u8 more] and then, while more != 0, one 0x913-byte schedule record and
+// [u8 more] (the server writes [u8 1], then per `_Schedule` row [u8 1][record], then [u8 0],
+// SR_ShardManager.exe FUN_004724f0). The console reads the result byte and does not compare it. Trailing bytes after
+// the last zero flag are ignored.
 struct ScheduleListResult {
-    uint8_t field1 = 0;
-    uint8_t field2 = 0;
+    uint8_t result = 0;
+    std::vector<ScheduleRecord> rows;
 };
 bool ParseScheduleList(const silkroad::net::Packet &pkt, ScheduleListResult &out, std::string &why);
 
-// 0x801b: the handler is a bare label and was never decompiled. Opcode checked, body kept verbatim.
+// 0x801b: the answer to a create or delete, kept verbatim.
 struct RawResult {
     std::vector<uint8_t> body;
 };
 bool ParseActionResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);
+
+// 0x801b typed: [u8 result][u8 action][u32 define index][u32 schedule index][0x913 record] (SR_Scheduler.dll
+// LAB_100042f0 reads and ignores all of it and asks for the schedule list again; the server writes the same
+// fields, SR_ShardManager.exe FUN_004729a0). result 1 = done. After a create the server puts the new schedule
+// number in `schedule_index` and in the record's schedule_index. An action other than 0 and 1 is only echoed.
+struct ActionAnswer {
+    uint8_t result = 0;
+    uint8_t action = 0;
+    uint32_t define_index = 0;
+    uint32_t schedule_index = 0;
+    ScheduleRecord record;
+};
+bool ParseActionAnswer(const silkroad::net::Packet &pkt, ActionAnswer &out, std::string &why);
+
+// The 16 bytes of an occurrence time or a record date as a ScheduleTime, and its "YYYY-MM-DD hh:mm:ss" text
+// (SR_Scheduler.dll FUN_100078c0 prints the 0x8020 time with "%d-%02d-%02d %02d:%02d:%02d").
+ScheduleTime ScheduleTimeFromBytes(const std::array<uint8_t, kOccurrenceTimeBytes> &bytes);
+std::string FormatScheduleTime(const ScheduleTime &t);
 
 // 0x8020: FUN_10007450 reads [u8 result][u8 more]; result != 1 is a local failure message.
 // Then, while more != 0: [u32 logIndex][[u16 len] serverType][u32 serverBodyId]
@@ -116,9 +190,8 @@ struct LogRow {
     std::string define_name;
     uint32_t schedule_index = 0;
     std::string occurrence_type;
-    // Unconfirmed: the 16 bytes are decoded as a "%02d-%02d-%02d %02d:%02d:%02d" string by FUN_100078c0
-    // but the six component widths inside the 16 bytes are not resolved by the export
-    // (SR_Scheduler.md Q6); they are kept verbatim.
+    // Six u16 (year, month, day, hour, minute, second) and four reserved bytes, see ScheduleTime;
+    // kept as the raw 16 bytes, ScheduleTimeFromBytes reads them.
     std::array<uint8_t, kOccurrenceTimeBytes> occurrence_time{};
 };
 struct LogResult {
