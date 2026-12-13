@@ -83,6 +83,7 @@ const char *LoginErrorText(LoginError e) {
     case LoginError::Version: return "login refused: console version rejected";
     case LoginError::Timeout: return "login timed out";
     case LoginError::Transport: return "connection lost during login";
+    case LoginError::UnsupportedTarget: return "this game build is not supported yet";
     case LoginError::None: break;
     }
     return "ok";
@@ -323,7 +324,7 @@ void SetSessionOpener(SessionOpener opener) { Opener() = std::move(opener); }
 
 int RunCli(int argc, char **argv, std::ostream &out) {
     RegisterBuiltins();
-    std::string gm, user, pass_env;
+    std::string gm, user, pass_env, target = "vsro";
     bool yes = false, json = false;
     int options_end = argc;   // a lone "--" ends the options
     for (int i = 1; i < argc && options_end == argc; ++i) if (std::string(argv[i]) == "--") options_end = i;
@@ -355,6 +356,7 @@ int RunCli(int argc, char **argv, std::ostream &out) {
         if (a == "--gm") { if (!value(gm)) return Usage(out, "--gm needs a value", json); }
         else if (a == "--user") { if (!value(user)) return Usage(out, "--user needs a value", json); }
         else if (a == "--pass-env") { if (!value(pass_env)) return Usage(out, "--pass-env needs a variable name", json); }
+        else if (a == "--target") { if (!value(target)) return Usage(out, "--target needs a value", json); }
         else if (a == "--yes") yes = true;
         else if (a == "--json") json = true;
         else if (a.size() > 2 && a.compare(0, 2, "--") == 0) verb_options.push_back(a);
@@ -413,6 +415,8 @@ int RunCli(int argc, char **argv, std::ostream &out) {
         }
     }
     if (verb->writes && !yes) return Usage(out, "'" + plugin + " " + verb_name + "' changes server state; pass --yes to run it", json, plugin.c_str(), verb_name.c_str());
+    if (target == "isro-r") return Usage(out, "--target isro-r is not supported yet", json, plugin.c_str(), verb_name.c_str());
+    if (target != "vsro") return Usage(out, "--target must be vsro", json, plugin.c_str(), verb_name.c_str());
     if (gm.empty() || user.empty() || pass_env.empty()) return Usage(out, "--gm, --user and --pass-env are required", json);
     const size_t colon = gm.rfind(':');
     unsigned port = 0;

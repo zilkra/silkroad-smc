@@ -83,6 +83,11 @@ if (NoticeCodec.TryParseNoticeList(answer, out NoticeListResult? notices, out st
 
 `RequestAsync` waits 10 seconds by default (`SmcSessionOptions.RequestTimeout`).
 
+## The game build
+
+`Link::Options::target` (C++) and `SmcSessionOptions.Target` (.NET) name the game build of the server. The default is vSRO 1.188,
+and it is the only one that works today: a login with iSRO-R returns `UnsupportedTarget` and sends nothing.
+
 ## Text and search
 
 - **Text outside ASCII needs an encoding.** The game client reads text with the code page of the player's Windows. Pass that

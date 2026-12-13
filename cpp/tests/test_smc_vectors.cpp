@@ -275,6 +275,7 @@ const char *ErrorName(silkroad::smc::LoginError e) {
         case silkroad::smc::LoginError::AccessDenied: return "access_denied";
         case silkroad::smc::LoginError::Timeout: return "timeout";
         case silkroad::smc::LoginError::Transport: return "transport";
+        case silkroad::smc::LoginError::UnsupportedTarget: return "unsupported_target";
     }
     return "?";
 }

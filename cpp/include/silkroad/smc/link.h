@@ -15,6 +15,10 @@
 
 namespace silkroad::smc {
 
+// The game build the GlobalManager belongs to. Most messages are the same in both; a codec that differs takes the target.
+// IsroR is reserved: its messages are not implemented yet, so Link::Login refuses it before anything is sent.
+enum class Target { Vsro, IsroR };
+
 // Session messages the console sends or reads outside any plugin (docs/console-session.md, section f).
 constexpr uint16_t kOpArchitectureRequest = 0x7002;   // empty body, sent once right after a successful 0xB001
 constexpr uint16_t kOpArchitecture = 0xb002;          // the server architecture, nine record lists
@@ -90,7 +94,8 @@ silkroad::net::Packet BuildUserPollRequest();
 // How a console login ended. Refusals are the 0xB001 bodies of docs/console-session.md (b):
 // {02} and {02 01} Version, {02 02} BadCredentials ("invalid user info"), {02 03} DbError ("server internal error"),
 // {02 04} AccessDenied (the account is known but lacks the console login permission). Retail: SMC.exe FUN_00423c80.
-enum class LoginError { None, BadCredentials, DbError, Version, Timeout, Transport, AccessDenied };
+// UnsupportedTarget is ours: Options::target names a game build the library cannot talk to yet.
+enum class LoginError { None, BadCredentials, DbError, Version, Timeout, Transport, AccessDenied, UnsupportedTarget };
 
 // Session messages as plain codecs (no link needed); the shared test vectors (session.txt of the game build folder) pin them.
 // 0x2002 keep-alive: empty body.
@@ -111,6 +116,7 @@ LoginError ParseLoginResult(const silkroad::net::Packet &packet);
 class Link {
 public:
     struct Options {
+        Target target = Target::Vsro;     // the game build of the server; fixed for the life of the link
         bool security_handshake = true;   // run 0x5000/0x9000 first (false: a bare frame stream, for tests)
         int keepalive_idle_ms = 5000;     // 0x2002 after this much send-idle time (SMC.exe FUN_00423b80)
         bool request_architecture = true; // 0x7002 right after a successful login, as retail does (SMC.exe FUN_00423c80)
@@ -146,6 +152,7 @@ public:
 
     bool connected() const { return connected_; }
     bool logged_in() const { return logged_in_; }
+    Target target() const { return options_.target; }
 
     // Massive-message frames refused plus half-built messages discarded (each is also logged).
     size_t multipart_drops() const { return multipart_drops_; }

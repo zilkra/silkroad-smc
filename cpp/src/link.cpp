@@ -488,6 +488,7 @@ bool ParseUserPoll(const silkroad::net::Packet &packet, UserPoll &out, std::stri
 }
 
 LoginError Link::Login(const std::string &user, const std::string &pass, int timeout_ms) {
+    if (options_.target != Target::Vsro) return LoginError::UnsupportedTarget;
     if (user.size() > kMaxCredentialChars || pass.size() > kMaxCredentialChars) {
         return LoginError::BadCredentials;   // the console's own input buffers are 0x104 bytes
     }

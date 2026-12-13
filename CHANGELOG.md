@@ -6,6 +6,11 @@ All notable changes to silkroad-smc are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A setting for the game build of the server: `Link::Options::target`, `SmcSessionOptions.Target` and `smc --target`. vSRO 1.188
+  is the default. iSRO-R is reserved and refused before anything is sent, until its messages are implemented.
+
 ## [0.7.1] - 2026-12-13
 
 Every message was checked against the retail machine code, including the ones a retail server had accepted. A server

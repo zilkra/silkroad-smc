@@ -6,6 +6,9 @@ namespace Silkroad.Smc
     /// <summary>Settings of an <see cref="SmcSession"/>. A new instance holds the values the retail console uses.</summary>
     public sealed class SmcSessionOptions
     {
+        /// <summary>The game build of the server. The session keeps the value it was created with. Default vSRO 1.188.</summary>
+        public SmcTarget Target { get; set; } = SmcTarget.Vsro;
+
         /// <summary>Run the security handshake (0x5000 / 0x9000) first. False is for a bare frame stream, for tests.</summary>
         public bool SecurityHandshake { get; set; } = true;
 

@@ -144,6 +144,20 @@ void test_smc_cli_unknown_verb() {
     silkroad::smc::SetSessionOpener(nullptr);
 }
 
+void test_smc_cli_target() {
+    Probe &p = Install();
+    RegisterTestVerbs(p);
+    SetEnv("SMC_TEST_PASS", "pw");
+    std::string text;
+    CHECK_EQ(Run(Cmd({"--target", "isro-r", "testplug", "peek"}), text), 2);
+    CHECK(text.find("not supported yet") != std::string::npos);
+    CHECK_EQ(Run(Cmd({"--target", "other", "testplug", "peek"}), text), 2);
+    CHECK_EQ(p.connects, 0);
+    CHECK_EQ(Run(Cmd({"--target", "vsro", "testplug", "peek"}), text), 0);
+    CHECK_EQ(p.connects, 1);
+    silkroad::smc::SetSessionOpener(nullptr);
+}
+
 void test_smc_cli_password_from_env_only() {
     Probe &p = Install();
     RegisterTestVerbs(p);
@@ -304,6 +318,7 @@ int run_smc_cli_tests() {
     };
     test_smc_cli_write_verbs_need_yes(); done("test_smc_cli_write_verbs_need_yes");
     test_smc_cli_unknown_verb(); done("test_smc_cli_unknown_verb");
+    test_smc_cli_target(); done("test_smc_cli_target");
     test_smc_cli_password_from_env_only(); done("test_smc_cli_password_from_env_only");
     test_smc_cli_flags_anywhere_and_strict_options(); done("test_smc_cli_flags_anywhere_and_strict_options");
     test_smc_json_string_escaping(); done("test_smc_json_string_escaping");

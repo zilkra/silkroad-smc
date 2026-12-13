@@ -22,6 +22,9 @@ namespace Silkroad.Smc
         Transport,
 
         /// <summary>The account is known but may not use the console (it lacks the console login permission).</summary>
-        AccessDenied
+        AccessDenied,
+
+        /// <summary><see cref="SmcSessionOptions.Target"/> names a game build the library cannot talk to yet. Nothing was sent.</summary>
+        UnsupportedTarget
     }
 }

@@ -27,6 +27,7 @@ smc --gm <host:port> --user <name> --pass-env <VARIABLE> <plugin> <verb> [argume
 | `--gm host:port` | The address and port of the GlobalManager. Required. |
 | `--user name` | The SMC account name. Required. |
 | `--pass-env VARIABLE` | The name of an environment variable that holds the password. Required. |
+| `--target vsro` | The game build of the server. `vsro` (vSRO 1.188) is the default and the only one that works today; `isro-r` is refused until it is supported. |
 | `--yes` | Allow a command that changes the server. Without it, such a command is refused before `smc` connects. |
 | `--json` | Print the result as JSON (see below). |
 

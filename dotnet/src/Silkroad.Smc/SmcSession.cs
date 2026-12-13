@@ -70,6 +70,7 @@ namespace Silkroad.Smc
         {
             _transport = transport ?? throw new ArgumentNullException(nameof(transport));
             _options = options ?? new SmcSessionOptions();
+            Target = _options.Target;
             _lifetimeToken = _lifetime.Token;
             _lastSendMs = NowMs();
         }
@@ -103,6 +104,9 @@ namespace Silkroad.Smc
             return new SmcSession(connector, options);
         }
 
+        /// <summary>The game build this session talks to (<see cref="SmcSessionOptions.Target"/>).</summary>
+        public SmcTarget Target { get; }
+
         /// <summary>True until the connection is lost or the session is disposed.</summary>
         public bool IsConnected => _connected;
 
@@ -130,6 +134,10 @@ namespace Silkroad.Smc
         /// </summary>
         public async Task<LoginError> LoginAsync(string user, string password, CancellationToken cancellationToken = default)
         {
+            if (Target != SmcTarget.Vsro)
+            {
+                return LoginError.UnsupportedTarget;
+            }
             Packet login = SessionCodec.BuildLoginRequest(user, password, _options.CredentialEncoding);
             if (login.Opcode == 0)
             {

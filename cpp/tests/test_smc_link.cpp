@@ -196,6 +196,17 @@ int run_smc_link_tests() {
     }
     done("test_smc_link_login_refusals");
 
+    {   // a game build the library cannot talk to yet: refused, and nothing is sent
+        FakeTransport t;
+        silkroad::smc::Link::Options options = Bare();
+        check::is_true(options.target == silkroad::smc::Target::Vsro, "smc_link_target/default");
+        options.target = silkroad::smc::Target::IsroR;
+        silkroad::smc::Link link(t, options);
+        check::is_true(link.target() == silkroad::smc::Target::IsroR, "smc_link_target/kept");
+        check::is_true(link.Login("admin", "x", 2000) == silkroad::smc::LoginError::UnsupportedTarget, "smc_link_target/refused");
+        check::is_true(t.Sent().empty(), "smc_link_target/nothing_sent");
+    }
+
     // Timeout / transport / wrong peer.
     {
         FakeTransport t;

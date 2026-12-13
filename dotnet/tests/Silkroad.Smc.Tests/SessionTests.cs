@@ -210,6 +210,20 @@ namespace Silkroad.Smc.Tests
         }
 
         [Fact]
+        public async Task ATargetThatIsNotSupportedYetSendsNothing()
+        {
+            Assert.Equal(SmcTarget.Vsro, new SmcSessionOptions().Target);
+            (PipeTransport client, PipeTransport serverEnd) = PipeTransport.CreatePair();
+            ServerPeer server = new ServerPeer(serverEnd);
+            using (SmcSession session = new SmcSession(client, new SmcSessionOptions { SecurityHandshake = false, Target = SmcTarget.IsroR }))
+            {
+                Assert.Equal(SmcTarget.IsroR, session.Target);
+                Assert.Equal(LoginError.UnsupportedTarget, await session.LoginAsync("operator", "pa55word"));
+                Assert.Null(server.Read(300));
+            }
+        }
+
+        [Fact]
         public async Task CredentialsThatAreTooLongSendNothing()
         {
             (PipeTransport client, PipeTransport serverEnd) = PipeTransport.CreatePair();
