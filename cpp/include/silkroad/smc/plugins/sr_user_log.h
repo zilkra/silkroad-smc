@@ -76,8 +76,8 @@ silkroad::net::Packet BuildGameLogQuery(const GameLogQuery &q);
 
 // 0x7203 inner 0x4018, server-event-log page query: three fixed fields then two [u16 len] strings.
 // Layout settled from the retail ShardManager reader (SR_ShardManager.exe sub_47b390):
-// u32 cursor (SQL `ID > %d`), u32 server event id (SQL `ServerEventID = %d`), u8 (read, not used by the
-// query), then the from and to date strings. The first reading of field2 as u16 (shard id) was wrong: the
+// u32 cursor (SQL `ID > %d`), u32 server event id (SQL `ServerEventID = %d`), u8 category (the LogType group: 0 Start And End, 1 Completion,
+// 2 Reward, 255 All; SR_UserLog.dll FUN_10022870), then the from and to date strings. The first reading of field2 as u16 (shard id) was wrong: the
 // short request made the ShardManager's reader run off the body and the request got no answer.
 silkroad::net::Packet BuildServerEventLogQuery(uint32_t field1, uint32_t field2, uint8_t field3,
                                      const std::string &text1, const std::string &text2);
