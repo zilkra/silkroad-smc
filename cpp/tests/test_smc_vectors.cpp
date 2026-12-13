@@ -867,12 +867,17 @@ void NoticeCase(const Case &c) {
     }
 }
 
+std::string LogTimeText(const silkroad::smc::concurrent_user_log::LogTime &t) {
+    return std::to_string(t.year) + "," + std::to_string(t.month) + "," + std::to_string(t.day) + "," + std::to_string(t.hour) +
+           "," + std::to_string(t.minute) + "," + std::to_string(t.second) + "," + std::to_string(t.fraction);
+}
+
 void ConcurrentUserLogCase(const Case &c) {
     const View v(c);
     const std::string kind = v.Raw("kind");
     if (kind == "request") {
-        CheckBuilt(v, silkroad::smc::concurrent_user_log::BuildGetConcurrentUserLog(static_cast<uint16_t>(v.Num("period_u16")),
-                                                                          static_cast<uint8_t>(v.Num("shard_u8")),
+        CheckBuilt(v, silkroad::smc::concurrent_user_log::BuildGetConcurrentUserLog(static_cast<uint16_t>(v.Num("shard_u16")),
+                                                                          static_cast<uint8_t>(v.Num("period_u8")),
                                                                           v.Str("begin"), v.Str("end")));
     } else if (kind == "log_result") {
         silkroad::smc::concurrent_user_log::GetConcurrentUserLogResult r;
@@ -880,18 +885,14 @@ void ConcurrentUserLogCase(const Case &c) {
         const bool ok = silkroad::smc::concurrent_user_log::ParseGetConcurrentUserLog(Pkt(v), r, why);
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
         if (ok && v.Raw("result") == "ok") {
-            v.SameNum("header_u16", r.header, v.Num("header_u16"));
-            v.SameNum("shards", static_cast<unsigned>(r.shards.size()), v.Dec("shards"));
-            v.SameNum("periods", static_cast<unsigned>(r.periods.size()), v.Dec("periods"));
-            for (size_t i = 0; i < r.shards.size() && i < v.Dec("shards"); ++i) {
-                const std::string p = "s" + std::to_string(i) + "_raw";
-                v.SameBytes(p.c_str(), Bytes(r.shards[i].record.raw, r.shards[i].record.raw + sizeof(r.shards[i].record.raw)),
-                            v.Hex(p));
-            }
-            for (size_t i = 0; i < r.periods.size() && i < v.Dec("periods"); ++i) {
-                const std::string p = "p" + std::to_string(i) + "_raw";
-                v.SameBytes(p.c_str(), Bytes(r.periods[i].record.raw, r.periods[i].record.raw + sizeof(r.periods[i].record.raw)),
-                            v.Hex(p));
+            v.SameNum("header_u16", r.shard_id, v.Num("header_u16"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                v.Same((p + "begin").c_str(), LogTimeText(r.records[i].begin), v.Raw(p + "begin"));
+                v.Same((p + "end").c_str(), LogTimeText(r.records[i].end), v.Raw(p + "end"));
+                v.SameNum((p + "shard_u16").c_str(), r.records[i].shard_id, v.Num(p + "shard_u16"));
+                v.SameNum((p + "users_u32").c_str(), r.records[i].users, v.Num(p + "users_u32"));
             }
         }
     } else if (kind == "constant") {
@@ -2049,7 +2050,7 @@ int run_smc_vectors_tests() {
     RunFile("server_control.txt", 111, ServerControlCase);
     RunFile("sr_notice.txt", 21, SrNoticeCase);
     RunFile("notice.txt", 49, NoticeCase);
-    RunFile("concurrent_user_log.txt", 21, ConcurrentUserLogCase);
+    RunFile("concurrent_user_log.txt", 16, ConcurrentUserLogCase);
     RunFile("sr_user_punishment.txt", 84, SrUserPunishmentCase);
     RunFile("sr_user_edit.txt", 48, SrUserEditCase);
     RunFile("sr_statistics.txt", 96, SrStatisticsCase);
