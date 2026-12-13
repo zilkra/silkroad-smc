@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
-project(silkroad_smc VERSION 0.6.0 LANGUAGES CXX)
+project(silkroad_smc VERSION 0.7.0 LANGUAGES CXX)
 
-# The console and the tests are built by default only when this is the top-level project, so a parent
+# The console, the tests and the examples are built by default only when this is the top-level project, so a parent
 # project that pulls the library in with add_subdirectory gets the library alone.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(_silkroad_smc_top ON)
@@ -10,6 +10,7 @@ else()
 endif()
 option(SILKROAD_SMC_BUILD_APP "Build the smc command-line console" ${_silkroad_smc_top})
 option(SILKROAD_SMC_BUILD_TESTS "Build the silkroad_smc tests" ${_silkroad_smc_top})
+option(SILKROAD_SMC_BUILD_EXAMPLES "Build the programs in examples/" ${_silkroad_smc_top})
 
 function(silkroad_smc_warnings target)
     if(MSVC)
@@ -85,6 +86,15 @@ if(SILKROAD_SMC_BUILD_APP)
     add_executable(smc app/main.cpp)
     target_link_libraries(smc PRIVATE smc_app)
     silkroad_smc_warnings(smc)
+endif()
+
+if(SILKROAD_SMC_BUILD_EXAMPLES)
+    add_executable(online_users examples/online_users.cpp)
+    target_link_libraries(online_users PRIVATE silkroad::smc)
+    silkroad_smc_warnings(online_users)
+    if(MSVC)
+        target_compile_definitions(online_users PRIVATE _CRT_SECURE_NO_WARNINGS)   # getenv
+    endif()
 endif()
 
 if(SILKROAD_SMC_BUILD_TESTS)

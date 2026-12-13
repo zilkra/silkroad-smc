@@ -50,6 +50,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Build (the library and the example)
+        run: dotnet build dotnet/Silkroad.Smc.sln -c Release
       - name: Test (net8.0)
         run: dotnet test dotnet/Silkroad.Smc.sln -c Release
       - name: Test (netstandard2.1 build)
