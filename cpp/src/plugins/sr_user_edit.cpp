@@ -1,5 +1,4 @@
-// SR_UserEdit.dll codec.
-// the append it follows. See cpp/include/silkroad/smc/plugins/sr_user_edit.h and docs/plugins/SR_UserEdit.md.
+// SR_UserEdit.dll codec. See cpp/include/silkroad/smc/plugins/sr_user_edit.h and docs/plugins/SR_UserEdit.md.
 #include "silkroad/smc/plugins/sr_user_edit.h"
 
 #include <chrono>
@@ -114,117 +113,172 @@ silkroad::net::Packet BuildAccountLookup(const std::string &user_name) {
     return p;
 }
 
-// SR_UserEdit.dll -- opcode, two selectors, then the name.
-// Unconfirmed: kInnerEdit (0x4007) at this site -- the export dropped the opcode store.
-silkroad::net::Packet BuildCharLookup(uint8_t sel1, uint8_t sel2, const std::string &char_name) {
-    return BuildEdit({BytePart(sel1), BytePart(sel2), TextPart(char_name)});
+// SR_UserEdit.dll FUN_1000edd0 (and the other lookups): opcode, mode 0, page, name. A mode other than 0 is
+// refused, so a lookup cannot be turned into a write.
+silkroad::net::Packet BuildCharLookup(uint8_t mode, uint8_t page, const std::string &char_name) {
+    if (mode != kModeRead) return silkroad::net::Packet{};
+    return BuildEdit({BytePart(mode), BytePart(page), TextPart(char_name)});
 }
 
-// SR_UserEdit.dll -- the same shape as the lookup.
-// Unconfirmed: kInnerEdit (0x4007) at this site -- the export dropped the opcode store.
-silkroad::net::Packet BuildCharDelete(uint8_t sel1, uint8_t sel2, const std::string &char_name) {
-    return BuildEdit({BytePart(sel1), BytePart(sel2), TextPart(char_name)});
+// SR_UserEdit.dll FUN_1000f7c0: opcode, 1, 2, name. Nothing else is a delete.
+silkroad::net::Packet BuildCharDelete(uint8_t mode, uint8_t page, const std::string &char_name) {
+    if (mode != kModeWrite || page != 2) return silkroad::net::Packet{};
+    return BuildEdit({BytePart(mode), BytePart(page), TextPart(char_name)});
 }
 
-// SR_UserEdit.dll -- opcode, two selectors, the name, then the eight object fields.
-silkroad::net::Packet BuildCharDeleteFull(uint8_t sel1, uint8_t sel2, const std::string &char_name,
-                                const std::vector<Part> &tail) {
-    std::vector<Part> parts = {BytePart(sel1), BytePart(sel2), TextPart(char_name)};
+// SR_UserEdit.dll FUN_1000f8b0: opcode, 1, 3, name, u8, u8, u16, u16, u16, u32, u64, u64.
+silkroad::net::Packet BuildCharStatEdit(const std::string &name, uint8_t byte_a, uint8_t byte_b, uint16_t word_a,
+                                        uint16_t word_b, uint16_t word_c, uint32_t dword, uint64_t qword_a,
+                                        uint64_t qword_b) {
+    return BuildEdit({BytePart(kModeWrite), BytePart(3), TextPart(name), BytePart(byte_a), BytePart(byte_b),
+                      NumberPart(2, word_a), NumberPart(2, word_b), NumberPart(2, word_c), NumberPart(4, dword),
+                      NumberPart(8, qword_a), NumberPart(8, qword_b)});
+}
+
+// SR_UserEdit.dll FUN_10016c10 (PK edit, 1, 6) and every other `mode, page, name, fixed fields` write.
+silkroad::net::Packet BuildCharEdit(uint8_t mode, uint8_t page, const std::string &name,
+                                    const std::vector<Part> &tail) {
+    std::vector<Part> parts = {BytePart(mode), BytePart(page), TextPart(name)};
     parts.insert(parts.end(), tail.begin(), tail.end());
     return BuildEdit(parts);
 }
 
-// SR_UserEdit.dll -- after 0x7203: body id (+0x226), opcode slot (c4), selector c2
-// selector c3, the name string (FUN_10010630), then three object fields
-// (+0xa7, +0x2a, +0xaa).
-// Unconfirmed: kInnerEdit (0x4007) at this site (the opcode store is dropped) and the widths of the three
-// tail fields (FUN_10010240 copies DI bytes, the DI load is not shown).
-silkroad::net::Packet BuildCharEdit(uint8_t sel1, uint8_t sel2, const std::string &name,
-                          const std::vector<Part> &tail) {
-    std::vector<Part> parts = {BytePart(sel1), BytePart(sel2), TextPart(name)};
+// SR_UserEdit.dll FUN_100178f0: opcode, 1, 0, name, u16, f32, f32, f32, u16.
+silkroad::net::Packet BuildRecordEdit(const std::string &name, uint16_t region, uint32_t x_bits, uint32_t y_bits,
+                                      uint32_t z_bits, uint16_t last) {
+    return BuildEdit({BytePart(0x01), BytePart(0x00), TextPart(name), NumberPart(2, region), NumberPart(4, x_bits),
+                      NumberPart(4, y_bits), NumberPart(4, z_bits), NumberPart(2, last)});
+}
+
+namespace {
+
+bool IsItemPage(uint8_t page) { return page == 9 || page == 0x13 || page == 0xa || page == 0xb; }
+
+}  // namespace
+
+// SR_UserEdit.dll FUN_10012850 (pages 9, 0x13, 0xa) and FUN_1001da30 (page 0xb), search by owner name.
+silkroad::net::Packet BuildItemSearch(uint8_t page, const std::string &owner_name) {
+    if (!IsItemPage(page)) return silkroad::net::Packet{};
+    return BuildEdit({BytePart(kModeRead), BytePart(page), BytePart(1), TextPart(owner_name)});
+}
+
+// The same two functions, search by serial: the serial is a u64, not text.
+silkroad::net::Packet BuildItemSearchBySerial(uint8_t page, uint64_t serial) {
+    if (!IsItemPage(page)) return silkroad::net::Packet{};
+    return BuildEdit({BytePart(kModeRead), BytePart(page), BytePart(3), NumberPart(8, serial)});
+}
+
+// SR_UserEdit.dll FUN_10012ed0 (character item) and FUN_1001e090 (guild storage item).
+silkroad::net::Packet BuildItemDelete(uint8_t mode, uint8_t page, uint8_t sub, const std::string &owner_name,
+                                      const std::vector<Part> &tail) {
+    std::vector<Part> parts = {BytePart(mode), BytePart(page), BytePart(sub), TextPart(owner_name)};
     parts.insert(parts.end(), tail.begin(), tail.end());
     return BuildEdit(parts);
 }
 
-// SR_UserEdit.dll FUN_100178f0 (FUN_100178f0) -- the literal site: body id, 0x4007, 0x01, 0x00, a string
-// (FUN_10010630), then u16 (+0xc), u32 (+0x10), u32 (+0x14), u32 (+0x18), u16 (+0x1c).
-// Unconfirmed: the u16/u32 widths come from the pointer types, the string content is unknown.
-silkroad::net::Packet BuildRecordEdit(const std::string &text, uint16_t f0, uint32_t f1, uint32_t f2, uint32_t f3,
-                            uint16_t f4) {
-    return BuildEdit({BytePart(0x01), BytePart(0x00), TextPart(text), NumberPart(2, f0), NumberPart(4, f1),
-                      NumberPart(4, f2), NumberPart(4, f3), NumberPart(2, f4)});
-}
-
-// SR_UserEdit.dll -- the literal opcode, three selectors, the serial.
-silkroad::net::Packet BuildItemEdit(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial) {
-    return BuildEdit({BytePart(sel1), BytePart(sel2), BytePart(sel3), TextPart(serial)});
-}
-
-// SR_UserEdit.dll -- opcode, three selectors, the serial, one field.
-silkroad::net::Packet BuildItemDelete(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial,
-                            const std::vector<Part> &tail) {
-    std::vector<Part> parts = {BytePart(sel1), BytePart(sel2), BytePart(sel3), TextPart(serial)};
+// SR_UserEdit.dll FUN_10013490 and FUN_1001e610: the same shape as the item delete, sub 2.
+silkroad::net::Packet BuildAddItem(uint8_t mode, uint8_t page, uint8_t sub, const std::string &owner_name,
+                                   const std::vector<Part> &tail) {
+    std::vector<Part> parts = {BytePart(mode), BytePart(page), BytePart(sub), TextPart(owner_name)};
     parts.insert(parts.end(), tail.begin(), tail.end());
     return BuildEdit(parts);
 }
 
-// SR_UserEdit.dll -- the same shape as the item delete.
-silkroad::net::Packet BuildAddItem(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial,
-                         const std::vector<Part> &tail) {
-    std::vector<Part> parts = {BytePart(sel1), BytePart(sel2), BytePart(sel3), TextPart(serial)};
-    parts.insert(parts.end(), tail.begin(), tail.end());
-    return BuildEdit(parts);
-}
-
-// SR_UserEdit.dll -- opcode, two selectors, the object fields,
-// then the new name.
-silkroad::net::Packet BuildRenameChar(uint8_t sel1, uint8_t sel2, const std::vector<Part> &before,
-                            const std::string &new_name) {
-    std::vector<Part> parts = {BytePart(sel1), BytePart(sel2)};
+// SR_UserEdit.dll FUN_10015d60: opcode, 1, 1, u32 jid, u32 0, u32 char id, old name, new name.
+silkroad::net::Packet BuildRenameChar(uint8_t mode, uint8_t page, const std::vector<Part> &before,
+                                      const std::string &new_name) {
+    std::vector<Part> parts = {BytePart(mode), BytePart(page)};
     parts.insert(parts.end(), before.begin(), before.end());
     parts.push_back(TextPart(new_name));
     return BuildEdit(parts);
 }
 
-// SR_UserEdit.dll -- opcode, two selectors, then the guild name.
-silkroad::net::Packet BuildGuildLookup(uint8_t sel1, uint8_t sel2, const std::string &guild_name) {
-    return BuildEdit({BytePart(sel1), BytePart(sel2), TextPart(guild_name)});
+// SR_UserEdit.dll FUN_1001f5e0: opcode, 0, 0xd, guild name. A mode other than 0 is refused.
+silkroad::net::Packet BuildGuildLookup(uint8_t mode, uint8_t page, const std::string &guild_name) {
+    if (mode != kModeRead) return silkroad::net::Packet{};
+    return BuildEdit({BytePart(mode), BytePart(page), TextPart(guild_name)});
 }
 
-// SR_UserEdit.dll -- opcode, two selectors, then three strings.
-silkroad::net::Packet BuildMemberNick(uint8_t sel1, uint8_t sel2, const std::vector<std::string> &nicks) {
-    std::vector<Part> parts = {BytePart(sel1), BytePart(sel2)};
+// SR_UserEdit.dll FUN_1001fb80: opcode, 1, 0xd, guild, character, nickname.
+silkroad::net::Packet BuildMemberNick(uint8_t mode, uint8_t page, const std::vector<std::string> &nicks) {
+    std::vector<Part> parts = {BytePart(mode), BytePart(page)};
     for (const std::string &n : nicks) parts.push_back(TextPart(n));
     return BuildEdit(parts);
 }
 
-// SR_UserEdit.dll (declarations) -- body id, the opcode slot (uStack_cc),
-// two selectors, two C-string appends, then the byte ff2a, `long
-// lStack_c8` (4 bytes on Win32), auStack_d0[2] and auStack_c4[4]: u8, u32, u16, u32.
-// Unconfirmed: the FUN_10010240 copy width is not shown; the tail widths follow the declared types.
-silkroad::net::Packet BuildNumericEdit(uint8_t sel1, uint8_t sel2, const std::string &text1,
-                             const std::string &text2, uint8_t flag, uint32_t value, uint16_t mid,
-                             uint32_t last) {
-    return BuildEdit({BytePart(sel1), BytePart(sel2), TextPart(text1), TextPart(text2), BytePart(flag),
-                      NumberPart(4, value), NumberPart(2, mid), NumberPart(4, last)});
+// SR_UserEdit.dll FUN_10022120: opcode, 1, 4, text, text, u8, u32, u32, u32 (disassembly 0x100224a8..0x100224d1).
+silkroad::net::Packet BuildNumericEdit(const std::string &text1, const std::string &text2, uint8_t flag,
+                                       uint32_t value_a, uint32_t value_b, uint32_t value_c) {
+    return BuildEdit({BytePart(kModeWrite), BytePart(4), TextPart(text1), TextPart(text2), BytePart(flag),
+                      NumberPart(4, value_a), NumberPart(4, value_b), NumberPart(4, value_c)});
 }
 
 // ---- answers ------------------------------------------------------------------------------------
 
-// &LAB_100018a0 (registered, declared) was never turned into a function: no field is
-// recoverable, so only the opcode is checked and the body is kept verbatim.
+// SR_UserEdit.dll FUN_100018a0: u8 result; 2 -> u8 error code; otherwise u8 mode, u8 page, payload.
 bool ParseEditResult(const silkroad::net::Packet &pkt, EditResult &out, std::string &why) {
     out = EditResult();
     if (!ExpectOpcode(pkt, kOpEditResult, why)) return false;
     out.body = pkt.body;
+    if (pkt.body.empty()) {
+        why = "truncated result byte";
+        return false;
+    }
+    out.result = pkt.body[0];
+    if (out.result == 2) {
+        out.failed = true;
+        if (pkt.body.size() < 2) {
+            why = "truncated error code";
+            return false;
+        }
+        out.error_code = pkt.body[1];
+        return true;
+    }
+    if (pkt.body.size() < 3) {
+        why = "truncated mode or page byte";
+        return false;
+    }
+    out.mode = pkt.body[1];
+    out.page = pkt.body[2];
+    out.payload.assign(pkt.body.begin() + 3, pkt.body.end());
     return true;
 }
 
-// &LAB_10001720 (registered, declared), same situation.
+// SR_UserEdit.dll FUN_10001760.
+const char *EditErrorText(uint8_t code) {
+    switch (code) {
+        case 3: return "invalid operation";
+        case 4: return "cannot find target";
+        case 5: return "invalid request message";
+        case 6: return "cannot find character";
+        case 7: return "database query failed";
+        case 8: return "invalid session id";
+        case 9: return "invalid overlap id";
+        case 12: return "invalid storage type";
+        case 14: return "user in game";
+        case 15: return "servers are in standby state";
+        default: return "unknown";
+    }
+}
+
+// SR_UserEdit.dll FUN_10015460: u8 result; 2 -> u8 code; otherwise the user JID and the character list.
 bool ParseAccountResult(const silkroad::net::Packet &pkt, AccountResult &out, std::string &why) {
     out = AccountResult();
     if (!ExpectOpcode(pkt, kOpAccountResult, why)) return false;
     out.body = pkt.body;
+    if (pkt.body.empty()) {
+        why = "truncated result byte";
+        return false;
+    }
+    out.result = pkt.body[0];
+    if (out.result == 2) {
+        out.failed = true;
+        if (pkt.body.size() < 2) {
+            why = "truncated error code";
+            return false;
+        }
+        out.error_code = pkt.body[1];
+    }
     return true;
 }
 

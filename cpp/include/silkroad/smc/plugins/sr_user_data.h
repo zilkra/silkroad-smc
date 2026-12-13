@@ -1,19 +1,14 @@
 #pragma once
 
-// SR_UserData.dll codec: the shard user-data browser (read-only searches and page queries).
-// Spec: docs/plugins/SR_UserData.md. Export: SR_UserData.dll.
+// SR_UserData.dll codec: the shard user-data browser. Every request of this plugin is a read: the shard registers
+// the six inner opcodes below as selectors (SR_ShardManager.exe: 0x4001 FUN_004117a0, 0x4002 FUN_00411960,
+// 0x4008 FUN_00411ab0, 0x400c FUN_004119d0, 0x4010 FUN_00411880) and nothing in the plugin writes data.
+// Spec: docs/plugins/SR_UserData.md.
 //
-// Retail sends every request as a 0x7203 relay to one shard body (the shard record word +0x226, read
-// through DAT_100bf3a0 +0x24 and appended first at every site, e.g. /), so the
-// builders below produce the INNER packet and the caller passes the shard body id to
-// Link::SendToShard.
-//
-// Only three inner opcodes are written into the export (0x4001/0x4002, 0x4008);
-// at the other send sites the value comes from a stack slot whose store the decompiler
-// dropped (inventory open question 1). Those builders therefore take the inner opcode as an argument
-// and the same for the selector bytes. Likewise FUN_1000fb10 copies DI bytes and no call site shows
-// the DI load (open question 2), so a selector byte is the best-supported width where the export
-// shows a byte-sized stack slot.
+// Retail sends every request as a 0x7203 relay to one shard body (the shard record word +0x226, read through the
+// server list and appended first at every site), so the builders below produce the INNER packet and the caller
+// passes the shard body id to Link::SendToShard. The inner opcode is a literal at every send site and is fixed in
+// each builder; no builder takes an opcode.
 
 #include "silkroad/net/packet.h"
 
@@ -24,10 +19,12 @@
 
 namespace silkroad::smc::sr_user_data {
 
-// Inner opcodes the export fixes literally.
-constexpr uint16_t kInnerHistory = 0x4001;   // and
-constexpr uint16_t kInnerDetail = 0x4002;
-constexpr uint16_t kInnerNick = 0x4008;      // raw cursor write
+// The inner opcodes of the six requests.
+constexpr uint16_t kInnerHistory = 0x4001;   // FUN_10010380, FUN_10013a30
+constexpr uint16_t kInnerDetail = 0x4002;    // the page requests, one send site per page
+constexpr uint16_t kInnerNick = 0x4008;      // FUN_1001c5b0
+constexpr uint16_t kInnerRanking = 0x400c;   // FUN_1001c000
+constexpr uint16_t kInnerSiege = 0x4010;     // FUN_10019a90
 
 // Answers (handler table, opcode = tableIndex - 0x1c).
 constexpr uint16_t kOpPageData = 0x8002;     // FUN_10001840
@@ -42,55 +39,36 @@ constexpr size_t kMaxNameBytes = 0x20;
 
 // ---- requests -----------------------------------------------------------------------------------
 
-// "Show History by Serial" (second entry point). Appends: target body id
-// 0x4001, the byte 4 (uStack_ce = 4), the byte 0 (uStack_cd = 0),
-// four [u16 len] strings (-- the serial text, "" and "" and "SMC"), then the dword 0x32
-// (uStack_cc = 0x32).
-// Unconfirmed: the 4 / 0 / 0x32 widths (FUN_1000fb10's DI is dropped; the stack slots are
-// undefined1, undefined1 and undefined4) -- 1, 1 and 4 bytes are implemented.
+// "Show History by Serial" (FUN_10010380 and FUN_10013a30, identical): opcode 0x4001, u8 4, u8 0, then four
+// strings in this order: "SMC", "", "", the serial, then the u32 0x32. The serial is the decimal text of a u64
+// (the plugin formats the list row with %I64d). The older builder put the serial in the first string and "SMC" in
+// the last; the shard reads the serial from the fourth string.
 silkroad::net::Packet BuildHistoryBySerial(const std::string &serial);
 
-// "Show Detail Information": target body id, 0x4002, the page byte
-// (&stack0xffffffb3), the character name as a C-string append (FUN_1000fba0), then
-// four raw bytes from auStack_4c.
-// Unconfirmed: `page` and the four-byte trailer (the inventory read it as a second string; the
-// export shows FUN_1000fb10 over an undefined1[4], i.e. a fixed four-byte field).
-silkroad::net::Packet BuildCharDetail(uint8_t page, const std::string &char_name, uint32_t extra);
+// The 0x4002 page requests. Opcode 0x4002, then `page` (u8), `name` as a [u16 len] string and a tail that depends on
+// the page. The pages retail sends and what `name` is:
+//   1, 6, 9              character name (FUN_1000e840, FUN_1001a1d0, FUN_10016480), no tail
+//   5, 8, 0xc            guild name (FUN_10018910, FUN_10012cc0, FUN_1001b9f0), no tail
+//   2, 3, 4, 0xe         character name (FUN_100135c0, the "target" combo), no tail
+//   7                    character name (the same site), tail u32 0
+//   0xa                  character name (FUN_10017340, "Show Detail Information"), tail u32 `extra`, the item data of the
+//                        selected list row (what it holds is not decoded)
+//   0xb                  guild name (FUN_1000ff00, the guild storage page), tail u32 0
+// Any other page gives an empty packet, and so does a non-zero `extra` for a page that does not take it. The old
+// builder always appended four bytes; retail does that only for pages 7, 0xa and 0xb.
+silkroad::net::Packet BuildCharDetail(uint8_t page, const std::string &name, uint32_t extra);
 
-// Nickname search on every shard: target body id, 0x4008, the mode byte
-// then [u16 len]nickname (a NULL name is sent as a zero length).
+// Nickname search on every shard (FUN_1001c5b0): u16 shard record word, opcode 0x4008, u8 mode, [u16 len]nickname
+// (a NULL name is sent as a zero length). One message per shard in the list.
 silkroad::net::Packet BuildNickSearch(uint8_t mode, const std::string &nickname);
 
-// The one-string searches: character and guild.
-// Appends: target body id, the two-byte inner opcode,
-// one selector byte, then the [u16 len]name.
-// Unconfirmed: the opcode and the selector value (their stores are missing from the export).
-silkroad::net::Packet BuildNameSearch(uint16_t inner_opcode, uint8_t selector, const std::string &name);
+// The fortress / union page (FUN_10019a90): opcode 0x4010, u8 1 (the shard's "QueryTarget", 1 = fortress), then the u32
+// item data of the fortress combo. The plugin refuses a zero locally.
+silkroad::net::Packet BuildSiegeSearch(uint32_t fortress_id);
 
-// Item search. Appends: target body id, the two-byte inner opcode (&stack0xffffffc0),
-// one selector byte, the [u16 len]key, then &stack0xffffffc0 -- the opcode slot -- again, so the
-// inner opcode is re-appended as 2 bytes after the key.
-// Unconfirmed: the opcode, the selector, and the width of the re-appended opcode slot (2 bytes assumed).
-silkroad::net::Packet BuildItemSearch(uint16_t inner_opcode, uint8_t selector, const std::string &key);
-
-// Character item-page search: target body id, the two-byte inner opcode, one selector
-// byte, the [u16 len]char name and -- only when the page selector is 7 -- the opcode slot
-// (&stack0xffffffc0) re-appended as 2 bytes.
-// Unconfirmed: the opcode/selector and the width of the re-appended opcode slot.
-silkroad::net::Packet BuildCharItemSearch(uint16_t inner_opcode, uint8_t selector, const std::string &char_name,
-                                bool page7);
-
-// Siege-fortress page request (guard "please type siege fortress name or select shard"):
-// target body id, the two-byte inner opcode, one selector byte, then eight raw bytes from
-// auStack_c.
-// Unconfirmed: the opcode/selector and the eight-byte field (the inventory read it as four bytes;
-// the export appends undefined1[8]).
-silkroad::net::Packet BuildSiegeSearch(uint16_t inner_opcode, uint8_t selector, uint64_t value);
-
-// Three-combo refresh: target body id, the two-byte inner opcode, then the two bytes at
-// &stack0xfffffff2 / &stack0xfffffff3.
-// Unconfirmed: the opcode and both bytes (three FUN_1003c9e0 combo reads).
-silkroad::net::Packet BuildTwoKeyRefresh(uint16_t inner_opcode, uint8_t first, uint8_t second);
+// The trijob ranking request (FUN_1001c000): opcode 0x400c, then the two bytes read from the second and third combo
+// (the body id comes from the first combo). The answer is 0x800c.
+silkroad::net::Packet BuildTwoKeyRefresh(uint8_t first, uint8_t second);
 
 // ---- answers ------------------------------------------------------------------------------------
 

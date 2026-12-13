@@ -1366,30 +1366,15 @@ void SrUserDataCase(const Case &c) {
         CheckBuilt(v, silkroad::smc::sr_user_data::BuildHistoryBySerial(v.Str("serial")));
     } else if (kind == "detail") {
         CheckBuilt(v, silkroad::smc::sr_user_data::BuildCharDetail(static_cast<uint8_t>(v.Num("page_u8")),
-                                                        v.Str("char_name"), v.Num("extra_u32")));
+                                                        v.Str("name"), v.Num("extra_u32")));
     } else if (kind == "nick") {
         CheckBuilt(v, silkroad::smc::sr_user_data::BuildNickSearch(static_cast<uint8_t>(v.Num("mode_u8")),
                                                          v.Str("nickname")));
-    } else if (kind == "name_search") {
-        CheckBuilt(v, silkroad::smc::sr_user_data::BuildNameSearch(v.Num("inner_opcode_u16"),
-                                                         static_cast<uint8_t>(v.Num("selector_u8")),
-                                                         v.Str("name")));
-    } else if (kind == "item_search") {
-        CheckBuilt(v, silkroad::smc::sr_user_data::BuildItemSearch(v.Num("inner_opcode_u16"),
-                                                         static_cast<uint8_t>(v.Num("selector_u8")),
-                                                         v.Str("key")));
-    } else if (kind == "char_item") {
-        CheckBuilt(v, silkroad::smc::sr_user_data::BuildCharItemSearch(
-                          v.Num("inner_opcode_u16"), static_cast<uint8_t>(v.Num("selector_u8")),
-                          v.Str("char_name"), v.Flag("page7")));
     } else if (kind == "siege_search") {
-        CheckBuilt(v, silkroad::smc::sr_user_data::BuildSiegeSearch(v.Num("inner_opcode_u16"),
-                                                          static_cast<uint8_t>(v.Num("selector_u8")),
-                                                          DecU64(v, "value")));
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildSiegeSearch(v.Num("fortress_id_u32")));
     } else if (kind == "refresh") {
-        CheckBuilt(v, silkroad::smc::sr_user_data::BuildTwoKeyRefresh(
-                          v.Num("inner_opcode_u16"), static_cast<uint8_t>(v.Num("first_u8")),
-                          static_cast<uint8_t>(v.Num("second_u8"))));
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildTwoKeyRefresh(static_cast<uint8_t>(v.Num("first_u8")),
+                                                                      static_cast<uint8_t>(v.Num("second_u8"))));
     } else if (kind == "page_data") {
         silkroad::smc::sr_user_data::PageDataResult r;
         const bool ok = silkroad::smc::sr_user_data::ParsePageData(Pkt(v), r, why);
@@ -1617,10 +1602,13 @@ void SrUserEditCase(const Case &c) {
             CheckBuilt(v, silkroad::smc::sr_user_edit::BuildCharDelete(
                               static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
                               v.Str("char_name")));
-        } else if (m == "char_delete_full") {
-            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildCharDeleteFull(
-                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
-                              v.Str("char_name"), PartsOf(v, "tail")));
+        } else if (m == "char_stat_edit") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildCharStatEdit(
+                              v.Str("name"), static_cast<uint8_t>(v.Num("byte_a_u8")),
+                              static_cast<uint8_t>(v.Num("byte_b_u8")), static_cast<uint16_t>(v.Num("word_a_u16")),
+                              static_cast<uint16_t>(v.Num("word_b_u16")), static_cast<uint16_t>(v.Num("word_c_u16")),
+                              v.Num("dword_u32"), std::strtoull(v.Raw("qword_a_u64").c_str(), nullptr, 16),
+                              std::strtoull(v.Raw("qword_b_u64").c_str(), nullptr, 16)));
         } else if (m == "char_edit") {
             CheckBuilt(v, silkroad::smc::sr_user_edit::BuildCharEdit(
                               static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
@@ -1629,18 +1617,20 @@ void SrUserEditCase(const Case &c) {
             CheckBuilt(v, silkroad::smc::sr_user_edit::BuildRecordEdit(
                               v.Str("text"), static_cast<uint16_t>(v.Num("f0_u16")), v.Num("f1_u32"), v.Num("f2_u32"),
                               v.Num("f3_u32"), static_cast<uint16_t>(v.Num("f4_u16"))));
-        } else if (m == "item_edit") {
-            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildItemEdit(
-                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
-                              static_cast<uint8_t>(v.Num("sel3_u8")), v.Str("serial")));
+        } else if (m == "item_search") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildItemSearch(static_cast<uint8_t>(v.Num("page_u8")),
+                                                                       v.Str("owner_name")));
+        } else if (m == "item_search_serial") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildItemSearchBySerial(
+                              static_cast<uint8_t>(v.Num("page_u8")), std::strtoull(v.Raw("serial_u64").c_str(), nullptr, 16)));
         } else if (m == "item_delete") {
             CheckBuilt(v, silkroad::smc::sr_user_edit::BuildItemDelete(
                               static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
-                              static_cast<uint8_t>(v.Num("sel3_u8")), v.Str("serial"), PartsOf(v, "tail")));
+                              static_cast<uint8_t>(v.Num("sel3_u8")), v.Str("owner"), PartsOf(v, "tail")));
         } else if (m == "add_item") {
             CheckBuilt(v, silkroad::smc::sr_user_edit::BuildAddItem(
                               static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
-                              static_cast<uint8_t>(v.Num("sel3_u8")), v.Str("serial"), PartsOf(v, "tail")));
+                              static_cast<uint8_t>(v.Num("sel3_u8")), v.Str("owner"), PartsOf(v, "tail")));
         } else if (m == "rename") {
             CheckBuilt(v, silkroad::smc::sr_user_edit::BuildRenameChar(
                               static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
@@ -1657,9 +1647,8 @@ void SrUserEditCase(const Case &c) {
                               static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")), nicks));
         } else if (m == "numeric") {
             CheckBuilt(v, silkroad::smc::sr_user_edit::BuildNumericEdit(
-                              static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
-                              v.Str("text1"), v.Str("text2"), static_cast<uint8_t>(v.Num("flag_u8")), v.Num("value_u32"),
-                              static_cast<uint16_t>(v.Num("mid_u16")), v.Num("last_u32")));
+                              v.Str("text1"), v.Str("text2"), static_cast<uint8_t>(v.Num("flag_u8")), v.Num("value_a_u32"),
+                              v.Num("value_b_u32"), v.Num("value_c_u32")));
         } else {
             Fail(v.Where(), "unknown message '" + m + "'");
         }
@@ -1667,12 +1656,26 @@ void SrUserEditCase(const Case &c) {
         silkroad::smc::sr_user_edit::EditResult r;
         const bool ok = silkroad::smc::sr_user_edit::ParseEditResult(Pkt(v), r, why);
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
-        if (ok && v.Raw("result") == "ok") v.SameBytes("body_hex", r.body, v.Hex("body_hex"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameBytes("body_hex", r.body, v.Hex("body_hex"));
+            v.Same("failed", r.failed ? "1" : "0", v.Raw("failed"));
+            if (r.failed) {
+                v.SameNum("error_code_u8", r.error_code, v.Num("error_code_u8"));
+            } else {
+                v.SameNum("mode_u8", r.mode, v.Num("mode_u8"));
+                v.SameNum("page_u8", r.page, v.Num("page_u8"));
+                v.SameBytes("payload_hex", r.payload, v.Hex("payload_hex"));
+            }
+        }
     } else if (kind == "account_result") {
         silkroad::smc::sr_user_edit::AccountResult r;
         const bool ok = silkroad::smc::sr_user_edit::ParseAccountResult(Pkt(v), r, why);
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
-        if (ok && v.Raw("result") == "ok") v.SameBytes("body_hex", r.body, v.Hex("body_hex"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameBytes("body_hex", r.body, v.Hex("body_hex"));
+            v.Same("failed", r.failed ? "1" : "0", v.Raw("failed"));
+            if (r.failed) v.SameNum("error_code_u8", r.error_code, v.Num("error_code_u8"));
+        }
     } else if (kind == "relay_error") {
         silkroad::smc::sr_user_edit::RelayError r;
         const bool ok = silkroad::smc::sr_user_edit::ParseRelayError(Pkt(v), r, why);

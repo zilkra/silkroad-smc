@@ -7,16 +7,18 @@ using Silkroad.Net;
 namespace Silkroad.Smc.Plugins.SrUserEdit
 {
     /// <summary>
-    /// The SR_UserEdit plugin of the console (the character editor / repair tool), as a pure codec: 36 relayed
+    /// The SR_UserEdit plugin of the console (the character editor / repair tool), as a pure codec: relayed
     /// 0x4007 edits, one direct 0x7411 account lookup, and their answers (0x8007, 0xB411) plus the GlobalManager's
     /// 0xB203 relay failure. The shared vectors in <c>vectors/&lt;game build&gt;/sr_user_edit.txt</c> pin every
     /// message. A builder that refuses its input returns an empty packet (opcode 0, nothing to send).
     /// <para>
     /// Every 0x4007 message is the inner body of a relayed message:
-    /// <c>[u16 target body][u16 0x4007][2 to 4 selectors][optional [u16 len]text][optional fixed fields]</c>.
-    /// The target body id is written by the relay, so the builders produce the inner packet and the caller sends it
-    /// to a shard. Most selector values and several tail widths are not confirmed against a server, so they are
-    /// caller arguments.
+    /// <c>[u16 target body][u16 0x4007][mode u8][page u8][optional sub u8][payload]</c>. Mode 0 is a read (the shard's
+    /// CCharDataSelector), mode 1 a write (CCharDataEditor); the shard refuses any other mode (SR_ShardManager.exe
+    /// FUN_00466630). The page picks the table: 0 position, 1 rename, 2 delete, 3 character stats, 4 guild stats, 6 PK,
+    /// 7 trijob, 9, 0x13 and 0xa items, 0xb guild storage, 0xc timed job, 0xd guild member and so on. The target body id is
+    /// written by the relay, so the builders produce the inner packet and the caller sends it to a shard. The generic
+    /// builders take the selector bytes as arguments, so a caller can build a write with them; the console does not.
     /// </para>
     /// </summary>
     public static class SrUserEditCodec
@@ -35,6 +37,12 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
 
         /// <summary>The GlobalManager's relay failure: 0xB203.</summary>
         public const ushort OpRelayError = 0xB203;
+
+        /// <summary>Selector mode of a read (the shard's CCharDataSelector).</summary>
+        public const byte ModeRead = 0;
+
+        /// <summary>Selector mode of a write (the shard's CCharDataEditor).</summary>
+        public const byte ModeWrite = 1;
 
         /// <summary>The character name limit of the console's editor ("under 32 bytes"); the codec does not enforce it.</summary>
         public const int MaxCharNameBytes = 0x20;
@@ -136,119 +144,169 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
         }
 
         /// <summary>
-        /// Character lookup: opcode 0x4007, two selector bytes, then the character name. The selector values are
-        /// not confirmed against a server.
+        /// A read with a character name: 0x4007, <paramref name="mode"/>, <paramref name="page"/>, the name. The
+        /// character lookup is mode 0, page 3 (SR_UserEdit.dll FUN_1000edd0); the position (0), PK (6), trijob (7),
+        /// timed-job (0xc) and trijob nickname (0xe) lookups have the same shape. A lookup is a read: a mode other
+        /// than 0 gives an empty packet, so this function cannot build a delete or an edit.
         /// </summary>
-        public static Packet BuildCharLookup(byte sel1, byte sel2, string charName, Encoding? encoding = null)
+        public static Packet BuildCharLookup(byte mode, byte page, string charName, Encoding? encoding = null)
         {
             if (charName == null)
             {
                 throw new ArgumentNullException(nameof(charName));
             }
-            return BuildSelectorText(sel1, sel2, WireText.Encode(charName, encoding, nameof(charName)));
+            if (mode != ModeRead)
+            {
+                return new Packet();
+            }
+            return BuildSelectorText(mode, page, WireText.Encode(charName, encoding, nameof(charName)));
         }
 
         /// <summary>
-        /// The confirmed character delete, the same shape as the lookup. The selector values are not confirmed
-        /// against a server.
+        /// The character delete (SR_UserEdit.dll FUN_1000f7c0, after its "delete this character permanantly" question):
+        /// 0x4007, mode 1, page 2, the name; the shard runs _ForceDeleteCharacter. Any other mode or page gives an
+        /// empty packet.
         /// </summary>
-        public static Packet BuildCharDelete(byte sel1, byte sel2, string charName, Encoding? encoding = null)
+        public static Packet BuildCharDelete(byte mode, byte page, string charName, Encoding? encoding = null)
         {
             if (charName == null)
             {
                 throw new ArgumentNullException(nameof(charName));
             }
-            return BuildSelectorText(sel1, sel2, WireText.Encode(charName, encoding, nameof(charName)));
-        }
-
-        /// <summary>
-        /// The full-record delete: opcode 0x4007, two selectors, the character name, then the fields read from the
-        /// editor object. The widths and meanings of those tail fields are not confirmed against a server, so the
-        /// caller supplies them as parts.
-        /// </summary>
-        public static Packet BuildCharDeleteFull(byte sel1, byte sel2, string charName, IEnumerable<EditPart> tail, Encoding? encoding = null)
-        {
-            if (charName == null)
+            if (mode != ModeWrite || page != 2)
             {
-                throw new ArgumentNullException(nameof(charName));
+                return new Packet();
             }
-            return BuildWithTail(sel1, sel2, charName, tail, encoding, nameof(charName));
+            return BuildSelectorText(mode, page, WireText.Encode(charName, encoding, nameof(charName)));
         }
 
         /// <summary>
-        /// The character edit: the inner opcode 0x4007, two selectors, the name, then the object fields. The inner
-        /// opcode at that site and the widths of the tail fields are not confirmed against a server.
+        /// The character stat update (SR_UserEdit.dll FUN_1000f8b0, the editor's "Update" button): 0x4007, mode 1, page 3,
+        /// the name, then u8, u8, u16, u16, u16, u32, u64, u64. The shard runs
+        /// <c>_EditCharStat 'name', %d x6, %I64d x2</c>, so the widths and the order are settled. By the order of the
+        /// dialog checks the two bytes are the current and the maximum level and the two u64 are RemainGold and ExpOffset;
+        /// which of the three u16 and the u32 is which stat is not settled, so the parameters are named by position. The
+        /// console has no verb for this message.
         /// </summary>
-        public static Packet BuildCharEdit(byte sel1, byte sel2, string name, IEnumerable<EditPart> tail, Encoding? encoding = null)
+        public static Packet BuildCharStatEdit(string name, byte byteA, byte byteB, ushort wordA, ushort wordB, ushort wordC, uint dword,
+            ulong qwordA, ulong qwordB, Encoding? encoding = null)
         {
             if (name == null)
             {
                 throw new ArgumentNullException(nameof(name));
             }
-            return BuildWithTail(sel1, sel2, name, tail, encoding, nameof(name));
-        }
-
-        /// <summary>
-        /// The literal record edit: 0x4007, <c>01 00</c>, a text, then u16, u32, u32, u32 and u16. The meaning of
-        /// the fields and the text is not confirmed against a server.
-        /// </summary>
-        public static Packet BuildRecordEdit(string text, ushort f0, uint f1, uint f2, uint f3, ushort f4, Encoding? encoding = null)
-        {
-            if (text == null)
-            {
-                throw new ArgumentNullException(nameof(text));
-            }
-            byte[] encoded = WireText.Encode(text, encoding, nameof(text));
             return BuildEdit(OpInnerEdit, new[]
             {
-                BytePart(0x01), BytePart(0x00), TextPart(encoded), NumberPart(2, f0), NumberPart(4, f1), NumberPart(4, f2),
-                NumberPart(4, f3), NumberPart(2, f4)
+                BytePart(ModeWrite), BytePart(3), TextPart(WireText.Encode(name, encoding, nameof(name))), BytePart(byteA),
+                BytePart(byteB), NumberPart(2, wordA), NumberPart(2, wordB), NumberPart(2, wordC), NumberPart(4, dword),
+                NumberPart(8, qwordA), NumberPart(8, qwordB)
             });
         }
 
         /// <summary>
-        /// Item edit by serial: 0x4007, three selectors and the serial text. The console requires the serial to be
-        /// numeric and sends it as text; the codec does not check it. The selector values are not confirmed against
-        /// a server.
+        /// A write that is mode, page, name, then fixed fields: 0x4007, the two selectors, the name, then
+        /// <paramref name="tail"/>. The PK edit (SR_UserEdit.dll FUN_10016c10) is mode 1, page 6 with a u8, a u16 and a u32
+        /// (the shard runs <c>_EditCharPK 'name', %d, %d, %d</c>). The dialog labels read Daily PK, PK Penalty Level and
+        /// PK Penalty Point, but the machine code does not tie a label to a field, so the console has no verb for it.
         /// </summary>
-        public static Packet BuildItemEdit(byte sel1, byte sel2, byte sel3, string serial, Encoding? encoding = null)
+        public static Packet BuildCharEdit(byte mode, byte page, string name, IEnumerable<EditPart> tail, Encoding? encoding = null)
         {
-            if (serial == null)
+            if (name == null)
             {
-                throw new ArgumentNullException(nameof(serial));
+                throw new ArgumentNullException(nameof(name));
             }
-            return BuildEdit(OpInnerEdit, new[]
-            {
-                BytePart(sel1), BytePart(sel2), BytePart(sel3), TextPart(WireText.Encode(serial, encoding, nameof(serial)))
-            });
-        }
-
-        /// <summary>Item delete: 0x4007, three selectors, the serial text, then the trailing fields.</summary>
-        public static Packet BuildItemDelete(byte sel1, byte sel2, byte sel3, string serial, IEnumerable<EditPart> tail, Encoding? encoding = null)
-        {
-            if (serial == null)
-            {
-                throw new ArgumentNullException(nameof(serial));
-            }
-            return BuildThreeSelectorTail(sel1, sel2, sel3, serial, tail, encoding, nameof(serial));
-        }
-
-        /// <summary>Add item: the same shape as the item delete.</summary>
-        public static Packet BuildAddItem(byte sel1, byte sel2, byte sel3, string serial, IEnumerable<EditPart> tail, Encoding? encoding = null)
-        {
-            if (serial == null)
-            {
-                throw new ArgumentNullException(nameof(serial));
-            }
-            return BuildThreeSelectorTail(sel1, sel2, sel3, serial, tail, encoding, nameof(serial));
+            return BuildWithTail(mode, page, name, tail, encoding, nameof(name));
         }
 
         /// <summary>
-        /// Rename: 0x4007, two selectors, the fields taken from the editor object (the old name among them, as a
-        /// part), then the new name as a second string. The object fields' meaning is not confirmed against a
-        /// server.
+        /// The position change (SR_UserEdit.dll FUN_100178f0): 0x4007, 1, 0, the name, u16 region, three 4-byte values and
+        /// a last u16. The three 4-byte values are IEEE floats (X, Y, Z; the plugin loads them with fld) and are passed as
+        /// raw bits. The shard runs <c>_ModifyCharPos 'name', %d, %f, %f, %f, %d</c>. No console verb.
         /// </summary>
-        public static Packet BuildRenameChar(byte sel1, byte sel2, IEnumerable<EditPart> before, string newName, Encoding? encoding = null)
+        public static Packet BuildRecordEdit(string name, ushort region, uint xBits, uint yBits, uint zBits, ushort last, Encoding? encoding = null)
+        {
+            if (name == null)
+            {
+                throw new ArgumentNullException(nameof(name));
+            }
+            byte[] encoded = WireText.Encode(name, encoding, nameof(name));
+            return BuildEdit(OpInnerEdit, new[]
+            {
+                BytePart(0x01), BytePart(0x00), TextPart(encoded), NumberPart(2, region), NumberPart(4, xBits), NumberPart(4, yBits),
+                NumberPart(4, zBits), NumberPart(2, last)
+            });
+        }
+
+        /// <summary>
+        /// Item search by owner name: 0x4007, 0, <paramref name="page"/>, 1, the name. The page is 9 (character
+        /// inventory), 0x13 (avatar inventory), 0xa (character storage) or 0xb (guild storage, the name is then the guild
+        /// name), as SR_UserEdit.dll FUN_10012850 and FUN_1001da30 map the view. Any other page gives an empty packet.
+        /// </summary>
+        public static Packet BuildItemSearch(byte page, string ownerName, Encoding? encoding = null)
+        {
+            if (ownerName == null)
+            {
+                throw new ArgumentNullException(nameof(ownerName));
+            }
+            if (!IsItemPage(page))
+            {
+                return new Packet();
+            }
+            return BuildEdit(OpInnerEdit, new[]
+            {
+                BytePart(ModeRead), BytePart(page), BytePart(1), TextPart(WireText.Encode(ownerName, encoding, nameof(ownerName)))
+            });
+        }
+
+        /// <summary>
+        /// Item search by serial: 0x4007, 0, <paramref name="page"/>, 3, then the serial as an 8-byte number, not as text
+        /// (SR_UserEdit.dll FUN_10012850 parses the dialog text with FUN_1000ff40 first). Any page that is not an item page
+        /// gives an empty packet.
+        /// </summary>
+        public static Packet BuildItemSearchBySerial(byte page, ulong serial)
+        {
+            if (!IsItemPage(page))
+            {
+                return new Packet();
+            }
+            return BuildEdit(OpInnerEdit, new[] { BytePart(ModeRead), BytePart(page), BytePart(3), NumberPart(8, serial) });
+        }
+
+        /// <summary>
+        /// Item delete: 0x4007, mode, page, sub, the OWNER NAME (not a serial), then <paramref name="tail"/>. Retail sends,
+        /// for a character item (pages 9, 0x13, 0xa; SR_UserEdit.dll FUN_10012ed0), u8 slot, u32, u64 taken from the
+        /// selected list row, and for guild storage (page 0xb; FUN_1001e090) only the u8 slot. The shard runs
+        /// <c>_SMC_DEL_ITEM kind, 'owner', slot</c> and uses the slot only. What the u32 and the u64 hold is not settled,
+        /// so the console has no verb for this message.
+        /// </summary>
+        public static Packet BuildItemDelete(byte mode, byte page, byte sub, string ownerName, IEnumerable<EditPart> tail, Encoding? encoding = null)
+        {
+            if (ownerName == null)
+            {
+                throw new ArgumentNullException(nameof(ownerName));
+            }
+            return BuildThreeSelectorTail(mode, page, sub, ownerName, tail, encoding, nameof(ownerName));
+        }
+
+        /// <summary>
+        /// Add item (sub 2; SR_UserEdit.dll FUN_10013490 and FUN_1001e610): 0x4007, mode, page, sub, the OWNER NAME, then a
+        /// 0x143-byte item record that is not decoded here. No console verb.
+        /// </summary>
+        public static Packet BuildAddItem(byte mode, byte page, byte sub, string ownerName, IEnumerable<EditPart> tail, Encoding? encoding = null)
+        {
+            if (ownerName == null)
+            {
+                throw new ArgumentNullException(nameof(ownerName));
+            }
+            return BuildThreeSelectorTail(mode, page, sub, ownerName, tail, encoding, nameof(ownerName));
+        }
+
+        /// <summary>
+        /// Rename (mode 1, page 1; SR_UserEdit.dll FUN_10015d60): 0x4007, the two selectors, <paramref name="before"/>, then
+        /// the new name. Retail's <paramref name="before"/> is u32 user JID, u32 0, u32 character id and the old name as a
+        /// text part. The shard runs <c>_RenameCharNameByID charid, 'new name'</c>.
+        /// </summary>
+        public static Packet BuildRenameChar(byte mode, byte page, IEnumerable<EditPart> before, string newName, Encoding? encoding = null)
         {
             if (before == null)
             {
@@ -258,36 +316,42 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
             {
                 throw new ArgumentNullException(nameof(newName));
             }
-            List<EditPart> parts = new List<EditPart> { BytePart(sel1), BytePart(sel2) };
+            List<EditPart> parts = new List<EditPart> { BytePart(mode), BytePart(page) };
             parts.AddRange(before);
             parts.Add(TextPart(WireText.Encode(newName, encoding, nameof(newName))));
             return BuildEdit(OpInnerEdit, parts);
         }
 
         /// <summary>
-        /// Guild lookup: 0x4007, two selectors, then the guild name as one string. The selector values are not
-        /// confirmed against a server.
+        /// A guild read with a name: 0x4007, mode, page, the name. The guild lookup is mode 0, page 0xd (SR_UserEdit.dll
+        /// FUN_1001f5e0). A mode other than 0 gives an empty packet. The page 4 lookups carry a third selector byte and
+        /// are not built here.
         /// </summary>
-        public static Packet BuildGuildLookup(byte sel1, byte sel2, string guildName, Encoding? encoding = null)
+        public static Packet BuildGuildLookup(byte mode, byte page, string guildName, Encoding? encoding = null)
         {
             if (guildName == null)
             {
                 throw new ArgumentNullException(nameof(guildName));
             }
-            return BuildSelectorText(sel1, sel2, WireText.Encode(guildName, encoding, nameof(guildName)));
+            if (mode != ModeRead)
+            {
+                return new Packet();
+            }
+            return BuildSelectorText(mode, page, WireText.Encode(guildName, encoding, nameof(guildName)));
         }
 
         /// <summary>
-        /// "Modify selected member nick": 0x4007, two selectors, then one string per nick. The selector values are
-        /// not confirmed against a server.
+        /// "Modify selected member nick" (mode 1, page 0xd; SR_UserEdit.dll FUN_1001fb80): 0x4007, the two selectors, then one
+        /// string per entry. Retail sends three, in this order: guild name, character name, new nickname (the shard logs
+        /// "Update GuildMember Nickname(guild: %s, char: %s, nick: %s)").
         /// </summary>
-        public static Packet BuildMemberNick(byte sel1, byte sel2, IEnumerable<string> nicks, Encoding? encoding = null)
+        public static Packet BuildMemberNick(byte mode, byte page, IEnumerable<string> nicks, Encoding? encoding = null)
         {
             if (nicks == null)
             {
                 throw new ArgumentNullException(nameof(nicks));
             }
-            List<EditPart> parts = new List<EditPart> { BytePart(sel1), BytePart(sel2) };
+            List<EditPart> parts = new List<EditPart> { BytePart(mode), BytePart(page) };
             foreach (string nick in nicks)
             {
                 if (nick == null)
@@ -300,10 +364,12 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
         }
 
         /// <summary>
-        /// Numeric edit: 0x4007, two selectors, two strings, then u8, u32, u16 and u32 (11 tail bytes). The widths
-        /// follow the declared types and are not confirmed against a server.
+        /// The guild edit (SR_UserEdit.dll FUN_10022120): 0x4007, 1, 4, two strings, then u8, u32, u32, u32 (13 tail bytes;
+        /// the last two numbers were 2 and 4 bytes before). The shard runs <c>_EditGuildStat 'name', %d x4</c> and
+        /// <c>_RenameGuildName 'old', 'new'</c>. Which edit box is which number, and which string is the old or the new name,
+        /// is not settled, so the parameters are named by position. No console verb.
         /// </summary>
-        public static Packet BuildNumericEdit(byte sel1, byte sel2, string text1, string text2, byte flag, uint value, ushort mid, uint last, Encoding? encoding = null)
+        public static Packet BuildNumericEdit(string text1, string text2, byte flag, uint valueA, uint valueB, uint valueC, Encoding? encoding = null)
         {
             if (text1 == null)
             {
@@ -315,15 +381,16 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
             }
             return BuildEdit(OpInnerEdit, new[]
             {
-                BytePart(sel1), BytePart(sel2), TextPart(WireText.Encode(text1, encoding, nameof(text1))),
-                TextPart(WireText.Encode(text2, encoding, nameof(text2))), BytePart(flag), NumberPart(4, value),
-                NumberPart(2, mid), NumberPart(4, last)
+                BytePart(ModeWrite), BytePart(4), TextPart(WireText.Encode(text1, encoding, nameof(text1))),
+                TextPart(WireText.Encode(text2, encoding, nameof(text2))), BytePart(flag), NumberPart(4, valueA),
+                NumberPart(4, valueB), NumberPart(4, valueC)
             });
         }
 
         /// <summary>
-        /// Reads the 0x8007 answer. Only the opcode is checked: the retail handler of this answer was never
-        /// recovered in a form that shows a field, so the body is kept verbatim and nothing is truncated.
+        /// Reads the 0x8007 answer (SR_UserEdit.dll FUN_100018a0): u8 result; 2 is a failure followed by one error code
+        /// byte; otherwise u8 mode, u8 page and the page payload, which is kept raw. A body that ends inside the result,
+        /// error code, mode or page byte is refused.
         /// </summary>
         public static bool TryParseEditResult(Packet packet, [NotNullWhen(true)] out EditResult? result, [NotNullWhen(false)] out string? error)
         {
@@ -331,31 +398,99 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
             {
                 throw new ArgumentNullException(nameof(packet));
             }
+            result = null;
             if (packet.Opcode != OpEditResult)
             {
-                result = null;
                 error = "wrong opcode";
                 return false;
             }
-            result = new EditResult(packet.Body);
+            byte[] body = packet.Body;
+            if (body.Length < 1)
+            {
+                error = "truncated result byte";
+                return false;
+            }
+            if (body[0] == 2)
+            {
+                if (body.Length < 2)
+                {
+                    error = "truncated error code";
+                    return false;
+                }
+                result = new EditResult(body, body[0], true, body[1], 0, 0, new byte[0]);
+                error = null;
+                return true;
+            }
+            if (body.Length < 3)
+            {
+                error = "truncated mode or page byte";
+                return false;
+            }
+            byte[] payload = new byte[body.Length - 3];
+            Array.Copy(body, 3, payload, 0, payload.Length);
+            result = new EditResult(body, body[0], false, 0, body[1], body[2], payload);
             error = null;
             return true;
         }
 
-        /// <summary>Reads the 0xB411 answer; only the opcode is checked and the body is kept verbatim.</summary>
+        /// <summary>
+        /// The text retail prints for an 0x8007 error code (SR_UserEdit.dll FUN_10001760); "unknown" for the codes it does
+        /// not name.
+        /// </summary>
+        public static string EditErrorText(byte code)
+        {
+            switch (code)
+            {
+                case 3: return "invalid operation";
+                case 4: return "cannot find target";
+                case 5: return "invalid request message";
+                case 6: return "cannot find character";
+                case 7: return "database query failed";
+                case 8: return "invalid session id";
+                case 9: return "invalid overlap id";
+                case 12: return "invalid storage type";
+                case 14: return "user in game";
+                case 15: return "servers are in standby state";
+                default: return "unknown";
+            }
+        }
+
+        /// <summary>
+        /// Reads the 0xB411 answer (SR_UserEdit.dll FUN_10015460): u8 result; 2 is a failure followed by one code byte
+        /// (1 "cannot find user", any other "internal error"); otherwise the user JID and a character list follow and the
+        /// body is kept raw.
+        /// </summary>
         public static bool TryParseAccountResult(Packet packet, [NotNullWhen(true)] out AccountResult? result, [NotNullWhen(false)] out string? error)
         {
             if (packet == null)
             {
                 throw new ArgumentNullException(nameof(packet));
             }
+            result = null;
             if (packet.Opcode != OpAccountResult)
             {
-                result = null;
                 error = "wrong opcode";
                 return false;
             }
-            result = new AccountResult(packet.Body);
+            byte[] body = packet.Body;
+            if (body.Length < 1)
+            {
+                error = "truncated result byte";
+                return false;
+            }
+            if (body[0] == 2)
+            {
+                if (body.Length < 2)
+                {
+                    error = "truncated error code";
+                    return false;
+                }
+                result = new AccountResult(body, body[0], true, body[1]);
+            }
+            else
+            {
+                result = new AccountResult(body, body[0], false, 0);
+            }
             error = null;
             return true;
         }
@@ -394,6 +529,8 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
             return true;
         }
 
+        private static bool IsItemPage(byte page) => page == 9 || page == 0x13 || page == 0xa || page == 0xb;
+
         private static Packet BuildSelectorText(byte sel1, byte sel2, ReadOnlySpan<byte> text)
         {
             return BuildEdit(OpInnerEdit, new[] { BytePart(sel1), BytePart(sel2), TextPart(text) });
@@ -410,7 +547,7 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
             return BuildEdit(OpInnerEdit, parts);
         }
 
-        private static Packet BuildThreeSelectorTail(byte sel1, byte sel2, byte sel3, string serial, IEnumerable<EditPart> tail, Encoding? encoding, string parameter)
+        private static Packet BuildThreeSelectorTail(byte sel1, byte sel2, byte sel3, string owner, IEnumerable<EditPart> tail, Encoding? encoding, string parameter)
         {
             if (tail == null)
             {
@@ -418,7 +555,7 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
             }
             List<EditPart> parts = new List<EditPart>
             {
-                BytePart(sel1), BytePart(sel2), BytePart(sel3), TextPart(WireText.Encode(serial, encoding, parameter))
+                BytePart(sel1), BytePart(sel2), BytePart(sel3), TextPart(WireText.Encode(owner, encoding, parameter))
             };
             parts.AddRange(tail);
             return BuildEdit(OpInnerEdit, parts);

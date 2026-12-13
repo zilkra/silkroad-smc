@@ -4,9 +4,8 @@
 
 namespace silkroad::smc::sr_user_edit {
 
-// CLI verbs: account is a read; lookup and guild send 0x4007 (the edit family, selectors unconfirmed) so they
-// are writes too, as are delete, char-edit, item-edit, item-delete, add-item,
-// rename, member-nick, numeric and send change server state (Verb::writes).
+// CLI verbs. No verb takes selector bytes. account, lookup, guild and item-search only read (mode 0) and are
+// not writes; delete, rename and member-nick change server state and are writes (Verb::writes, they need --yes).
 void RegisterSrUserEditVerbs();
 
 } // namespace silkroad::smc::sr_user_edit

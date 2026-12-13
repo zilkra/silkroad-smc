@@ -4,7 +4,7 @@
 
 namespace silkroad::smc::sr_user_data {
 
-// CLI verbs: history, detail, nick, char, item, guild, char-item, siege, refresh (all reads).
+// CLI verbs: history, detail, nick, char, guild, guild-storage, char-item, siege, refresh. All are reads; none takes an opcode.
 void RegisterSrUserDataVerbs();
 
 } // namespace silkroad::smc::sr_user_data
