@@ -11,26 +11,63 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{8FE9F3FA
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Silkroad.Smc.Tests", "tests\Silkroad.Smc.Tests\Silkroad.Smc.Tests.csproj", "{798C585A-4E36-4E9A-ABD3-78467F989C5C}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "examples", "examples", "{B36A84DF-456D-A817-6EDD-3EC3E7F6E11F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OnlineUsers", "examples\OnlineUsers\OnlineUsers.csproj", "{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
+		Debug|x64 = Debug|x64
+		Debug|x86 = Debug|x86
 		Release|Any CPU = Release|Any CPU
-	EndGlobalSection
-	GlobalSection(SolutionProperties) = preSolution
-		HideSolutionNode = FALSE
+		Release|x64 = Release|x64
+		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Debug|x64.Build.0 = Debug|Any CPU
+		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Debug|x86.Build.0 = Debug|Any CPU
 		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Release|x64.ActiveCfg = Release|Any CPU
+		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Release|x64.Build.0 = Release|Any CPU
+		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Release|x86.ActiveCfg = Release|Any CPU
+		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0}.Release|x86.Build.0 = Release|Any CPU
 		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Debug|x64.Build.0 = Debug|Any CPU
+		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Debug|x86.Build.0 = Debug|Any CPU
 		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Release|x64.ActiveCfg = Release|Any CPU
+		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Release|x64.Build.0 = Release|Any CPU
+		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Release|x86.ActiveCfg = Release|Any CPU
+		{798C585A-4E36-4E9A-ABD3-78467F989C5C}.Release|x86.Build.0 = Release|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Debug|x64.Build.0 = Debug|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Debug|x86.Build.0 = Debug|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Release|x64.ActiveCfg = Release|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Release|x64.Build.0 = Release|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Release|x86.ActiveCfg = Release|Any CPU
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC}.Release|x86.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{71A818F5-9290-4A76-8FD4-2AC05AEC7FF0} = {15A51554-C95C-4373-AC7B-E3A706DC491E}
 		{798C585A-4E36-4E9A-ABD3-78467F989C5C} = {8FE9F3FA-3653-4BF2-970B-EE53842171ED}
+		{94C98DD6-0C89-42EC-9840-5A2DCCCAB6EC} = {B36A84DF-456D-A817-6EDD-3EC3E7F6E11F}
 	EndGlobalSection
 EndGlobal
