@@ -6,9 +6,9 @@ namespace Silkroad.Smc.Plugins.SrStatistics
     /// One report request of the statistics browser. The builder writes <see cref="Kind"/> and then the tail that
     /// kind uses; every other field is ignored for kinds that do not read it.
     /// <para>
-    /// The per-kind tail shapes and several widths are not confirmed against a server, so the caller supplies the
-    /// values: the distribution of kind 2, the trailing byte of kinds 3, 4, 5, 7 and 10, and the resolution of kind
-    /// 0xD. The trailing byte defaults to <see cref="Kind"/> when <see cref="Flag"/> is unset.
+    /// The caller supplies the distribution of kind 2, the dates and the resolution of kind 0xD. The bytes retail
+    /// writes as constants (5 for kinds 3 and 5, 100 for kinds 4, 7 and 10) are not fields.
+    /// A date is <c>Y-M-D hh:mm:ss</c> with year, month and day not zero padded, for example <c>2026-12-1 00:00:00</c>.
     /// </para>
     /// </summary>
     public sealed class StatisticsQuery
@@ -16,22 +16,16 @@ namespace Silkroad.Smc.Plugins.SrStatistics
         /// <summary>The report kind; see the <c>Kind...</c> constants of <see cref="SrStatisticsCodec"/>.</summary>
         public byte Kind { get; set; } = SrStatisticsCodec.KindGoldAmount;
 
-        /// <summary>Kind 2 only: the level-distribution value. Not confirmed against a server.</summary>
+        /// <summary>Kind 2 only: the width of one level bucket, 1 to 127.</summary>
         public byte Distribution { get; set; }
 
-        /// <summary>
-        /// Kinds 3, 4, 5, 7 and 10 only: the trailing byte. Not confirmed against a server; unset means the value
-        /// of <see cref="Kind"/>, because retail appends it from the same source as the kind byte.
-        /// </summary>
-        public byte? Flag { get; set; }
-
-        /// <summary>Kind 0xD only: the resolution, which the console validates between 10 and 60. Not confirmed against a server.</summary>
+        /// <summary>Kind 0xD only: the resolution, which the console validates between 10 and 60.</summary>
         public byte Resolution { get; set; }
 
-        /// <summary>Kinds 3, 8 and 0xD: the first date as the raw bytes of its <c>[u16 len]</c> string.</summary>
+        /// <summary>Kind 3: the date; kinds 8 and 0xD: the begin date. The raw bytes of its <c>[u16 len]</c> string.</summary>
         public byte[] Date1 { get; set; } = Array.Empty<byte>();
 
-        /// <summary>Kinds 8 and 0xD: the second date as the raw bytes of its <c>[u16 len]</c> string.</summary>
+        /// <summary>Kinds 8 and 0xD: the end date as the raw bytes of its <c>[u16 len]</c> string.</summary>
         public byte[] Date2 { get; set; } = Array.Empty<byte>();
     }
 }

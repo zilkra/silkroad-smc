@@ -1,17 +1,14 @@
-# SR_Statistics.dll — message inventory
+# SR_Statistics.dll: message inventory
 
-Source: `SR_Statistics.dll` (Ghidra 12.1.2 export of the retail
-`SMPlugins\SR_Statistics.dll`). 
+Source: the retail `SMPlugins\SR_Statistics.dll`, read against the retail `SR_ShardManager.exe`.
 
-Framework facts used here: entry point `CreatePlugin(sPluginCreateInfo *)` @ SR_Statistics.dll stores the
-plugin's `ISMNet` (`DAT_100a9160 = *(int **)(param_1 + 4)`), the console-side interface
-(`DAT_100a915c`, used for the server list and for the permission check) and a manager object. A message
-keeps its opcode at `+0x1050`, the write cursor/limit at `+0x103e`/`+0x104c`, the body at `+0x1034`, the length word
-at `+0x1054` and the read cursor at `+0x103c`. `FUN_1000e810(ptr)` is the raw append (`_memcpy` of
-`unaff_DI` bytes, cursor bump, length-word rewrite) — **the width lives in `DI`,
-which this export does not render**; `FUN_1000f850()` is the string append (`lstrlenA`, `u16` length, bytes); `FUN_1000f8d0` frees a `std::string`; `FUN_1001e200(dest,n)` is the
-multi-part read (`/Common/Framework/MassiveMsg.cpp` string, it pulls the next `0x600d` part when the
-current one is exhausted).
+Facts used here: the plugin builds its request in `FUN_10001c90` and reads the answer in `FUN_100040c0` (result and
+error code) and `FUN_100021b0` (the per-kind records). Every append goes through `FUN_1000e810`, which copies the
+number of bytes held in the `DI` register; the width of each value is read from that register at the call. Strings are
+`[u16 len][bytes]` (`FUN_1000f850`). `FUN_1001e200(dest, n)` is the multi-part read of `n` bytes.
+
+Every date string is made by one helper (`FUN_100142f0`) from a date picker and a time picker, written as
+`"%d-%d-%d %02d:%02d:%02d"`: year, month and day are NOT zero padded, for example `2026-12-1 00:00:00`.
 
 ## What the plugin is
 
@@ -25,144 +22,118 @@ kinds are a fixed list added to a combo/list in this order:
 |---|---|---|
 | `1` | `GoldAmount` | — |
 | `2` | `Level Distribution` | one number from edit box `0x435`, validated `1..127` (`"Distribution value is 1 ~ 127"`) |
-| `3` | `Char LastLogout` | one date (control `0x427`) |
+| `3` | `Char LastLogout` | one date (control `0x427`, no time picker) |
 | `4` | `Level Ranking(Top100)` | — |
 | `5` | `GoldAmount by LevelBound` | — |
 | `6` | `Guild` | — |
 | `7` | `Char Gold Ranking(Top100)` | — |
-| `8` | `Cash Item Ranking` | two dates (`0x428`/`0x427` then `0x42a`/`0x429`) |
+| `8` | `Cash Item Ranking` | two dates (`0x427`/`0x428` then `0x429`/`0x42a`) |
 | `9` | `Char Type Distribution` | — |
 | `10` | `User Gold Ranking(Top100)` | — |
 | `0xb` | `Current Trijob Rewards` | — |
 | `0xd` | `Gold Increment by Trade` | one number from edit box `0x44a`, validated `10..60` (`"Time Resolution must be 10 ~ 60."`) plus two dates |
 | `0x19` | `Training Camp Ranking` | — |
 
-Two of the kinds are labelled from unnamed data (control `0x435` for kind `2`, control `0x44a` for
-kind `0xd`), i.e. the visible captions of those two boxes are resource strings, not in the export.
-
 ## Messages
 
-The handler table is `CStatisticsWindow`'s: cleared (`_memset(unaff_ESI + 0x1f, 0, 0x3fffc)`) inside the
-constructor `FUN_10001850`, dispatched by `FUN_10004080`
-(`handler = *(code**)(param_1 + 0x7c + opcode*4)`, for a single message, with the `0x600d` inner opcode
-at `+0x1e`). Two slots are filled:
+The window registers two handlers: `0x8005` -> `FUN_100040c0` and `0xb203` -> `LAB_10004240`.
 
-* `unaff_ESI[0x8024] = FUN_100040c0` → **opcode `0x8005`**
-* `unaff_ESI[0xb222] = &LAB_10004240` → **opcode `0xb203`** (the generic `0x7203` relay result; the handler
-  is a bare label and was not decompiled)
+### Request: `0x7203` envelope, inner `0x4005` (`FUN_10001c90`)
 
-| Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Function | Confidence |
-|---|---|---|---|---|---|
-| send | `0x7203` inner `0x4005` | run one statistics report on one shard | `targetBodyId: u16` (server record `+0x226`), `innerOpcode: u16 = 0x4005`, `field3: 1 byte`, then a kind-specific tail (below). The switch has cases for `2`,`3`,`4`,`5`,`7`,`8`,`10`,`0xd` only, so counting the append calls per case: kind `2` = one more field, kind `3` = string + one byte, kinds `4`,`5`,`7`,`10` = one byte, kind `8` = two strings, kind `0xd` = one numeric + two strings. The two `FUN_1000f8d0` calls (`std::string` free) are not appends, so kinds `8` and `0xd` have **no** trailing byte | `FUN_10001c90` @ SR_Statistics.dll FUN_1000f8d0 (alloc, sends; the two early-out paths and hand the allocated message to a *different* slot, `+0xc`) | HIGH on the `0x7203` envelope, the `0x4005` literal and the kind switch (13 cases); unconfirmed on the role/order of the two 1-byte fields and on the width of every appended value |
-| send | `0x7203` inner `0x4005`, kind `2` | Level Distribution | … `value: 1 byte?` — the edit box `0x435` text is validated `1..127` (`FUN_1000f780`, which is `CompareStringA` against `"0"`) and passed through `_atol`, then appended | `FUN_10001c90` | unconfirmed (width; the value is a small count, so 1 or 2 bytes) |
-| send | `0x7203` inner `0x4005`, kind `3` | Char LastLogout | … `date: [u16 len]bytes` — control `0x427` text appended by `FUN_1000f850` | `FUN_10001c90` | HIGH on the string framing |
-| send | `0x7203` inner `0x4005`, kind `8` | Cash Item Ranking | … `date1: [u16 len]bytes`, `date2: [u16 len]bytes` — the two date ranges read from controls `0x428`/`0x427` and `0x42a`/`0x429` | `FUN_10001c90` | HIGH on the two strings; unconfirmed on how the four controls fold into two strings (both go through `FUN_100142f0`) |
-| send | `0x7203` inner `0x4005`, kind `0xd` | Gold Increment by Trade | … `resolution: u8` (byte compare, same byte slot as the distribution) (edit box `0x44a`, validated 10..60, `_atol`), `date1: [u16 len]bytes`, `date2: [u16 len]bytes` | `FUN_10001c90` | HIGH on the strings and the 10..60 guard; the case-tail byte of kinds 3/4/5/7/10 shares the kind's `&stack0xfffffef7` source so it defaults to the kind value (unconfirmed) |
-| send | `0x7203` inner `0x4005`, kinds `1`,`4`,`5`,`6`,`7`,`9`,`10`,`0xb`,`0x19` | reports with no extra input | kinds `4`,`5`,`7`,`10` append one more 1-byte field and carry nothing else; kinds `1`,`6`,`9`,`0xb`,`0x19` have no case label at all, so their body is the single 1-byte field of | `FUN_10001c90` | HIGH on "no other field" (the export shows no other append on those paths) |
-| recv | `0x8005` | report result (delivered as a `0x600d` multi-part message) | `result: u8` (compared with `2`); **if `result == 2`**: `errorCode: u8` → `"query error : ^2invalid Error Code(%d)"` or the `"query error : ^2unknown"` branch; **otherwise** the success parser runs: `kind: u8` then per-kind records (below) | handler `FUN_100040c0` @ SR_Statistics.dll FUN_100021b0 → success body `FUN_100021b0` | HIGH on `result`, `errorCode` and `kind` (three explicit 1-byte `FUN_1001e200` reads) |
-| recv | `0xb203` | generic relay result for the `0x7203` envelope | not decompiled (bare label) | `&LAB_10004240` @ SR_Statistics.dll LAB_10004240 (label declared) | unconfirmed |
+`[u16 body id]` (the server record's `+0x226`), `[u16 0x4005]`, `[u8 kind]`, then the tail of the kind. The kind byte is
+the only byte written for every kind; there is no second leading byte. The bytes after it are written from
+constants for kinds 3, 4, 5, 7 and 10.
 
-### Per-kind record layout of the `0x8005` answer (`FUN_100021b0`)
-
-Every kind is a `u8 more` continuation flag followed by `while (more != 0) { record; more: u8 }` — the flag is read
-before the loop and at the end of every iteration. The column
-counts are set independently by `FUN_10003690` and they match the parser in every case.
-
-| kind | name | record size (`FUN_1001e200` size argument) | columns (from `FUN_10003690`) | what the export shows of the decode |
-|---|---|---|---|---|
-| `1` | GoldAmount | `0x10` (16) = two 64-bit values | 2 | both columns printed `%I64d` |
-| `2` | Level Distribution | `6` | 3 | three small columns, a running total is accumulated and a `"^4Total"` row appended |
-| `3` | Char LastLogout | `0x2a` (42) | 6 | two `std::string`s inside the record (via `FUN_1000f5f0`) become columns 0/1, then two 1-byte and two 2-byte values |
-| `4` | Level Ranking(Top100) | `0x4a` (74) | 5 | index column counted locally, one string, two small values, one `%I64d` |
-| `5` | GoldAmount by LevelBound | `0x16` (22) | 5 | two small values, two `%I64d`, one 4-byte value |
-| `6` | Guild | `0x44` (68) | 3 | one string and one 2-byte value, running total + `"^4Total"` row |
-| `7` | Char Gold Ranking(Top100) | `0x48` (72) | 3 | index, string, `%I64d` |
-| `8` | Cash Item Ranking | `8` | 3 | the 8 bytes are used as an item id and resolved against the plugin's item reference table — `"^2Cannot find Item !!! (Item ID : %d)^0"` and `"^2Cannot find item name !!! (Item Code Name : %s)^0"` — then index / name / value |
-| `9` | Char Type Distribution | `8` | 5 | the value is a race/job record (`"Female"` vs the `&DAT_100940d4` literal, i.e. male); the row is index / race name / class name / 2-byte / 4-byte |
-| `10` | User Gold Ranking(Top100) | `0x88` (136) | 3 | index, string, `%I64d` |
-| `0xb` | Current Trijob Rewards | `9` | 2 | one string resolved by `FUN_10003ff0` and one `%I64d` |
-| `0xd` | Gold Increment by Trade | `0x38` (56) | 6 | six `%I64d` columns, three of them accumulated across rows and a `"TOTAL"` row appended |
-| `0x19` | Training Camp Ranking | `0x45` (69) | 3 | 1-byte value, string, 1-byte value |
-
-## Request → answer pairing and result codes
-
-| Request | Answer | Notes |
+| Kind | Tail | Source of the tail |
 |---|---|---|
-| `0x7203` → inner `0x4005` | `0x8005` | `0x4005 + 0x4000 = 0x8005`; both opcodes are literals in the export |
-| `0x7203` | `0xb203` | the generic relay result; handler registered but not decompiled |
+| 1, 6, 9, 0xb, 0x19 (and every kind above 0xd) | none | no case in the switch |
+| 2 | `u8 distribution` | edit box `0x435`, 1..127 ("Distribution value is 1 ~ 127"); the width of one level bucket. Retail refuses only the text "0"; a larger value is cut to a byte |
+| 3 | `[str date]`, `u8 5` | date picker `0x427` with no time picker, so the text ends in ` 00:00:00`; the byte is the constant 5, the width of one level bucket |
+| 4 | `u8 100` | the constant 100, the top count |
+| 5 | `u8 5` | the constant 5, the width of one level bucket |
+| 7 | `u8 100` | the constant 100, the top count |
+| 8 | `[str begin][str end]` | pickers `0x427`/`0x428` and `0x429`/`0x42a`; no trailing byte |
+| 10 | `u8 100` | the constant 100 (the shard reads it, the procedure ignores it) |
+| 0xd | `u8 resolution`, `[str begin][str end]` | edit box `0x44a`, 10..60 ("Time Resolution must be 10 ~ 60."); same pickers as kind 8 |
 
-Result / error codes the export fixes:
+The shard reads these bytes in `SR_ShardManager.exe` `FUN_00480a70`: kind 2 `_QueryStatics_LevelDistribution %d`,
+kind 3 `_QueryStatics_CharLastLogout '%s',%d`, kind 4 `select top %d CharName16,CurLevel,MaxLevel,ExpOffset from _Char ...`,
+kind 5 `_QueryStatics_GoldAmount_Level %d`, kind 7 `select top %d CharName16, RemainGold from _Char ...`,
+kind 8 `_CASHITEM_STATISTIC '%s', '%s'`, kind 0xd `_SMC_GOLD_INCREMENT_BY_TRADE %d, '%s', '%s'`.
+Before v0.7.1 this library sent the kind value as the last byte of kinds 3, 4, 5, 7 and 10, so kind 4 returned the
+top 4 characters, kind 7 the top 7, and kind 3 level buckets of width 3 instead of 5. The last byte is no longer an
+argument.
 
-* `0x8005` byte 1 = `result`. `2` = failure, followed by one `errorCode` byte that is printed
-  verbatim — `"query error : ^2invalid Error Code(%d)"`; the separate `"query error : ^2unknown"` text
-   sits on the same switch. `1` (or anything else) = success, and the success parser then reads the `kind`
-  byte and dispatches to the per-kind loop; a kind with no `case` label leaves the list empty.
-* Everything else that can go wrong is local, before sending: `"permission denied!!"` (permission object
-  `0x70` called with `"Shard_Statistics"`), `"please select target"`,
-  `"Distribution value is 1 ~ 127"`, `"Time Resolution must be 10 ~ 60."`,
-  `"^2Cannot find Item !!! (Item ID : %d)^0"`, `"^2Cannot find item name !!! (Item Code Name : %s)^0"`. The last two are *after* the answer arrives — they are reference-data misses on the console side.
-* On the two validation failures the plugin calls a **different** `ISMNet` slot (`+0xc`) with the
-  already-allocated message. The export does not name the slots, but the fact that the message is not sent means
-  `+0xc` here is a release/discard, not a send.
+### Answer: `0x8005` (`FUN_100040c0`, `FUN_100021b0`)
 
-## Open questions
+`[u8 result]`. Result 2 is a failure and is followed by `[u8 error code]`; the console prints
+`"query error : <text>"` and re-enables its controls. Any other result is success: `[u8 kind]`, then `[u8 more]` and,
+while `more` is not zero, one record and the next `[u8 more]`. The records come in multi-part `0x600d` messages.
 
-1. **The two 1-byte fields in the request.** The body has one 1-byte append before the kind switch and one
-   at the end of every kind's tail. The switch itself reads the
-   kind from a register (`unaff_ESI >> 0x18`), so the export does not say which of the two appended bytes is
-   the kind and which is something else. Kinds `4`, `5`, `7`, `10` have *no* other field, which means the request
-   for them carries only these two bytes.
-2. **Widths of all appended values.** `FUN_1000e810` copies `unaff_DI` bytes and no call site in the
-   export shows the `DI` load, so the numeric tails (`2` distribution value, `0xd` resolution) and the four
-   numeric-looking per-record columns have no fixed width. Everything that goes through `FUN_1000f850` is fixed
-   (`[u16 len][bytes]`).
-3. **Record field meanings.** Sizes are explicit and the column counts agree with `FUN_10003690`, but inside each
-   record only the strings (kinds `3`, `4`, `5`?, `6`, `7`, `10`) and the 64-bit accumulators are visible; mapping
-   each byte/word to a column header is not possible because the column headers themselves are unnamed data
-   (`&DAT_10094020` = the decimal format of most columns, `&DAT_10094034` = the string format) except the literal
-   `"^4Total"`/`"TOTAL"` markers.
-4. **`0xb203`.** The handler for the relay result is `LAB_10004240` — never decompiled — so it is not known
-   whether the plugin distinguishes a relay failure from a query failure.
-5. **Kind `0x19` and `0xd` UI.** `0x19` (`Training Camp Ranking`) is added to the combo *between* `4` and `5`
-    while its parser sits last in the switch; the combo order and the switch order differ for every
-   kind, so the combo has to carry the numeric kind as item data. Which control holds that item data is not visible.
-6. **`+0xc` slot semantics.** Used only on the two validation failures with a fully allocated message.
-   It is either "free message" or "send to a different route"; the export cannot separate the two.
+Error codes the console prints:
+
+| Code | Text |
+|---|---|
+| 2 | unknown |
+| 3 | invalid operation |
+| 4 | cannot find target |
+| 5, 7 | db query failed |
+| 6 | cannot find character |
+| 8 | invalid session id |
+| 9 | invalid overlap id |
+| 12 | invalid storage type |
+| any other (0, 1, 10, 11, 13 and up) | invalid Error Code(code) |
+
+What the shard sends (`SR_ShardManager.exe` `FUN_00481080`): code 4 when the query produced no rows (so kinds 6 and 25
+answer 4 on a shard with no guilds or training camp rows), code 7 when running the query failed, code 10 when the kind
+is not in its switch. The console text for code 4 ("cannot find target") therefore means "no rows" here.
+
+### Record layouts
+
+The shard writes every row as `[u8 1][row buffer]` and ends the list with `[u8 0]`. The row buffer has a fixed size per
+kind (`FUN_00481080`, row callback `0x004813c0`). For kinds 2 and 4 that size is larger than what the retail console
+reads (6 and 0x4a bytes), so the console reads the zero padding as the next `more` flag and shows only the first row.
+This library uses the shard's size and shows every row.
+
+| Kind | Name | Row size | Fields |
+|---|---|---|---|
+| 1 | GoldAmount | 0x10 | `i64 GoldAmount`, `i64 Avg(GoldAmount)` |
+| 2 | Level Distribution | 0x0e | `u8 Begin`, `u8 End`, `u32 Count`, 8 zero bytes (the console reads only the first 6 bytes) |
+| 3 | Char LastLogout | 0x2a | `timestamp16 Begin Time`, `timestamp16 End Time`, `u8 Begin Level`, `u8 End Level`, `u32 Logout Count`, `u32 Total Count` |
+| 4 | Level Ranking(Top100) | 0x4b | `char[64] CharName`, `u8 CurLevel`, `u8 MaxLevel`, `i64 ExpOffset`, 1 zero byte (the console reads the first 0x4a bytes) |
+| 5 | GoldAmount by LevelBound | 0x16 | `u8 Begin`, `u8 End`, `i64 GoldAmount`, `i64 GoldAverage`, `u32 CharCount` |
+| 6 | Guild | 0x44 | `char[64] GuildName`, `u32 GuildMemberCount` |
+| 7 | Char Gold Ranking(Top100) | 0x48 | `char[64] CharName`, `i64 GoldAmount` |
+| 8 | Cash Item Ranking | 8 | `u32 ItemRefID`, `u32 Sold Amount` |
+| 9 | Char Type Distribution | 8 | `u32 RefObjID` (rows with 0 are skipped by the console), `u32 Count` |
+| 10 | User Gold Ranking(Top100) | 0x88 | `char[128] AccountID`, `i64 GoldAmount` |
+| 0xb | Current Trijob Rewards | 9 | `u8 JobType` (0 none, 1 trader, 2 robber, 3 hunter), `i64 Reward` |
+| 0xd | Gold Increment by Trade | 0x38 | `timestamp16 Begin Time`, `timestamp16 End Time`, `i64 Paid`, `i64 Income`, `i64 HunterProfit`; the console computes Increment = HunterProfit - Paid + Income |
+| 0x19 | Training Camp Ranking | 0x45 | `u32 Ranking`, `char[64] Mentor Name`, `u8 Buff Rank` |
+
+`timestamp16` is six `u16` (year, month, day, hour, minute, second) and a `u32` fraction, written by the console as
+`"%d-%02d-%02d %02d:%02d:%02d"`. Before v0.7.1 kind 3 rows were read as two 16-byte text strings and printed as garbage.
+
+The console adds the `Total` rows (kinds 2 and 6), the `TOTAL` row (kind 0xd) and the `Ranking`/`Num` counters itself;
+they are not on the wire. Kind 8 and 9 names come from the console's item and object tables.
+
+### Relay failure `0xb203` (`LAB_10004240`)
+
+The handler rewinds the read cursor, calls `FUN_10003650` (which re-enables the controls) and never reads the body. Retail
+shows nothing on a relay failure. `ParseRelayError` only decodes the body for the console-session notes.
 
 ## Live check on the retail test server (2026-12-11)
 
-Label: accepted by retail server for kinds 1-5, 7, 9, 10, 11; refused by the shard for 6, 8, 12, 13, 25 (reasons below).
+The shard that serves these requests (body id 7 on the test cluster) answers every kind with `0x8005`. Sent to the game
+shard (body 3) the same request gets no answer: only the body that serves `SR_` requests answers.
 
+| Kind | Result |
+|---|---|
+| 1, 5, 9, 10, 0xb | rows |
+| 2, 3, 4, 7 | rows, but kinds 3, 4 and 7 were sent the kind value as the last byte (wrong), kind 3 rows were decoded as text, and kinds 2 and 4 were read with the console's row size so they showed one row; see above |
+| 6, 25 | error 4: no rows |
+| 8, 13 | error 7: the shard's query failed (`_SMC_GOLD_INCREMENT_BY_TRADE` is not in the shard database) |
+| 12 | error 10: kind not known |
 
-The shard that serves these requests (body id 7 on the test cluster) answers every kind with `0x8005`. A request the
-shard cannot parse or that names an unknown kind comes back at once as an error byte; a good request runs a query on a
-worker and answers later. The retail ShardManager reader (`sub_480a70`, query text and per-kind arguments) reads, by kind:
-
-| Kind | Arguments the shard reads | Query it runs |
-|---|---|---|
-| 1 | none | `_QueryStatics_GoldAmount` |
-| 2 | u8 | `_QueryStatics_LevelDistribution %d` |
-| 3 | string, u8 | `_QueryStatics_CharLastLogout '%s',%d` |
-| 4 | u8 (clamped to 100) | `select top %d CharName16,CurLevel,MaxLevel,ExpOffset from _Char...` |
-| 5 | u8 | `_QueryStatics_GoldAmount_Level %d` |
-| 6 | none | `_QueryStatics_Guild` |
-| 7 | u8 (clamped to 100) | `select top %d CharName16, RemainGold from _Char...` |
-| 8 | string, string | `_CASHITEM_STATISTIC '%s', '%s'` |
-| 9 | none | `select RefObjID, count(RefObjID) from _char... group by RefObjID` |
-| 10 | u8 (clamped to 100) | `_QueryStatics_UserGoldRanking` |
-| 11 | none | `select * from _TrijobRewards...` |
-| 13 | u8, string, string | `_SMC_GOLD_INCREMENT_BY_TRADE %d, '%s', '%s'` |
-| 25 | none | `_TrainingCampRanking` (the shard logs "Not exist procedure" when it is missing) |
-| 38 | string, u8 | `_Query_Statistics_RentItem '%s', %d` (no send site in this plugin) |
-| 39 | string, string | `_OPEN_MARKET_STATISTIC '%s', '%s'` (no send site in this plugin) |
-| any other | none | error byte 10 (observed live for kind 12) |
-
-What the live rows show:
-
-* Kinds 1-5, 7, 9, 10, 11 were answered with rows. Our argument grammar matches the table above.
-* Kind 12 returned error 10, as the table says for an unknown kind.
-* Kind 6 and kind 25 returned error 4, kinds 8 and 13 error 7. Our request carries the arguments the shard reads for those
-  kinds, so this is the shard's query failing on the test database (`_SMC_GOLD_INCREMENT_BY_TRADE` is not in the shard DB;
-  the log DB only has `_Statistics_Gold_Increment_By_Trade`), not a request layout error. The meaning of the two error
-  bytes is read from the query path, not from a capture, and stays unconfirmed.
-* Sent to shard body 3 (the game shard) the same request gets no answer: only the body that serves `SR_` requests answers.
+The raw bodies of kinds 2 and 4 were not stored, so the 15-byte and 0x4c-byte strides come from the shard's code
+(`FUN_00481080`), not from a capture.

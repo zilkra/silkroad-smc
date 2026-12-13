@@ -17,7 +17,7 @@ namespace Silkroad.Smc.Tests
         [Fact]
         public void TheFileHoldsAllItsCases()
         {
-            Assert.True(VectorFile.Load(File).Count >= 96);
+            Assert.True(VectorFile.Load(File).Count >= 111);
         }
 
         [Theory]
@@ -32,7 +32,6 @@ namespace Silkroad.Smc.Tests
                     {
                         Kind = (byte)c.Num("kind_u8"),
                         Distribution = c.Has("distribution_u8") ? (byte)c.Num("distribution_u8") : (byte)0,
-                        Flag = c.Has("flag_u8") ? (byte?)c.Num("flag_u8") : null,
                         Resolution = c.Has("resolution_u8") ? (byte)c.Num("resolution_u8") : (byte)0,
                         Date1 = c.Has("date1") ? Encoding.UTF8.GetBytes(c.Str("date1")) : Array.Empty<byte>(),
                         Date2 = c.Has("date2") ? Encoding.UTF8.GetBytes(c.Str("date2")) : Array.Empty<byte>()
@@ -64,6 +63,25 @@ namespace Silkroad.Smc.Tests
                     }
                     break;
 
+                case "last_logout_row":
+                    ReportRow row = ReportRowOf(c.Bytes("raw"));
+                    LastLogoutRecord? ll = SrStatisticsCodec.DecodeLastLogout(row);
+                    Assert.Equal(c.Raw("result") == "ok", ll != null);
+                    if (ll != null)
+                    {
+                        Assert.Equal(c.Str("begin_time"), ll.BeginTime);
+                        Assert.Equal(c.Str("end_time"), ll.EndTime);
+                        Assert.Equal(c.Num("begin_level_u8"), (uint)ll.BeginLevel);
+                        Assert.Equal(c.Num("end_level_u8"), (uint)ll.EndLevel);
+                        Assert.Equal(c.Num("logout_count_u32"), ll.LogoutCount);
+                        Assert.Equal(c.Num("total_count_u32"), ll.TotalCount);
+                    }
+                    break;
+
+                case "error_text":
+                    Assert.Equal(c.Str("text"), SrStatisticsCodec.ReportErrorText((byte)c.Num("code_u8")));
+                    break;
+
                 case "record_size":
                     Assert.Equal(c.Num("size_u32"), (uint)SrStatisticsCodec.RecordSize((byte)c.Num("record_kind_u8")));
                     break;
@@ -89,6 +107,11 @@ namespace Silkroad.Smc.Tests
                 default:
                     throw new Xunit.Sdk.XunitException("unknown kind " + c.Raw("kind"));
             }
+        }
+
+        private static ReportRow ReportRowOf(byte[] bytes)
+        {
+            return new ReportRow(Array.Empty<byte>(), Array.Empty<byte>(), bytes);
         }
 
         private static uint Constant(string name)

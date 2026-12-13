@@ -161,8 +161,9 @@ int RunReport(Link &link, const std::vector<std::string> &args, std::ostream &ou
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
     const char *usage =
-        "sr-statistics report <body-id> <kind> [value] [date1] [date2] [flag]  (kind 2: value 1..127; kind 3: date1;"
-        " kind 8: date1 date2; kind 0xd: value 10..60, date1, date2; kinds 3,4,5,7,10: optional case-tail byte, not confirmed, default = the kind value)";
+        "sr-statistics report <body-id> <kind> [value] [date1] [date2]  (kind 2: value 1..127; kind 3: date;"
+        " kind 8: begin end; kind 0xd: value 10..60, begin, end; dates are \"Y-M-D hh:mm:ss\", for example"
+        " \"2026-12-1 00:00:00\")";
     uint16_t body_id = 0;
     uint8_t kind = 0;
     if (!PickU16(a, 0, usage, body_id, out)) return 2;
@@ -183,11 +184,6 @@ int RunReport(Link &link, const std::vector<std::string> &args, std::ostream &ou
     }
     case kKindCharLastLogout:
         if (!PickText(a, next++, 64, "date", usage, q.date1, out)) return 2;
-        if (a.size() > next) {
-            uint8_t t = 0;
-            if (!PickU8(a, next++, usage, t, out)) return 2;
-            q.flag = t;
-        }
         break;
     case kKindCashItemRanking:
         if (!PickText(a, next++, 64, "date1", usage, q.date1, out)) return 2;
@@ -205,17 +201,7 @@ int RunReport(Link &link, const std::vector<std::string> &args, std::ostream &ou
         if (!PickText(a, next++, 64, "date2", usage, q.date2, out)) return 2;
         break;
     }
-    case kKindLevelRanking:
-    case kKindGoldByLevelBound:
-    case kKindCharGoldRanking:
-    case kKindUserGoldRanking:
-        if (a.size() > next) {
-            uint8_t t = 0;
-            if (!PickU8(a, next++, usage, t, out)) return 2;
-            q.flag = t;
-        }
-        break;
-    default:
+    default:   // kinds 4, 5, 7 and 10 take no argument: retail always sends 100 (4, 7, 10) or 5 (5)
         break;
     }
     if (a.size() > next) {
@@ -237,13 +223,14 @@ int RunReport(Link &link, const std::vector<std::string> &args, std::ostream &ou
     if (!ParseReport(answer->pkt, res, why)) {
         return Fail(out, json, nullptr, nullptr, Cat("malformed 0x8005 answer: ", why), 1);
     }
-    if (res.result == 2) {   // "query error : invalid Error Code(%d)"
+    if (res.result == 2) {   // retail prints "query error : <text>"
+        const std::string text = ReportErrorText(res.error_code);
         if (json) {
             out << "{\"plugin\":\"sr-statistics\",\"verb\":\"report\",\"ok\":false,\"result\":2,\"error_code\":"
-                << unsigned(res.error_code) << "}\n";
+                << unsigned(res.error_code) << ",\"error_text\":" << JsonString(text) << "}\n";
         } else {
             out << "sr-statistics report: the shard reported a query error, error code " << unsigned(res.error_code)
-                << "\n";
+                << " (" << text << ")\n";
         }
         return 1;
     }
@@ -252,14 +239,28 @@ int RunReport(Link &link, const std::vector<std::string> &args, std::ostream &ou
             << ",\"kind\":" << unsigned(res.kind) << ",\"rows\":[";
         for (size_t i = 0; i < res.rows.size(); ++i) {
             if (i) out << ",";
+            LastLogoutRecord ll;
             out << "{\"name\":" << JsonString(res.rows[i].name) << ",\"detail\":"
-                << JsonString(res.rows[i].detail) << ",\"bytes\":\"" << Hex(res.rows[i].bytes) << "\"}";
+                << JsonString(res.rows[i].detail);
+            if (res.kind == kKindCharLastLogout && DecodeLastLogout(res.rows[i], ll)) {
+                out << ",\"begin_time\":" << JsonString(ll.begin_time) << ",\"end_time\":" << JsonString(ll.end_time)
+                    << ",\"begin_level\":" << unsigned(ll.begin_level) << ",\"end_level\":" << unsigned(ll.end_level)
+                    << ",\"logout_count\":" << ll.logout_count << ",\"total_count\":" << ll.total_count;
+            }
+            out << ",\"bytes\":\"" << Hex(res.rows[i].bytes) << "\"}";
         }
         out << "]}\n";
         return 0;
     }
     out << "sr-statistics report: kind " << unsigned(res.kind) << ", " << res.rows.size() << " row(s)\n";
     for (const ReportRow &row : res.rows) {
+        LastLogoutRecord ll;
+        if (res.kind == kKindCharLastLogout && DecodeLastLogout(row, ll)) {
+            out << "  " << ll.begin_time << " -- " << ll.end_time << "  levels " << unsigned(ll.begin_level) << "-"
+                << unsigned(ll.end_level) << "  logouts " << ll.logout_count << "  total " << ll.total_count << "  ["
+                << Hex(row.bytes) << "]\n";
+            continue;
+        }
         out << "  ";
         if (!row.name.empty()) out << SafeText(row.name);
         if (!row.detail.empty()) out << " -- " << SafeText(row.detail);

@@ -5,30 +5,31 @@
 # and the GlobalManager relay failure (0xB203). c2s cases are checked by building the message
 # from the fields, s2c cases by decoding the body.
 #
-# kind = query        direction = c2s, opcode_u16, kind_u8, distribution_u8, flag_u8,
-#                     resolution_u8, date1 and date2 (plain text, "-" = empty), result
-#                     (ok | refused) and for ok body. flag_u8 is the trailing byte of kinds 3,
-#                     4, 5, 7 and 10; when flag is absent the builder writes the kind value.
-#                     The request is [u8 kind] then: kind 2 [u8 distribution]; kind 3
-#                     [str date1][u8 flag]; kinds 4, 5, 7, 10 [u8 flag]; kind 8
-#                     [str date1][str date2]; kind 0xD [u8 resolution][str date1][str date2];
-#                     every other kind nothing. A date over the u16 prefix gives no message.
+# kind = query        direction = c2s, opcode_u16, kind_u8, distribution_u8, resolution_u8, date1 and
+#                     date2 (plain text, "-" = empty), result (ok | refused) and for ok body. The request is
+#                     [u8 kind] then: kind 2 [u8 distribution]; kind 3 [str date1][u8 5]; kind 5 [u8 5];
+#                     kinds 4, 7, 10 [u8 100]; kind 8 [str date1][str date2]; kind 0xD [u8 resolution]
+#                     [str date1][str date2]; every other kind nothing. The bytes 5 and 100 are constants of
+#                     the retail console, not fields. A date over the u16 prefix gives no message.
 # kind = report       direction = s2c, opcode_u16, body, result, and for ok result_u8,
 #                     error_code_u8, has_kind (0 | 1), report_kind_u8, rows (decimal), and per
 #                     row N: rN_name, rN_detail and rN_raw (bytes). The body is [u8 result];
 #                     for result 2 one [u8 error code]; otherwise [u8 kind], then [u8 more] and
-#                     per row the kind record and the next continuation byte, until zero.
+#                     per row the kind record and the next continuation byte, until zero. The record
+#                     sizes are the sizes the shard writes (kind 2: 14 bytes, kind 4: 0x4b bytes).
+# kind = last_logout_row  raw (the 0x2a-byte kind 3 record), result (ok | refused), and for ok
+#                     begin_time, end_time (text), begin_level_u8, end_level_u8, logout_count_u32,
+#                     total_count_u32 (the u32 fields are the numbers, written as 8 hex digits).
+# kind = error_text   code_u8 and text: the text retail prints after "query error : ".
 # kind = relay_error  direction = s2c, opcode_u16, body, result, and for ok body_id_u16 and
 #                     inner_opcode_u16. The body is [u8 02][u16 body id][u16 inner opcode].
 # kind = record_size  record_kind_u8, size_u32: the fixed record size of the kind (0 = no case).
 # kind = constant     name and value_u32.
 #
-# Byte sources: the query bodies of the C++ test of this plugin where it has them (kind 1, 2,
-# 3, 4, 5, 7, 8, 10, 0xD, the default trailing byte, the uncased kinds and the oversize
-# date); the other query bodies and the report bodies follow the documented per-kind layout
-# and record size by hand. The record bodies of kinds 1, 2, 3, 4, 0xD and 0x19 and every
-# truncation are the C++ test bodies; kinds 5, 6, 7, 8, 9, 10 and 0xB are the same layout
-# with a readable name. No capture is used.
+# Byte sources: every body is written by hand from the retail layout: the request bodies from the
+# send function of SR_Statistics.dll (FUN_10001c90), the record sizes from the row buffer sizes of
+# SR_ShardManager.exe (FUN_00481080), the kind 3 record from FUN_100021b0 and the error texts from
+# SR_Statistics.dll FUN_100040c0. No capture is used.
 
 case query_gold_kind
 kind = query
@@ -64,20 +65,9 @@ kind = query
 direction = c2s
 opcode_u16 = 4005
 kind_u8 = 03
-flag_u8 = 02
-date1 = 2026-01-01
+date1 = 2026-01-01 00:00:00
 result = ok
-body = 030a00323032362d30312d303102
-end
-
-case query_last_logout_default_flag
-kind = query
-direction = c2s
-opcode_u16 = 4005
-kind_u8 = 03
-date1 = a
-result = ok
-body = 0301006103
+body = 031300323032362d30312d30312030303a30303a303005
 end
 
 case query_level_ranking
@@ -85,18 +75,8 @@ kind = query
 direction = c2s
 opcode_u16 = 4005
 kind_u8 = 04
-flag_u8 = 02
 result = ok
-body = 0402
-end
-
-case query_level_ranking_default_flag
-kind = query
-direction = c2s
-opcode_u16 = 4005
-kind_u8 = 04
-result = ok
-body = 0404
+body = 0464
 end
 
 case query_gold_by_level_bound
@@ -104,9 +84,8 @@ kind = query
 direction = c2s
 opcode_u16 = 4005
 kind_u8 = 05
-flag_u8 = 02
 result = ok
-body = 0502
+body = 0505
 end
 
 case query_char_gold_ranking
@@ -114,9 +93,8 @@ kind = query
 direction = c2s
 opcode_u16 = 4005
 kind_u8 = 07
-flag_u8 = 02
 result = ok
-body = 0702
+body = 0764
 end
 
 case query_user_gold_ranking
@@ -124,18 +102,8 @@ kind = query
 direction = c2s
 opcode_u16 = 4005
 kind_u8 = 0a
-flag_u8 = 02
 result = ok
-body = 0a02
-end
-
-case query_user_gold_ranking_default_flag
-kind = query
-direction = c2s
-opcode_u16 = 4005
-kind_u8 = 0a
-result = ok
-body = 0a0a
+body = 0a64
 end
 
 case query_cash_item_ranking
@@ -179,7 +147,7 @@ opcode_u16 = 4005
 kind_u8 = 03
 date1 = 
 result = ok
-body = 03000003
+body = 03000005
 end
 
 case query_uncased_guild
@@ -187,7 +155,6 @@ kind = query
 direction = c2s
 opcode_u16 = 4005
 kind_u8 = 06
-flag_u8 = 09
 result = ok
 body = 06
 end
@@ -197,7 +164,6 @@ kind = query
 direction = c2s
 opcode_u16 = 4005
 kind_u8 = 09
-flag_u8 = 09
 result = ok
 body = 09
 end
@@ -207,7 +173,6 @@ kind = query
 direction = c2s
 opcode_u16 = 4005
 kind_u8 = 0b
-flag_u8 = 09
 result = ok
 body = 0b
 end
@@ -217,7 +182,6 @@ kind = query
 direction = c2s
 opcode_u16 = 4005
 kind_u8 = 19
-flag_u8 = 09
 result = ok
 body = 19
 end
@@ -227,7 +191,6 @@ kind = query
 direction = c2s
 opcode_u16 = 4005
 kind_u8 = 0c
-flag_u8 = 09
 result = ok
 body = 0c
 end
@@ -237,7 +200,6 @@ kind = query
 direction = c2s
 opcode_u16 = 4005
 kind_u8 = ff
-flag_u8 = 09
 result = ok
 body = ff
 end
@@ -292,23 +254,23 @@ case report_last_logout
 kind = report
 direction = s2c
 opcode_u16 = 8005
-body = 010301426f6200000000000000000000000000717569657400000000000000000000000102030405060708090a00
+body = 010301ea070b00180000000000000000000000ea070c000100000000000000000000000103020000001e00000000
 result = ok
 result_u8 = 01
 error_code_u8 = 00
 has_kind = 1
 report_kind_u8 = 03
 rows = 1
-r0_name = 426f62
-r0_detail = 7175696574
-r0_raw = 426f6200000000000000000000000000717569657400000000000000000000000102030405060708090a
+r0_name = -
+r0_detail = -
+r0_raw = ea070b00180000000000000000000000ea070c000100000000000000000000000103020000001e000000
 end
 
 case report_level_ranking
 kind = report
 direction = s2c
 opcode_u16 = 8005
-body = 010401546f70506c61796572000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+body = 010401546f70506c61796572000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006565df87143f000000000000
 result = ok
 result_u8 = 01
 error_code_u8 = 00
@@ -317,7 +279,7 @@ report_kind_u8 = 04
 rows = 1
 r0_name = 546f70506c61796572
 r0_detail = -
-r0_raw = 546f70506c617965720000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+r0_raw = 546f70506c61796572000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006565df87143f0000000000
 end
 
 case report_training_camp
@@ -468,7 +430,7 @@ case report_level_distribution_two
 kind = report
 direction = s2c
 opcode_u16 = 8005
-body = 0102010101010101010102020202020200
+body = 01020101051f000000000000000000000001060a03000000000000000000000000
 result = ok
 result_u8 = 01
 error_code_u8 = 00
@@ -477,17 +439,17 @@ report_kind_u8 = 02
 rows = 2
 r0_name = -
 r0_detail = -
-r0_raw = 010101010101
+r0_raw = 01051f0000000000000000000000
 r1_name = -
 r1_detail = -
-r1_raw = 020202020202
+r1_raw = 060a030000000000000000000000
 end
 
 case report_level_ranking_empty_name
 kind = report
 direction = s2c
 opcode_u16 = 8005
-body = 010401000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+body = 01040100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 result = ok
 result_u8 = 01
 error_code_u8 = 00
@@ -496,7 +458,7 @@ report_kind_u8 = 04
 rows = 1
 r0_name = -
 r0_detail = -
-r0_raw = 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+r0_raw = 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 end
 
 case report_uncased
@@ -645,7 +607,7 @@ case report_cut_second_record
 kind = report
 direction = s2c
 opcode_u16 = 8005
-body = 010201000000000000010000000000
+body = 01020101051f00000000000000000000000100000000000000000000000000
 result = refused
 end
 
@@ -750,7 +712,7 @@ end
 case record_size_level_distribution
 kind = record_size
 record_kind_u8 = 02
-size_u32 = 00000006
+size_u32 = 0000000e
 end
 
 case record_size_last_logout
@@ -762,7 +724,7 @@ end
 case record_size_level_ranking
 kind = record_size
 record_kind_u8 = 04
-size_u32 = 0000004a
+size_u32 = 0000004b
 end
 
 case record_size_gold_by_level_bound
@@ -937,4 +899,126 @@ case constant_kind_training_camp_ranking
 kind = constant
 name = kind_training_camp_ranking
 value_u32 = 00000019
+end
+
+case report_kind2_client_sized_row_refused
+kind = report
+direction = s2c
+opcode_u16 = 8005
+body = 01020101051f00000000
+result = refused
+end
+
+case last_logout_row
+kind = last_logout_row
+raw = ea070b00180000000000000000000000ea070c000100000000000000000000000103020000001e000000
+result = ok
+begin_time = 2026-11-24 00:00:00
+end_time = 2026-12-01 00:00:00
+begin_level_u8 = 01
+end_level_u8 = 03
+logout_count_u32 = 00000002
+total_count_u32 = 0000001e
+end
+
+case last_logout_row_time_of_day
+kind = last_logout_row
+raw = ea07030007000d000500090000000000ea070c001f0017003b003a00000000000a0c0001000000000100
+result = ok
+begin_time = 2026-03-07 13:05:09
+end_time = 2026-12-31 23:59:58
+begin_level_u8 = 0a
+end_level_u8 = 0c
+logout_count_u32 = 00000100
+total_count_u32 = 00010000
+end
+
+case last_logout_row_short
+kind = last_logout_row
+raw = 0000000000000000000000000000000000000000000000000000000000000000000000000000000000
+result = refused
+end
+
+case error_text_2
+kind = error_text
+code_u8 = 02
+text = unknown
+end
+
+case error_text_3
+kind = error_text
+code_u8 = 03
+text = invalid operation
+end
+
+case error_text_4
+kind = error_text
+code_u8 = 04
+text = cannot find target
+end
+
+case error_text_5
+kind = error_text
+code_u8 = 05
+text = db query failed
+end
+
+case error_text_6
+kind = error_text
+code_u8 = 06
+text = cannot find character
+end
+
+case error_text_7
+kind = error_text
+code_u8 = 07
+text = db query failed
+end
+
+case error_text_8
+kind = error_text
+code_u8 = 08
+text = invalid session id
+end
+
+case error_text_9
+kind = error_text
+code_u8 = 09
+text = invalid overlap id
+end
+
+case error_text_10
+kind = error_text
+code_u8 = 0a
+text = invalid Error Code(10)
+end
+
+case error_text_11
+kind = error_text
+code_u8 = 0b
+text = invalid Error Code(11)
+end
+
+case error_text_12
+kind = error_text
+code_u8 = 0c
+text = invalid storage type
+end
+
+case error_text_0
+kind = error_text
+code_u8 = 00
+text = invalid Error Code(0)
+end
+
+case error_text_1
+kind = error_text
+code_u8 = 01
+text = invalid Error Code(1)
+end
+
+case error_text_13
+kind = error_text
+code_u8 = 0d
+text = invalid Error Code(13)
 end
