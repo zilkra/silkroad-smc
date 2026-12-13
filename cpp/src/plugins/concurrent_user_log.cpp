@@ -56,7 +56,7 @@ bool ReadRecord(Reader &r, LogRecord &out) { return r.Bytes(out.raw, sizeof(out.
 
 // FUN_10001510: 0x7412, then the period, the shard index
 // and the two [u16 len] strings -- order as appended, width of the first
-// field CAPTURE_GATED (u16, see the header).
+// field unconfirmed (u16, see the header).
 silkroad::net::Packet BuildGetConcurrentUserLog(uint16_t period, uint8_t shard_index, const std::string &begin_time,
                                       const std::string &end_time) {
     silkroad::net::Packet p;

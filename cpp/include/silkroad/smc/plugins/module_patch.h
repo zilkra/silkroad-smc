@@ -12,7 +12,7 @@
 // and the 0x6004 file pull reaches the console as a plain push.
 //
 //   send 0x7003  (empty)                          FUN_10001cc0, also
-//   send 0x7104  [u8 first byte][u8 second byte]  FUN_10002fc0 (CAPTURE_GATED meaning)
+//   send 0x7104  [u8 first byte][u8 second byte]  FUN_10002fc0 (unconfirmed meaning)
 //   send 0xa004  [u8 status]                      0 = FUN_10005800 failure paths,
 //                                                 1 = FUN_10006bd0
 //   recv 0xb003  module version list              FUN_10002830
@@ -71,8 +71,8 @@ constexpr uint8_t kPatchStatusSuccess = 1;
 // 0xa004 status byte (one byte, HIGH width). 0 is sent only on the FUN_10005800 failure paths;
 // 1 is sent from FUN_10006bd0. FUN_10005800 sends no 0xa004 when its stream succeeds (the
 // `goto LAB_10005964` skips the send). The export never compares the two values, so which one
-// means "missing" and which "bad offset" is not resolved. The CLI acks a served file with 1 (CAPTURE_GATED).
-constexpr uint8_t kFileAckServed   = 1;   // FUN_10006bd0 value; see CAPTURE_GATED note above
+// means "missing" and which "bad offset" is not resolved. The CLI acks a served file with 1 (unconfirmed).
+constexpr uint8_t kFileAckServed   = 1;   // FUN_10006bd0 value; see unconfirmed note above
 constexpr uint8_t kFileAckAbnormal = 0;   // FUN_10005800 failure value
 
 using ModuleVersionRecordRaw = std::array<uint8_t, kModuleVersionRecordSize>;
@@ -84,7 +84,7 @@ silkroad::net::Packet BuildModuleVersionListRequest();
 // 0x7104, two single-byte stores: ModulePatch.dll (first wire byte, from uStack_4) and
 // (second wire byte, from param_1). Both are one-byte writes; the 0x40ec4 store is the
 // byte the 0xb104 handler compares with record +6 and is not proven to be the first wire byte.
-// CAPTURE_GATED: meaning from (call site) / (0xb104 compares record +6 with +0x40ec4), not a capture
+// Unconfirmed: meaning from (call site) / (0xb104 compares record +6 with +0x40ec4), not a capture
 // (first byte: module key, second byte: menu choice)
 silkroad::net::Packet BuildPreparePatchRequest(uint8_t first_byte_module_key, uint8_t second_byte_menu_choice);
 // 0xa004, one status byte (written by FUN_1000fa30 over a 1-byte local).
@@ -99,7 +99,7 @@ silkroad::net::Packet BuildPatchFileAck(uint8_t status);
 //   n * [record 0x226]  +0x000 u32 file id (0,1,2,...), +0x004 u32 the new version, +0x008..+0x00a the record bytes
 //                   +4,+5,+6 of the version record (the last is the module id), +0x00b file name, +0x10b directory
 //                   ("." for none), +0x20b u32 compressed size, +0x225 u8 = 1
-// The GlobalManager reads the same three parts (GlobalManager.exe.bn.c sub_445820: 0x14c, 2, 0x226 each). CAPTURE_GATED:
+// The GlobalManager reads the same three parts (GlobalManager.exe sub_445820: 0x14c, 2, 0x226 each). Unconfirmed:
 // the meaning of the version record bytes +4/+5 and of the byte at +0x225. A real upload is NOT run by the CLI: it
 // would patch the server, so there is no verb for it.
 struct PatchUploadFile {
@@ -127,7 +127,7 @@ struct ModuleVersionRecord {
 // "no sub-directory"; the rest is opaque. file_id sits at +0x000 in the same 0x226 record the DownloadServer
 // queues from its own 0x6305 request and later pulls with 0x6004: the
 // GM sends _ModuleVersionFile rows straight through, so the two records are the same struct.
-// CAPTURE_GATED: +0x000/+0x00b/+0x10b are not read by THIS export; they follow the DownloadServer record.
+// Unconfirmed: +0x000/+0x00b/+0x10b are not read by THIS export; they follow the DownloadServer record.
 struct PatchFileRecord {
     uint32_t file_id = 0;       // +0x000, u32
     std::string name;           // +0x00b, C string, runs to the end of the record
@@ -194,14 +194,14 @@ bool ParsePatchResult(const silkroad::net::Packet &pkt, PatchResultPush &out, st
 // 0x6004: [u32 file id][u32 offset/part], exactly 8 bytes. The second value is passed to the
 // file writer and is read as a byte offset by the framework's client-side server
 // (the server-side reader ignores it); the CLI treats it as the start offset.
-// CAPTURE_GATED: offset vs part index -- the export does not distinguish them.
+// Unconfirmed: offset vs part index -- the export does not distinguish them.
 struct PatchFileRequestResult {
     uint32_t file_id = 0;
     uint32_t offset = 0;
 };
 bool ParsePatchFileRequest(const silkroad::net::Packet &pkt, PatchFileRequestResult &out, std::string &why);
 
-// 0x1004: [u32 a][u32 b], both read and discarded by the handler. CAPTURE_GATED: meaning.
+// 0x1004: [u32 a][u32 b], both read and discarded by the handler. Unconfirmed: meaning.
 struct Framework1004Result {
     uint32_t a = 0;
     uint32_t b = 0;

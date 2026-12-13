@@ -174,8 +174,7 @@ silkroad::net::Packet BuildSearchQuery(uint16_t category, uint8_t flag, const st
     return p;
 }
 
-// CAS.dll / / / / --
-// [u8 action][u32 casIndex] + optional [u8 flag] + the tail strings in order.
+// CAS.dll -- [u8 action][u32 casIndex] + optional [u8 flag] + the tail strings in order.
 silkroad::net::Packet BuildItemAction(const ItemAction &action) {
     silkroad::net::Packet p;
     p.opcode = kOpItemAction;
@@ -331,8 +330,6 @@ bool ParseChatLogResult(const silkroad::net::Packet &pkt, RawResult &out, std::s
 bool ParseSearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
     return ParseRaw(pkt, kOpSearchResult, out, why);
 }
-
-// CAS.dll -- body never decompiled.
 
 // CAS.dll -- body never decompiled.
 bool ParseQuerySearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {

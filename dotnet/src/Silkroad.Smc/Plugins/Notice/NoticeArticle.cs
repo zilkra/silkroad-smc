@@ -15,7 +15,7 @@ namespace Silkroad.Smc.Plugins.Notice
         /// <summary>The article id.</summary>
         public uint Id { get; }
 
-        /// <summary>CAPTURE_GATED: a byte the console reads but never uses.</summary>
+        /// <summary>Unconfirmed: a byte the console reads but never uses.</summary>
         public byte Flag { get; }
 
         /// <summary>The subject, raw bytes.</summary>
@@ -25,7 +25,7 @@ namespace Silkroad.Smc.Plugins.Notice
         public byte[] Text { get; }
 
         /// <summary>
-        /// The 16-byte EditDate column, raw. CAPTURE_GATED: its layout is not shown; a 16-byte
+        /// The 16-byte EditDate column, raw. Unconfirmed: its layout is not shown; a 16-byte
         /// SYSTEMTIME-like value is likely.
         /// </summary>
         public byte[] EditDate { get; }

@@ -118,18 +118,18 @@ std::string FixedText(const std::vector<uint8_t> &raw, size_t offset, size_t wid
 
 // ---- requests -----------------------------------------------------------------------------------
 
-// CAPTURE_GATED: the order of the four strings (serial, "", "", "SMC") is read from the FUN_1000fba0 call order only.
+// Unconfirmed: the order of the four strings (serial, "", "", "SMC") is read from the FUN_1000fba0 call order only.
 // SR_UserData.dll -- body id, 0x4001, 4, 0, serial, "", "", "SMC", then 0x32.
 silkroad::net::Packet BuildHistoryBySerial(const std::string &serial) {
     silkroad::net::Packet p;
     p.opcode = kInnerHistory;
-    PutU8(p.body, 4);    // uStack_ce = 4 (CAPTURE_GATED width)
-    PutU8(p.body, 0);    // uStack_cd = 0 (CAPTURE_GATED width)
+    PutU8(p.body, 4);    // uStack_ce = 4 (unconfirmed width)
+    PutU8(p.body, 0);    // uStack_cd = 0 (unconfirmed width)
     if (!PutStr(p.body, serial)) return silkroad::net::Packet{};
     if (!PutStr(p.body, "")) return silkroad::net::Packet{};
     if (!PutStr(p.body, "")) return silkroad::net::Packet{};
     if (!PutStr(p.body, "SMC")) return silkroad::net::Packet{};    // (DAT_100a6394, length 3)
-    PutU32(p.body, 0x32);                                // uStack_cc = 0x32 (CAPTURE_GATED width)
+    PutU32(p.body, 0x32);                                // uStack_cc = 0x32 (unconfirmed width)
     return p;
 }
 
@@ -139,7 +139,7 @@ silkroad::net::Packet BuildCharDetail(uint8_t page, const std::string &char_name
     p.opcode = kInnerDetail;
     PutU8(p.body, page);                                  // &stack0xffffffb3
     if (!PutStr(p.body, char_name)) return silkroad::net::Packet{};  // FUN_1000fba0
-    PutU32(p.body, extra);                                // auStack_4c[4] (CAPTURE_GATED: four raw bytes)
+    PutU32(p.body, extra);                                // auStack_4c[4] (Unconfirmed: four raw bytes)
     return p;
 }
 
@@ -156,8 +156,8 @@ silkroad::net::Packet BuildNickSearch(uint8_t mode, const std::string &nickname)
 // -- body id, the two-byte opcode, a selector byte, then the name.
 silkroad::net::Packet BuildNameSearch(uint16_t inner_opcode, uint8_t selector, const std::string &name) {
     silkroad::net::Packet p;
-    p.opcode = inner_opcode;   // CAPTURE_GATED at these sites: the store is missing (open question 1)
-    PutU8(p.body, selector);   // &stack0xffffffbf (CAPTURE_GATED value)
+    p.opcode = inner_opcode;   // unconfirmed at these sites: the store is missing (open question 1)
+    PutU8(p.body, selector);   // &stack0xffffffbf (unconfirmed value)
     if (!PutStr(p.body, name)) return silkroad::net::Packet{};
     return p;
 }
@@ -165,10 +165,10 @@ silkroad::net::Packet BuildNameSearch(uint16_t inner_opcode, uint8_t selector, c
 // SR_UserData.dll -- body id, the opcode slot, a selector byte, the key, the opcode slot again.
 silkroad::net::Packet BuildItemSearch(uint16_t inner_opcode, uint8_t selector, const std::string &key) {
     silkroad::net::Packet p;
-    p.opcode = inner_opcode;   // CAPTURE_GATED (open question 1)
+    p.opcode = inner_opcode;   // unconfirmed (open question 1)
     PutU8(p.body, selector);   // &stack0xffffffbf
     if (!PutStr(p.body, key)) return silkroad::net::Packet{};
-    PutU16(p.body, inner_opcode);   // re-appends &stack0xffffffc0 (CAPTURE_GATED: 2-byte width assumed)
+    PutU16(p.body, inner_opcode);   // re-appends &stack0xffffffc0 (Unconfirmed: 2-byte width assumed)
     return p;
 }
 
@@ -177,26 +177,26 @@ silkroad::net::Packet BuildItemSearch(uint16_t inner_opcode, uint8_t selector, c
 silkroad::net::Packet BuildCharItemSearch(uint16_t inner_opcode, uint8_t selector, const std::string &char_name,
                                 bool page7) {
     silkroad::net::Packet p;
-    p.opcode = inner_opcode;   // CAPTURE_GATED (open question 1)
+    p.opcode = inner_opcode;   // unconfirmed (open question 1)
     PutU8(p.body, selector);
     if (!PutStr(p.body, char_name)) return silkroad::net::Packet{};
-    if (page7) PutU16(p.body, inner_opcode);   // re-appends &stack0xffffffc0 (CAPTURE_GATED: 2 bytes)
+    if (page7) PutU16(p.body, inner_opcode);   // re-appends &stack0xffffffc0 (Unconfirmed: 2 bytes)
     return p;
 }
 
 // SR_UserData.dll -- body id, the two-byte opcode, a selector byte, then eight raw bytes.
 silkroad::net::Packet BuildSiegeSearch(uint16_t inner_opcode, uint8_t selector, uint64_t value) {
     silkroad::net::Packet p;
-    p.opcode = inner_opcode;   // CAPTURE_GATED (open question 1)
+    p.opcode = inner_opcode;   // unconfirmed (open question 1)
     PutU8(p.body, selector);   // &stack0xffffffef
-    PutU64(p.body, value);     // auStack_c[8] (CAPTURE_GATED: eight bytes, not the four the inventory read)
+    PutU64(p.body, value);     // auStack_c[8] (Unconfirmed: eight bytes, not the four the inventory read)
     return p;
 }
 
 // SR_UserData.dll -- body id, the two-byte opcode, then the two combo bytes.
 silkroad::net::Packet BuildTwoKeyRefresh(uint16_t inner_opcode, uint8_t first, uint8_t second) {
     silkroad::net::Packet p;
-    p.opcode = inner_opcode;   // CAPTURE_GATED (open question 1)
+    p.opcode = inner_opcode;   // unconfirmed (open question 1)
     PutU8(p.body, first);      // &stack0xfffffff2
     PutU8(p.body, second);     // &stack0xfffffff3
     return p;
@@ -226,7 +226,7 @@ bool ParsePageData(const silkroad::net::Packet &pkt, PageDataResult &out, std::s
         return false;
     }
     if (out.page != 1) {
-        r.Raw(r.left(), out.payload);   // CAPTURE_GATED: only page 1's field list is decoded
+        r.Raw(r.left(), out.payload);   // Unconfirmed: only page 1's field list is decoded
         return true;
     }
     // FUN_1000ea60, in the export's read order.

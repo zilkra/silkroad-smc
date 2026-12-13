@@ -41,7 +41,7 @@ constexpr uint8_t kKindTrainingCampRanking  = 0x19;
 // 0x4005, FUN_10001c90. After the [u16 body id][u16 0x4005] envelope retail appends one 1-byte
 // field and then the kind's tail; the switch reads the kind out of a register, so the two
 // leading/one trailing bytes ("kind" and "flag") are the two 1-byte appends (SR_Statistics.md open Q1).
-// CAPTURE_GATED: which of the two is the kind is not fixed by the export; `kind` is the first byte here.
+// Unconfirmed: which of the two is the kind is not fixed by the export; `kind` is the first byte here.
 // The per-kind tails follow the append count of the export exactly:
 //   kind 2         [u8 distribution]
 //   kind 3         [str date1][u8 tail]
@@ -49,15 +49,15 @@ constexpr uint8_t kKindTrainingCampRanking  = 0x19;
 //   kind 8         [str date1][str date2]                 (no trailing byte: is a string free)
 //   kind 0xd       [u8 resolution][str date1][str date2]  (byte compare same byte slot as kind 2; no trailing byte: is a string free)
 //   every other kind: nothing beyond the kind byte        (no case label -> the body is that one byte)
-// CAPTURE_GATED: the numeric widths -- every append goes through FUN_1000e810, which copies `unaff_DI` bytes
+// Unconfirmed: the numeric widths -- every append goes through FUN_1000e810, which copies `unaff_DI` bytes
 // and never shows the DI load. The 10..60 resolution is checked with a byte compare and
 // appended from the same byte slot as the u8 distribution, so it is emitted as u8.
-// CAPTURE_GATED: the case-tail byte is appended from the same
+// Unconfirmed: the case-tail byte is appended from the same
 // `&stack0xfffffef7` source as the kind, so it defaults to the kind value; set `flag` to override it.
 struct StatisticsQuery {
     uint8_t kind = kKindGoldAmount;
-    uint8_t distribution = 0;   // kind 2: validated 1..127; CAPTURE_GATED width (1 byte)
-    std::optional<uint8_t> flag;   // the case-tail byte of kinds 3,4,5,7,10; unset = the kind value (CAPTURE_GATED)
+    uint8_t distribution = 0;   // kind 2: validated 1..127; unconfirmed width (1 byte)
+    std::optional<uint8_t> flag;   // the case-tail byte of kinds 3,4,5,7,10; unset = the kind value (unconfirmed)
     uint8_t resolution = 0;     // kind 0xd: validated 10..60; u8 per the byte compare
     std::string date1;          // kinds 3, 8, 0xd ([u16 len], FUN_1000f850)
     std::string date2;          // kinds 8, 0xd
@@ -71,7 +71,7 @@ silkroad::net::Packet BuildStatisticsQuery(const StatisticsQuery &q);
 //
 // A record is a FIXED-SIZE blob (the size argument of the multi-part read FUN_1001e200), preceded by the
 // kind's `[u8 more]` flag and followed by one more `[u8 more]` per record (and the siblings).
-// The blob's field meanings are CAPTURE_GATED (the column formats are unnamed data), except that the record's
+// The blob's field meanings are unconfirmed (the column formats are unnamed data), except that the record's
 // leading bytes are the row's name: a NUL-terminated char buffer at offset 0 for kinds 4,6,7,10 
 // and a 16-byte name followed by a 16-byte description for kind 3; kind 0x19's
 // string starts at offset 4 (after the u32).

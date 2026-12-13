@@ -23,13 +23,13 @@ constexpr size_t kMaxNoticeBytes = 200;
 
 // 0x4004 send notice: the notice text as [u16 len]bytes (FUN_100030a0).
 // `text` must fit the u16 length; the CLI enforces the retail 200-byte limit.
-// CAPTURE_GATED: the export passes the text pointer in a register, so whether it is sent raw
+// Unconfirmed: the export passes the text pointer in a register, so whether it is sent raw
 // or after a transformation is unproven; raw ANSI is the best-supported reading (open question 3).
 silkroad::net::Packet BuildSendNotice(const std::string &text);
 
 // 0x8004 handler FUN_10001570: result u8, shard id u16; when result == 1 it then runs
 // FUN_10002aa0 (body) which reads [u16 len][chars] -- the notice text echoed back -- and
-// prints "successfully sent notice [%s] : %s". result 1 = success. CAPTURE_GATED: whether the u16 is
+// prints "successfully sent notice [%s] : %s". result 1 = success. Unconfirmed: whether the u16 is
 // a ServerBody id or a ServerCord id cannot be decided from this DLL (open question 1). Live check 2026-12-11:
 // the retail answer to a notice relayed to body 7 carries 3, the shard id (shard-services lists "shard 3"), so
 // the answer cannot be matched to the request by this field; the verb takes the first 0x8004 answer.

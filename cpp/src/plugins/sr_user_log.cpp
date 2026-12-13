@@ -94,7 +94,7 @@ bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &
 
 // ---- requests -----------------------------------------------------------------------------------
 
-// SR_UserLog.dll / -- inner 0x400b: three [u16 len] strings.
+// SR_UserLog.dll -- inner 0x400b: three [u16 len] strings.
 silkroad::net::Packet BuildCashLogQuery(const std::string &text1, const std::string &text2,
                               const std::string &text3) {
     silkroad::net::Packet p;

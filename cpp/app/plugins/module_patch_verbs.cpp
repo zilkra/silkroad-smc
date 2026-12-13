@@ -88,7 +88,7 @@ struct TransferEvent {
 
 // Send `path` from `offset` as 0x1001 file-data frames (at most kPatchFileChunkSize bytes each), the
 // console framework's file-transfer framing. The ModulePatch export
-// shows the stream going out through FUN_10006af0 but not its wire opcode -- CAPTURE_GATED; this
+// shows the stream going out through FUN_10006af0 but not its wire opcode -- unconfirmed; this
 // follows the framework's established 0x6004 -> 0x1001* -> 0xa004 exchange.
 bool ServeFile(Link &link, const std::string &path, uint32_t offset, uint32_t &sent) {
     sent = 0;
@@ -162,7 +162,7 @@ int RunVersions(Link &link, const std::vector<std::string> &args, std::ostream &
     return result.error() ? 1 : 0;
 }
 
-// `module-patch upload <first-byte-module-key> <second-byte-menu-choice> <file>` (CAPTURE_GATED argument
+// `module-patch upload <first-byte-module-key> <second-byte-menu-choice> <file>` (unconfirmed argument
 // meanings): 0x7104 -> 0xb104, then serve every 0x6004 file pull out of `file` (0x1001 chunks + 0xa004),
 // following the 0x3101 progress pushes until the terminal 0x3102.
 int RunUpload(Link &link, const std::vector<std::string> &args, std::ostream &out) {
@@ -241,7 +241,7 @@ int RunUpload(Link &link, const std::vector<std::string> &args, std::ostream &ou
                    ServeFile(link, path, request.offset, event.bytes);
         transfers.push_back(event);
         ++messages;
-        // CAPTURE_GATED: retail sends 1 from FUN_10006bd0; whether every served file is acked is unproven.
+        // Unconfirmed: retail sends 1 from FUN_10006bd0; whether every served file is acked is unproven.
         if (!link.Send(BuildPatchFileAck(event.ok ? kFileAckServed : kFileAckAbnormal)) && parse_error.empty())
             parse_error = "cannot send 0xa004";
     });

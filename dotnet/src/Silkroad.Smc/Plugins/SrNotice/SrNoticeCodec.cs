@@ -26,7 +26,7 @@ namespace Silkroad.Smc.Plugins.SrNotice
         /// (for example code page 1254 for Turkish players); without it an <see cref="ArgumentException"/> is thrown.
         /// The caller wraps the packet in the shard relay envelope; the notice limit belongs to the console, not to
         /// the codec, so it is not enforced here.
-        /// CAPTURE_GATED: whether the export sends the text raw or after a transformation is unproven; raw text is the
+        /// Unconfirmed: whether the export sends the text raw or after a transformation is unproven; raw text is the
         /// best-supported reading.
         /// </summary>
         public static Packet BuildSendNotice(string text, Encoding? encoding = null)

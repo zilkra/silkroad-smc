@@ -6,7 +6,7 @@
 // is no BN export for the SMC). The fixed message helper is FUN_10010830: it appends `n` bytes to the
 // outgoing message and rewrites the size word to `used - 6`; the byte COUNT is passed in a register the
 // decompiler dropped, so a field's width is taken from its C type at the call site (a `ushort*` id = 2 bytes,
-// the explicit single-byte writes = 1). Where the type does not fix the width the field is CAPTURE_GATED.
+// the explicit single-byte writes = 1). Where the type does not fix the width the field is unconfirmed.
 //
 //   faculty_poll_loop  FUN_10011500   0x7005 [u16 node id]   per eligible node
 //   perf_poll_loop     FUN_10011546   0x7009 [u16 machine node id]   per eligible machine
@@ -15,7 +15,7 @@
 //   shutdown_button    FUN_10007f70     0x7007 [u16 id] (10000 ms) | 0x7308 [u16 id] (60000 ms)
 //   service_type       FUN_10008900, menu 0xf/0x10/0x11   0x7011 [u16 shard id][u8 type]
 //   shard_config       case 7           0x7010 [u16 shard id][u8 0][u16 len][name]  (name <= 16 bytes)
-//                      case 8           0x7010 [u16 shard id][u8 1][value ...]   <- value width CAPTURE_GATED
+//                      case 8           0x7010 [u16 shard id][u8 1][value ...]   <- value width unconfirmed
 //
 // NOTE (census discrepancy, recorded not hidden): the census text for smc.console.shard_config_dialog says
 // "0 = max-user, 1 = name". The decompile says the opposite: menu case 7 performs the "max shard name is 16
@@ -197,19 +197,19 @@ constexpr uint8_t kTypeHidden    = 1;
 constexpr uint8_t kTypeExamine   = 2;
 
 // 0x4014 command (the first u32): 2 = show the registered list (no list follows); anything else sends a list.
-// CAPTURE_GATED: 0 = register / 1 = unregister is inferred from the answer handler's strings and the
+// Unconfirmed: 0 = register / 1 = unregister is inferred from the answer handler's strings and the
 // menu ids 0xd / 0xe; only the "== 2" test is a literal of the request builder.
 constexpr uint32_t kSuspectRegister   = 0;
 constexpr uint32_t kSuspectUnregister = 1;
 constexpr uint32_t kSuspectShow       = 2;
 // A plain frame carries at most this many body bytes (the retail GM's chunk size, console-session.md d3; the console's
-// own alloc size is not in this export -- CAPTURE_GATED), so a longer JID list is refused instead of cut.
+// own alloc size is not in this export -- unconfirmed), so a longer JID list is refused instead of cut.
 constexpr size_t kMaxFrameBody = 4090;
 
 
 // 0x7008: [u8 operation (1 start / 2 stop)][u16 node id] (writes the byte appends the ushort row id).
 silkroad::net::Packet BuildServiceStartStop(bool start, uint16_t node_id);
-// 0x7010 mode 1: [u16 shard id][u8 1][u16 value]. CAPTURE_GATED: the third append (`auStack_30`) has no visible
+// 0x7010 mode 1: [u16 shard id][u8 1][u16 value]. Unconfirmed: the third append (`auStack_30`) has no visible
 // width; u16 follows the answer's `maxUser: u16` and the GlobalManager's reader.
 silkroad::net::Packet BuildShardMaxUser(uint16_t shard_id, uint16_t max_user);
 // 0x7202 / 0x7205: empty bodies (alloc immediately followed by send).
@@ -236,7 +236,7 @@ bool ParseArticleAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::s
 bool ParseForcedShutdownAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);   // 0xB308
 
 // 0xB008: u8, u8, u8, u16 read in that order, then the module is looked up by the u16.
-// CAPTURE_GATED: which byte is the success flag (the test reads a register). The GlobalManager builds
+// Unconfirmed: which byte is the success flag (the test reads a register). The GlobalManager builds
 // {r0, r1, op, node} with r0 == 1 success (smc_session.cpp BuildSmcServiceResult), so `first` is shown as the result.
 struct ServiceAnswer {
     uint8_t first = 0;
@@ -275,7 +275,7 @@ struct ShardServiceList {
 bool ParseShardServiceList(const silkroad::net::Packet &pkt, ShardServiceList &out, std::string &why);
 
 // 0xB205: [u8 result]; result == 1 -> [u32 count] (FUN_10012dd0 is the 4-byte helper); else nothing.
-// CAPTURE_GATED: what the count counts (the GlobalManager sends the number of refreshed rows).
+// Unconfirmed: what the count counts (the GlobalManager sends the number of refreshed rows).
 struct FranchiseAnswer {
     uint8_t result = 0;
     uint32_t count = 0;   // meaningful when result == 1
@@ -284,7 +284,7 @@ struct FranchiseAnswer {
 bool ParseFranchiseAnswer(const silkroad::net::Packet &pkt, FranchiseAnswer &out, std::string &why);
 
 // 0x8014: u32, u16, u32, u32 read in that order, then (unless the third u32 == 2, the failure the handler
-// logs) `fourth` x [u32 jid]. CAPTURE_GATED: the role of `first` (read, never used before the shard lookup) and
+// logs) `fourth` x [u32 jid]. Unconfirmed: the role of `first` (read, never used before the shard lookup) and
 // of the same u16 being compared with 0/1/2 for the Register/Unregister/Show text (possibly decompiler slot
 // reuse), and of `fourth` as the loop count (it sits in the register `unaff_EBX`; the fourth read is the only candidate). The u16 is
 // the shard id the console looks up; `status` is the value the handler tests against 2.

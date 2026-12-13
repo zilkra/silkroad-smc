@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace Silkroad.Smc.Plugins.SrUserData
 {
-    /// <summary>A decoded 0x800C item page. Each record is 23 raw bytes (CAPTURE_GATED layout).</summary>
+    /// <summary>A decoded 0x800C item page. Each record is 23 raw bytes (unconfirmed layout).</summary>
     public sealed class ItemPageResult
     {
         internal ItemPageResult(byte result, bool failed, byte errorCode, byte first, byte second,

@@ -55,7 +55,7 @@ std::shared_ptr<AnswerState> WaitFor(Link &link, const std::vector<uint16_t> &op
     return state;
 }
 
-// Sends an inner message as retail's CMassiveMsg (0x600D) family: 0x3414 (CAS.dll / /)
+// Sends an inner message as retail's CMassiveMsg (0x600D) family: 0x3414 (CAS.dll)
 // and 0x7418.
 bool SendMassive(Link &link, const silkroad::net::Packet &inner) {
     const std::vector<silkroad::net::Packet> frames = MassiveFrames(inner);

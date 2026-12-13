@@ -50,10 +50,10 @@ constexpr size_t kMaxUserIdBytes = 0x80;
 // arguments (register) and (update), which are byte-identical:
 //   u8 job, u32 serialNo, u32 userJid, u8 blockType, [u16 len]template, u16 shardId, five
 //   [u16 len]strings, then four 16-byte date-time fields.
-// CAPTURE_GATED: the leading `job` value -- the two sites differ only in their pre-checks
+// Unconfirmed: the leading `job` value -- the two sites differ only in their pre-checks
 // ("SerialNo is not 0" vs "SerialNo is 0") and the export never compares the byte it writes.
 struct PunishmentChange {
-    uint8_t job = 0;                 // 0 = register, 1 = update (CAPTURE_GATED)
+    uint8_t job = 0;                 // 0 = register, 1 = update (unconfirmed)
     uint32_t serial_no = 0;
     uint32_t user_jid = 0;
     uint8_t block_type = 0;
@@ -65,7 +65,7 @@ struct PunishmentChange {
     std::string text4;
     std::string text5;
     // The four date pickers 0x405, 0x407, 0x409, 0x40b, 16 raw bytes each.
-    // CAPTURE_GATED: the fields inside a date block (the export only copies the picker structure).
+    // Unconfirmed: the fields inside a date block (the export only copies the picker structure).
     std::array<std::array<uint8_t, 16>, 4> dates{};
 };
 silkroad::net::Packet BuildPunishmentChange(const PunishmentChange &change);
@@ -78,7 +78,7 @@ std::vector<silkroad::net::Packet> MassiveFrames(const silkroad::net::Packet &in
 silkroad::net::Packet BuildPunishmentQuery(const std::string &user_id);
 
 // 0x7405, the user list for a search string: one byte then the [u16 len][bytes] query.
-// CAPTURE_GATED: the leading byte's meaning and value -- it is addressed as a byte slot but the value
+// Unconfirmed: the leading byte's meaning and value -- it is addressed as a byte slot but the value
 // stored into it earlier in FUN_1000a200 is not visible in the export (open question 3).
 silkroad::net::Packet BuildUserListQuery(uint8_t flag, const std::string &query);
 
@@ -87,7 +87,7 @@ silkroad::net::Packet BuildUserListQuery(uint8_t flag, const std::string &query)
 // 0xb407 punishment list of one user (FUN_10004510): [u8 result]; when result == 1,
 // [u32 userJid]; when that is not -1, five [u16 len] strings, then a continuation byte and
 // per iteration a 0x84c record followed by the next continuation byte.
-// CAPTURE_GATED: the 2124-byte record's contents. Only byte +0x84b is read as a status.
+// Unconfirmed: the 2124-byte record's contents. Only byte +0x84b is read as a status.
 struct PunishmentRecord {
     uint8_t status = 0;           // record byte +0x84b: 0 executing, 1 deleted for update,
                                   // 2 updated, 4 expired, anything else "invalid status"
@@ -130,7 +130,7 @@ PunishmentChange BuildLiftChange(const PunishmentRecord &record, const std::arra
 
 // 0xb408 register/update result (FUN_10006310): [u8 a][u8 b]; when a != 1 a third byte
 // follows with the job/reason index.
-// CAPTURE_GATED: which byte indexes the six-name table -- the export loses the arithmetic
+// Unconfirmed: which byte indexes the six-name table -- the export loses the arithmetic
 // inside FUN_100091c0's caller (open question 6); `reason` keeps the byte verbatim.
 struct PunishmentResult {
     uint8_t a = 0;
@@ -145,7 +145,7 @@ bool ParsePunishmentResult(const silkroad::net::Packet &pkt, PunishmentResult &o
 
 // 0xb406 user-list page (FUN_1000a3c0): [u8 status]; only status == 1 reads a continuation
 // byte and then (0xa5 record, continuation byte)*; any other status ends the body there.
-// CAPTURE_GATED: the rest of the 165-byte record. The used offsets are +4 (the user id string),
+// Unconfirmed: the rest of the 165-byte record. The used offsets are +4 (the user id string),
 // +0x84 (block state) and the two block periods at +0x85/+0x89/+0x8b/+0x8f and
 // +0x95/+0x99/+0x9b/+0x9f.
 struct UserListRow {
@@ -164,7 +164,7 @@ bool ParseUserListPage(const silkroad::net::Packet &pkt, PunishmentUserListResul
 std::string UserListJson(const PunishmentUserListResult &res);
 
 // Human text for the 0xb408 failure reasons and the 0xb407 statuses; "" for anything else.
-// The reason byte is written by the retail GlobalManager (GlobalManager.exe.bn.c sub_4275a0,
+// The reason byte is written by the retail GlobalManager (GlobalManager.exe sub_4275a0,
 // register/update job sub_426f10): 1 = db error (the procedure call failed or returned a
 // non-negative error), 2 = user already blocked (register procedure returned -1), 3 = invalid serialno
 // (update procedure returned -1), 4 = invalid job (job byte is neither 0 nor 1). The client prints

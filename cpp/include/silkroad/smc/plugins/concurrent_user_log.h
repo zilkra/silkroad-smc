@@ -15,7 +15,7 @@
 namespace silkroad::smc::concurrent_user_log {
 
 // 0x7412 get concurrent-user log: `period`, one shard index, two date-time strings.
-// CAPTURE_GATED: the period's width. The append reads a stack slot the decompiler resolved to
+// Unconfirmed: the period's width. The append reads a stack slot the decompiler resolved to
 // `param_1`, so the export fixes neither the width nor even the identity of that slot (inventory open
 // question 1); 1-2 bytes are the shape the two combo indices suggest, and u16 is the best-supported width.
 silkroad::net::Packet BuildGetConcurrentUserLog(uint16_t period, uint8_t shard_index, const std::string &begin_time,
@@ -25,7 +25,7 @@ silkroad::net::Packet BuildGetConcurrentUserLog(uint16_t period, uint8_t shard_i
 // per-shard block and in the per-period block). FUN_10005ef0 only FORMATS text for the list
 // view; it reads nothing from the packet. The export shows no formatting arguments (the varargs pushes are
 // not decompiled), so the begin/end date-times and the user count cannot be located inside these bytes.
-// CAPTURE_GATED: the interpretation of the 38 bytes; they are exposed raw.
+// Unconfirmed: the interpretation of the 38 bytes; they are exposed raw.
 struct LogRecord {
     uint8_t raw[38] = {};
 };

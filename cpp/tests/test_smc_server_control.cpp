@@ -77,7 +77,7 @@ int run_smc_server_control_tests() {
     }
     done("test_smc_server_control_build_shard_name");
 
-    // 0x7010 mode 1 / : [u16 shard][u8 1][value]; the value width is CAPTURE_GATED (u16).
+    // 0x7010 mode 1 / : [u16 shard][u8 1][value]; the value width is unconfirmed (u16).
     CHECK(Bytes(sc::BuildShardMaxUser(3, 0x0100), 0x7010, {0x03, 0x00, 0x01, 0x00, 0x01}));
     done("test_smc_server_control_build_shard_max_user");
 

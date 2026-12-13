@@ -46,14 +46,14 @@ constexpr size_t kMaxNameBytes = 0x20;
 // 0x4001, the byte 4 (uStack_ce = 4), the byte 0 (uStack_cd = 0),
 // four [u16 len] strings (-- the serial text, "" and "" and "SMC"), then the dword 0x32
 // (uStack_cc = 0x32).
-// CAPTURE_GATED: the 4 / 0 / 0x32 widths (FUN_1000fb10's DI is dropped; the stack slots are
+// Unconfirmed: the 4 / 0 / 0x32 widths (FUN_1000fb10's DI is dropped; the stack slots are
 // undefined1, undefined1 and undefined4) -- 1, 1 and 4 bytes are implemented.
 silkroad::net::Packet BuildHistoryBySerial(const std::string &serial);
 
 // "Show Detail Information": target body id, 0x4002, the page byte
 // (&stack0xffffffb3), the character name as a C-string append (FUN_1000fba0), then
 // four raw bytes from auStack_4c.
-// CAPTURE_GATED: `page` and the four-byte trailer (the inventory read it as a second string; the
+// Unconfirmed: `page` and the four-byte trailer (the inventory read it as a second string; the
 // export shows FUN_1000fb10 over an undefined1[4], i.e. a fixed four-byte field).
 silkroad::net::Packet BuildCharDetail(uint8_t page, const std::string &char_name, uint32_t extra);
 
@@ -64,32 +64,32 @@ silkroad::net::Packet BuildNickSearch(uint8_t mode, const std::string &nickname)
 // The one-string searches: character and guild.
 // Appends: target body id, the two-byte inner opcode,
 // one selector byte, then the [u16 len]name.
-// CAPTURE_GATED: the opcode and the selector value (their stores are missing from the export).
+// Unconfirmed: the opcode and the selector value (their stores are missing from the export).
 silkroad::net::Packet BuildNameSearch(uint16_t inner_opcode, uint8_t selector, const std::string &name);
 
 // Item search. Appends: target body id, the two-byte inner opcode (&stack0xffffffc0),
 // one selector byte, the [u16 len]key, then &stack0xffffffc0 -- the opcode slot -- again, so the
 // inner opcode is re-appended as 2 bytes after the key.
-// CAPTURE_GATED: the opcode, the selector, and the width of the re-appended opcode slot (2 bytes assumed).
+// Unconfirmed: the opcode, the selector, and the width of the re-appended opcode slot (2 bytes assumed).
 silkroad::net::Packet BuildItemSearch(uint16_t inner_opcode, uint8_t selector, const std::string &key);
 
 // Character item-page search: target body id, the two-byte inner opcode, one selector
 // byte, the [u16 len]char name and -- only when the page selector is 7 -- the opcode slot
 // (&stack0xffffffc0) re-appended as 2 bytes.
-// CAPTURE_GATED: the opcode/selector and the width of the re-appended opcode slot.
+// Unconfirmed: the opcode/selector and the width of the re-appended opcode slot.
 silkroad::net::Packet BuildCharItemSearch(uint16_t inner_opcode, uint8_t selector, const std::string &char_name,
                                 bool page7);
 
 // Siege-fortress page request (guard "please type siege fortress name or select shard"):
 // target body id, the two-byte inner opcode, one selector byte, then eight raw bytes from
 // auStack_c.
-// CAPTURE_GATED: the opcode/selector and the eight-byte field (the inventory read it as four bytes;
+// Unconfirmed: the opcode/selector and the eight-byte field (the inventory read it as four bytes;
 // the export appends undefined1[8]).
 silkroad::net::Packet BuildSiegeSearch(uint16_t inner_opcode, uint8_t selector, uint64_t value);
 
 // Three-combo refresh: target body id, the two-byte inner opcode, then the two bytes at
 // &stack0xfffffff2 / &stack0xfffffff3.
-// CAPTURE_GATED: the opcode and both bytes (three FUN_1003c9e0 combo reads).
+// Unconfirmed: the opcode and both bytes (three FUN_1003c9e0 combo reads).
 silkroad::net::Packet BuildTwoKeyRefresh(uint16_t inner_opcode, uint8_t first, uint8_t second);
 
 // ---- answers ------------------------------------------------------------------------------------
@@ -133,7 +133,7 @@ struct UserPage {
 
 // 0x8002: result u8; 2 means failure and is followed by one error-code byte.
 // Otherwise the page number follows and the payload belongs to it: page 1 is UserPage, every
-// other page is kept raw (CAPTURE_GATED -- only FUN_1000ea60 was decoded field by field).
+// other page is kept raw (unconfirmed -- only FUN_1000ea60 was decoded field by field).
 struct PageDataResult {
     uint8_t result = 0;
     bool failed = false;
@@ -177,7 +177,7 @@ struct ItemPageResult {
     uint8_t error_code = 0;
     uint8_t first = 0;
     uint8_t second = 0;
-    std::vector<std::vector<uint8_t>> records;   // each 23 raw bytes (CAPTURE_GATED layout)
+    std::vector<std::vector<uint8_t>> records;   // each 23 raw bytes (unconfirmed layout)
 };
 
 bool ParseItemPage(const silkroad::net::Packet &pkt, ItemPageResult &out, std::string &why);
@@ -205,7 +205,7 @@ struct UnionPageResult {
     uint16_t field = 0;
     uint64_t value = 0;
     uint32_t member_count = 0;
-    std::vector<UnionMember> members;   // CAPTURE_GATED: nothing after the rank byte
+    std::vector<UnionMember> members;   // Unconfirmed: nothing after the rank byte
     std::vector<uint32_t> records;
     // SR_UserData.dll u8 (bits 1/2/4 = siege manager/smith/tamer) u32 count,
     // then per entry a u8 and a [u16 len] string (FUN_1000f5d0).

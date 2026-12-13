@@ -104,7 +104,7 @@ bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &
 // ---- requests -----------------------------------------------------------------------------------
 
 // SR_Scheduler.dll -- six appends: body id, inner opcode, then four payload fields; all u32 here
-// (see the header's CAPTURE_GATED note).
+// (see the header's unconfirmed note).
 silkroad::net::Packet BuildScheduleCreate(const ScheduleCreateRequest &req) {
     silkroad::net::Packet p;
     p.opcode = kOpScheduleCreate;
@@ -180,7 +180,7 @@ bool ParseScheduleList(const silkroad::net::Packet &pkt, ScheduleListResult &out
         why = "truncated 0x801a body (two 1-byte fields)";
         return false;
     }
-    return true;   // CAPTURE_GATED: the export cut the record loop, so nothing further is interpreted
+    return true;   // Unconfirmed: the export cut the record loop, so nothing further is interpreted
 }
 
 // SR_Scheduler.dll -- the handler is a bare label; opcode checked, body kept verbatim.

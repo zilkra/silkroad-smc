@@ -33,7 +33,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
         /// <summary>The decoded page-1 fields; the all-zero fields for any other page.</summary>
         public UserPage User { get; }
 
-        /// <summary>Every page except 1, verbatim (CAPTURE_GATED); empty for page 1.</summary>
+        /// <summary>Every page except 1, verbatim (unconfirmed); empty for page 1.</summary>
         public byte[] Payload { get; }
     }
 }

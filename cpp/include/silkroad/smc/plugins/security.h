@@ -59,7 +59,7 @@ constexpr uint8_t kResultFailure = 2;
 
 // The console-user record: 0x206 bytes in BOTH directions (the dialog buffer, Security.dll, and the 0xb400
 // record). Offsets below are the ones the export reads and the ones retail's GlobalManager
-// formats (_AddUser/_EditUser, GlobalManager.exe.bn.c).
+// formats (_AddUser/_EditUser, GlobalManager.exe).
 constexpr size_t kUserRecordSize = 0x206;   // 518
 constexpr size_t kRecordJid      = 0x000;   // u32   (printed "%d" as Serial, Security.dll)
 constexpr size_t kRecordUserId   = 0x004;   // char[128]
@@ -81,29 +81,29 @@ constexpr size_t kMaxDescriptionText = 256;
 constexpr size_t kMaxQueryText       = 128;
 
 // ---- requests ----------------------------------------------------------------------------------------------
-// CAPTURE_GATED: width/order from the GlobalManager's reader, console export loses the width register
+// Unconfirmed: width/order from the GlobalManager's reader, console export loses the width register
 // 0x7300: [u16 len]name[u16 len]description -- two FUN_10003a20 string appends (Security.dll FUN_10003a20).
 silkroad::net::Packet BuildAddDescription(const std::string &name, const std::string &description);
 
-// CAPTURE_GATED: width/order from the GlobalManager's reader, console export loses the width register
+// Unconfirmed: width/order from the GlobalManager's reader, console export loses the width register
 // 0x7301: [u32 description id] -- one FUN_10002d80 append of the selected row (Security.dll FUN_10002d80). The width is the
-// peer's u32 reader (sub_446fc0 "ID:u32", GlobalManager.exe.bn.c) and matches the row's
+// peer's u32 reader (sub_446fc0 "ID:u32", GlobalManager.exe) and matches the row's
 // leading int that the delete guard compares (`*(int *)(...) == *piVar8`).
 silkroad::net::Packet BuildDeleteDescription(uint32_t description_id);
 
-// CAPTURE_GATED: width/order from the GlobalManager's reader, console export loses the width register
+// Unconfirmed: width/order from the GlobalManager's reader, console export loses the width register
 // 0x7304: [u8 group id][u32 description id] -- two FUN_10002d80 appends of the two list selections
 // (Security.dll). Field order and widths are the peer's reader: sub_4474d0 "GroupID:u8, DescID:u32"
 // -- the group byte first, exactly like sub_447650.
 silkroad::net::Packet BuildAssignDescription(uint8_t group_id, uint32_t description_id);
 
-// CAPTURE_GATED: width/order from the GlobalManager's reader, console export loses the width register
+// Unconfirmed: width/order from the GlobalManager's reader, console export loses the width register
 // 0x7305: [u8 group id][u32 description id] -- two byte-adjacent appends, `FUN_10002d80(unaff_ESI)` and
 // `FUN_10002d80((int)unaff_ESI + 1)` (Security.dll FUN_10002d80): a packed {u8 group; u32 desc} source, matching the
 // peer's sub_447650 reader.
 silkroad::net::Packet BuildUnassignDescription(uint8_t group_id, uint32_t description_id);
 
-// CAPTURE_GATED: width/order from the GlobalManager's reader, console export loses the width register
+// Unconfirmed: width/order from the GlobalManager's reader, console export loses the width register
 // 0x7307: [u32 description id][u16 len]description -- one raw append of the row plus one string append
 // (Security.dll); the peer reads u32 then a string (sub_4477d0).
 silkroad::net::Packet BuildEditDescription(uint32_t description_id, const std::string &description);
@@ -111,18 +111,18 @@ silkroad::net::Packet BuildEditDescription(uint32_t description_id, const std::s
 // 0x7400: [u16 len]query -- one FUN_10003a20 append of the dialog's query statement (Security.dll FUN_10003a20).
 silkroad::net::Packet BuildQueryUsers(const std::string &query);
 
-// CAPTURE_GATED: width/order from the GlobalManager's reader, console export loses the width register
+// Unconfirmed: width/order from the GlobalManager's reader, console export loses the width register
 // 0x7401: the 0x206-byte dialog record verbatim -- one FUN_10002d80 append of the record the dialog filled
 // (Security.dll; the record is `_memset(...,0x206)` and the answer record is also 0x206).
 // The peer needs exactly one record. Empty packet unless record.size() == 0x206.
 silkroad::net::Packet BuildAddUser(const std::vector<uint8_t> &record);
 
-// CAPTURE_GATED: width/order from the GlobalManager's reader, console export loses the width register
+// Unconfirmed: width/order from the GlobalManager's reader, console export loses the width register
 // 0x7402: [u32 user id] -- one append of the selection's leading int (Security.dll); the peer reads one u32
 //
 silkroad::net::Packet BuildDeleteUser(uint32_t user_id);
 
-// CAPTURE_GATED: width/order from the GlobalManager's reader, console export loses the width register
+// Unconfirmed: width/order from the GlobalManager's reader, console export loses the width register
 // 0x7403: the 0x206-byte dialog record verbatim, same site as 0x7401 (Security.dll). Password change
 // (dialog mode 2) and group change (mode 1) differ only inside the record.
 silkroad::net::Packet BuildChangeUser(const std::vector<uint8_t> &record);

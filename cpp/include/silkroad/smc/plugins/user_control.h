@@ -53,12 +53,12 @@ struct UserRow {
     uint32_t account_id = 0;   // +0x00, u32
     uint32_t char_id = 0;      // +0x04, u32
     uint8_t grade = 0;         // +0x28, u8
-                               // CAPTURE_GATED: which column this is -- the export stores it into row+0x28 of the
+                               // Unconfirmed: which column this is -- the export stores it into row+0x28 of the
                                // 0x3c-byte row buffer without naming it (UserControl.md open question 4).
     std::string text;          // the row's std::string at +0xc, [u16 len][bytes] (-> FUN_10003cb0)
-                               // CAPTURE_GATED: likely the account/user id column; the export only stores it.
-    uint8_t class_byte = 0;    // +0x24, u8    CAPTURE_GATED: grade vs tariff class (open question 4)
-    uint16_t tariff = 0;       // +0x26, u16   CAPTURE_GATED: the other of grade / tariff class
+                               // Unconfirmed: likely the account/user id column; the export only stores it.
+    uint8_t class_byte = 0;    // +0x24, u8    Unconfirmed: grade vs tariff class (open question 4)
+    uint16_t tariff = 0;       // +0x26, u16   Unconfirmed: the other of grade / tariff class
     std::string ip;            // +0x2a, 16 bytes, char[16] (client IP string)
 };
 

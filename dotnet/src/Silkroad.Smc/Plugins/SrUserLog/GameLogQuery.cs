@@ -4,7 +4,7 @@ namespace Silkroad.Smc.Plugins.SrUserLog
 {
     /// <summary>
     /// The query of a 0x4001 game-log page. <see cref="Text1"/> to <see cref="Text4"/> are raw bytes. Which UI
-    /// control feeds the two selector bytes and the four strings is not visible in the export (CAPTURE_GATED).
+    /// control feeds the two selector bytes and the four strings is not visible in the export (unconfirmed).
     /// </summary>
     public sealed class GameLogQuery
     {

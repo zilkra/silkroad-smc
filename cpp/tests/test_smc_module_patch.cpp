@@ -80,7 +80,7 @@ void test_smc_module_patch_build_versions_request() {
 
 void test_smc_module_patch_build_prepare_patch() {
     ExpectPacket(mp::BuildPreparePatchRequest(0x16, 0x09), 0x7104, Bytes({0x16, 0x09}),
-                 "0x7104 is [first byte][second byte] (CAPTURE_GATED meanings)");
+                 "0x7104 is [first byte][second byte] (unconfirmed meanings)");
     ExpectPacket(mp::BuildPreparePatchRequest(0xff, 0x00), 0x7104, Bytes({0xff, 0x00}),
                  "0x7104 carries the full byte range");
 }

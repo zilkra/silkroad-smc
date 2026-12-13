@@ -1,6 +1,6 @@
 namespace Silkroad.Smc.Plugins.SrUserData
 {
-    /// <summary>One member of a 0x8010 union page. CAPTURE_GATED: nothing after the rank byte.</summary>
+    /// <summary>One member of a 0x8010 union page. Unconfirmed: nothing after the rank byte.</summary>
     public sealed class UnionMember
     {
         internal UnionMember(byte[] name, byte rank)

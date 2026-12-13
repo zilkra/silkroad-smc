@@ -52,17 +52,17 @@ silkroad::net::Packet BuildCharLookup(const std::string &name);
 
 // 0x7203 inner 0x400a: [u8 flag][u16 len][name] (CAS.dll; the same three appends are at
 // so this builder covers that site too -- its inner opcode is not visible in the export).
-// CAPTURE_GATED: the 1-byte flag's meaning (the two call sites differ only in "ErrCode : OTR"/"OTT").
+// Unconfirmed: the 1-byte flag's meaning (the two call sites differ only in "ErrCode : OTR"/"OTT").
 silkroad::net::Packet BuildCharLookupFlagged(uint8_t flag, const std::string &name);
 
 // 0x7416 chat-session operation. op 0 = invite, 1 = close, 2 = chat line (proven by the result decoder,
 // CAS.dll). Body [u8 op][u32 arg], plus [u16 len][text] for op 2.
-// CAPTURE_GATED: the tail is rebuilt at three sites with different field lists;
+// Unconfirmed: the tail is rebuilt at three sites with different field lists;
 // the u32 arg is the record field every site must identify and the chat text is the
 // [u16 len] string FUN_10002dd0 appends. A u32 is the best-supported width.
 struct ChatSessionOp {
     uint8_t op = 0;
-    uint32_t arg = 0;            // GM-call id / record key (CAPTURE_GATED width)
+    uint32_t arg = 0;            // GM-call id / record key (unconfirmed width)
     std::string text;            // chat line; only sent for op 2
 };
 silkroad::net::Packet BuildChatSessionOp(const ChatSessionOp &op);
@@ -77,7 +77,7 @@ silkroad::net::Packet BuildChatLogRequest(uint32_t key, uint16_t field, const st
 // 0x7419 search: [u16 len]s1, [u16 len]s2, u8, u8, u32, u32, [u16 len]s3, s4, s5 -- exactly FIVE strings
 // (CAS.dll FUN_10002dd0: FUN_10002dd0 x2, four FUN_10002390 numeric appends at
 // FUN_10002dd0 x3).
-// CAPTURE_GATED: (a) the four numeric widths are register-borne raw appends; the two adjacent stack bytes
+// Unconfirmed: (a) the four numeric widths are register-borne raw appends; the two adjacent stack bytes
 // are read as 1-byte locals and the two whole slots as u32, the best-supported
 // reading; (b) which UI field feeds which string slot: the dialog has three guarded edits (user account
 // < 128, two character names < 16) plus two more text fields, but the string appends take their
@@ -96,7 +96,7 @@ struct SearchRequest {
 silkroad::net::Packet BuildSearch(const SearchRequest &req);
 
 // 0x741b free-text search: [u16 category][u8 flag][u16 len]str1, str2, query (CAS.dll).
-// CAPTURE_GATED: the two leading appends are pointer expressions; the u16 is the category combo
+// Unconfirmed: the two leading appends are pointer expressions; the u16 is the category combo
 // (FUN_10020ca0() & 0xffff) and the u8 is the adjacent byte.
 silkroad::net::Packet BuildSearchQuery(uint16_t category, uint8_t flag, const std::string &str1,
                              const std::string &str2, const std::string &query);
@@ -109,7 +109,7 @@ silkroad::net::Packet BuildSearchQuery(uint16_t category, uint8_t flag, const st
 //   - two-string shape
 //   - no-tail shape      (FUN_1000be90): literal u8 2, u32 only
 // The shape is selected by the UI combo index iVar2 = FUN_10020ca0(); the action
-// byte written is an unshown stack local. CAPTURE_GATED: which action value
+// byte written is an unshown stack local. Unconfirmed: which action value
 // goes with which shape, and what each string means -- the action byte is a free input.
 struct ItemAction {
     uint8_t action = 0;

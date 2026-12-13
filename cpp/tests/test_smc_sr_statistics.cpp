@@ -90,7 +90,7 @@ int run_smc_sr_statistics_tests() {
         q.resolution = 60;
         CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005,
                     Cat({{0x0d, 0x3c}, Str("a"), Str("b")})));
-        // unset case-tail byte defaults to the kind value (CAPTURE_GATED, same source as the kind byte)
+        // unset case-tail byte defaults to the kind value (unconfirmed, same source as the kind byte)
         {
             silkroad::smc::sr_statistics::StatisticsQuery d;
             d.kind = 4;

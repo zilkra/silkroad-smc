@@ -85,14 +85,14 @@ bool ReadStr(Reader &r, std::string &out, const char *what, std::string &why) {
     return true;
 }
 
-// The id is a raw dword append; CAPTURE_GATED: the append width is not in the
+// The id is a raw dword append; Unconfirmed: the append width is not in the
 // export, and all three slots are dwords. Add's slot is object+0x40088, edit/delete's +0x4008c.
 void PutId(std::vector<uint8_t> &b, uint32_t id) { PutU32(b, id); }
 
 } // namespace
 
 // FUN_10002170: 0x7207, content id, subject, text. The first field is ONE byte: the retail
-// GlobalManager reads it with the u8 reader (GlobalManager.exe.bn.c sub_449a90 -> sub_411110) and
+// GlobalManager reads it with the u8 reader (GlobalManager.exe sub_449a90 -> sub_411110) and
 // answers 0xb207 (live check 2026-12-11). Notice.dll's own append width is not shown by its export.
 silkroad::net::Packet BuildAddNotice(uint8_t content_id, const std::string &subject, const std::string &text) {
     silkroad::net::Packet p;
@@ -121,7 +121,7 @@ silkroad::net::Packet BuildDeleteNotice(uint32_t id) {
     return p;
 }
 
-// The request is [u8 content id]: GlobalManager.exe.bn.c sub_449a20 reads one byte and selects
+// The request is [u8 content id]: GlobalManager.exe sub_449a20 reads one byte and selects
 // "_Notice where ContentID = %d". An empty body made the retail GlobalManager close the session (live check
 // 2026-12-11); with the byte it answers 0xb206.
 silkroad::net::Packet BuildListNotices(uint8_t content_id) {
@@ -178,7 +178,7 @@ bool ParseNoticeList(const silkroad::net::Packet &pkt, NoticeListResult &out, st
 
 namespace {
 
-// CAPTURE_GATED: the three write-answer bodies were not decompiled. Lenient and not a
+// Unconfirmed: the three write-answer bodies were not decompiled. Lenient and not a
 // retail claim: any body is accepted; body[0], when present, is reported as `result`.
 bool ParseWriteResult(const silkroad::net::Packet &pkt, uint16_t opcode_a, uint16_t opcode_b, NoticeWriteResult &out,
                       std::string &why) {

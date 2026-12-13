@@ -63,7 +63,7 @@ namespace Silkroad.Smc.Plugins.SrUserLog
 
         /// <summary>
         /// The inner 0x400B cash-log query: three <c>[u16 len]</c> strings and nothing else. The UI control
-        /// that feeds each string is not visible in the export (CAPTURE_GATED).
+        /// that feeds each string is not visible in the export (unconfirmed).
         /// </summary>
         public static Packet BuildCashLogQuery(string text1, string text2, string text3, Encoding? encoding = null)
         {

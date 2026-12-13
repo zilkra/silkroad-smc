@@ -40,31 +40,31 @@ constexpr size_t kOccurrenceTimeBytes = 16; // 0x10
 // inner opcode (both written by Link / the packet opcode), leaving FOUR payload fields. FUN_10002d90 only
 // prepares the next value (the selected definition index), as FUN_10002e90 does for 0x401b.
 // The export does not render the append widths (FUN_10006000 copies `unaff_DI` bytes), so:
-// CAPTURE_GATED: every payload field is emitted as u32, and the 0x4019 opcode is inferred from the handler
+// Unconfirmed: every payload field is emitted as u32, and the 0x4019 opcode is inferred from the handler
 // table and the sibling literals. The export does not say whether this request lists
 // definitions or creates a schedule (only that 0x8019 answers it). SR_Scheduler.md open Q1.
 struct ScheduleCreateRequest {
-    uint32_t field1 = 0;          // CAPTURE_GATED: a zero-initialised slot
-    uint32_t define_index = 0;    // CAPTURE_GATED width: FUN_10002d90's `_atol` result
-    uint32_t field3 = 0;          // CAPTURE_GATED: an unresolved stack slot
-    uint32_t field4 = 0;          // CAPTURE_GATED: the dialog object treated as a source
+    uint32_t field1 = 0;          // Unconfirmed: a zero-initialised slot
+    uint32_t define_index = 0;    // unconfirmed width: FUN_10002d90's `_atol` result
+    uint32_t field3 = 0;          // Unconfirmed: an unresolved stack slot
+    uint32_t field4 = 0;          // Unconfirmed: the dialog object treated as a source
 };
 silkroad::net::Packet BuildScheduleCreate(const ScheduleCreateRequest &req);
 
 // 0x401b: update the selected schedule, FUN_10003060. The two opcodes are literal and
 // the schedule index is FUN_10002e90's value; the other three fields are stack slots.
-// CAPTURE_GATED: field1 is emitted as u8 (its source `&stack0xfffffff7` is a byte-sized slot) and
+// Unconfirmed: field1 is emitted as u8 (its source `&stack0xfffffff7` is a byte-sized slot) and
 // field2/field4 as u32; the widths are not shown by the export (SR_Scheduler.md Q2).
 struct ScheduleUpdateRequest {
-    uint8_t field1 = 0;           // CAPTURE_GATED: byte-sized slot
-    uint32_t field2 = 0;          // CAPTURE_GATED: the zeroed `uint` slot
-    uint32_t schedule_index = 0;  // CAPTURE_GATED width: FUN_10002e90's value
-    uint32_t field4 = 0;          // CAPTURE_GATED: `unaff_retaddr`
+    uint8_t field1 = 0;           // Unconfirmed: byte-sized slot
+    uint32_t field2 = 0;          // Unconfirmed: the zeroed `uint` slot
+    uint32_t schedule_index = 0;  // unconfirmed width: FUN_10002e90's value
+    uint32_t field4 = 0;          // Unconfirmed: `unaff_retaddr`
 };
 silkroad::net::Packet BuildScheduleUpdate(const ScheduleUpdateRequest &req);
 
 // 0x401a: the schedule list of one definition, FUN_10003440. Opcodes are literal;
-// CAPTURE_GATED width of define_index: FUN_10002d90's value stored in a `uint` slot, read as
+// unconfirmed width of define_index: FUN_10002d90's value stored in a `uint` slot, read as
 // 1-4 bytes by the export (SR_Scheduler.md Q2) -- emitted as u32.
 silkroad::net::Packet BuildScheduleList(uint32_t define_index);
 
@@ -91,7 +91,7 @@ struct DefineListResult {
 bool ParseDefineList(const silkroad::net::Packet &pkt, DefineListResult &out, std::string &why);
 
 // 0x801a: FUN_10003f50 -- the export keeps only the two 1-byte reads; the record
-// loop was cut ("Removing unreachable block"). CAPTURE_GATED: nothing after the two bytes is interpreted.
+// loop was cut ("Removing unreachable block"). Unconfirmed: nothing after the two bytes is interpreted.
 // Trailing bytes are ignored, as retail stops reading after them.
 struct ScheduleListResult {
     uint8_t field1 = 0;
@@ -116,7 +116,7 @@ struct LogRow {
     std::string define_name;
     uint32_t schedule_index = 0;
     std::string occurrence_type;
-    // CAPTURE_GATED: the 16 bytes are decoded as a "%02d-%02d-%02d %02d:%02d:%02d" string by FUN_100078c0
+    // Unconfirmed: the 16 bytes are decoded as a "%02d-%02d-%02d %02d:%02d:%02d" string by FUN_100078c0
     // but the six component widths inside the 16 bytes are not resolved by the export
     // (SR_Scheduler.md Q6); they are kept verbatim.
     std::array<uint8_t, kOccurrenceTimeBytes> occurrence_time{};

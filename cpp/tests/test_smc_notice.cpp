@@ -183,7 +183,7 @@ void test_notice_parse_list_trailing_bytes_accepted() {
     check::is_true(silkroad::smc::notice::ParseNoticeList(Pkt(0xb206, failed), r, why), "notice parse list result 2 trailing");
 }
 
-// The write answers are CAPTURE_GATED (bare labels): any body is accepted, body[0] is
+// The write answers are unconfirmed (bare labels): any body is accepted, body[0] is
 // reported when present, and edit/delete accept either 0xb208 or 0xb209.
 void test_notice_parse_write_results() {
     silkroad::smc::notice::NoticeWriteResult r;

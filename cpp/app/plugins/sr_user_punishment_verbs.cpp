@@ -115,7 +115,7 @@ bool PickText(const std::vector<std::string> &args, size_t i, const std::string 
 }
 
 // A 16-byte date block, given as 32 hex digits (the export only copies the picker structure, so the
-// bytes are CAPTURE_GATED and are passed through verbatim).
+// bytes are unconfirmed and are passed through verbatim).
 bool PickDate16(const std::vector<std::string> &args, size_t i, const std::string &usage,
                 std::array<uint8_t, 16> &out, std::ostream &os) {
     if (i >= args.size()) {

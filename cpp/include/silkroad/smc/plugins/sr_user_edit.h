@@ -9,7 +9,7 @@
 // (the shape the inventory summarises as "H bN S + F"); the target body id is written by Link's relay,
 // so BuildEdit below produces the INNER packet and the caller uses Link::SendToShard.
 //
-// CAPTURE_GATED, and it is most of this plugin: FUN_10010240 copies DI bytes and no call site
+// unconfirmed, and it is most of this plugin: FUN_10010240 copies DI bytes and no call site
 // shows the DI load, so the selector bytes' values and every field width that is not spelled out by
 // the pointer type are unknown (inventory open questions 2-3). The selectors are therefore arguments.
 // One site does write them literally -- 0x4007 then 0x01 then 0x00 -- and that site's
@@ -23,7 +23,7 @@
 
 namespace silkroad::smc::sr_user_edit {
 
-// CAPTURE_GATED at the sites where the export dropped the opcode store.
+// unconfirmed at the sites where the export dropped the opcode store.
 constexpr uint16_t kInnerEdit = 0x4007;        // literal at 20 send sites (...), raw-written
 constexpr uint16_t kOpAccountLookup = 0x7411;  // sent straight through the plugin's ISMNet
 constexpr uint16_t kOpEditResult = 0x8007;     // &LAB_100018a0, registered
@@ -65,13 +65,13 @@ silkroad::net::Packet BuildCharDelete(uint8_t sel1, uint8_t sel2, const std::str
 
 // The full-record delete: opcode, two selectors, the name, then eight further appends
 // read from the editor object (`param_1+0x30`, `+0xc1`, `+0xc2`, `+0x31`, `+0xc6`, `+0x32`, `+0x33`,
-// and one register value); their widths are CAPTURE_GATED, so the caller supplies them.
+// and one register value); their widths are unconfirmed, so the caller supplies them.
 silkroad::net::Packet BuildCharDeleteFull(uint8_t sel1, uint8_t sel2, const std::string &char_name,
                                 const std::vector<Part> &tail);
 
 // Character edit: after 0x7203 the body id, the opcode slot, selector c2, selector c3,
 // the name string (FUN_10010630), then three object fields (+0xa7, +0x2a, +0xaa).
-// CAPTURE_GATED: kInnerEdit at this site (opcode store dropped) and the widths of the three tail fields.
+// Unconfirmed: kInnerEdit at this site (opcode store dropped) and the widths of the three tail fields.
 silkroad::net::Packet BuildCharEdit(uint8_t sel1, uint8_t sel2, const std::string &name, const std::vector<Part> &tail);
 
 // The literal edit site (FUN_100178f0): 0x4007, 0x01, 0x00, a string, u16, u32, u32, u32, u16.
@@ -98,7 +98,7 @@ silkroad::net::Packet BuildRenameChar(uint8_t sel1, uint8_t sel2, const std::vec
                             const std::string &new_name);
 
 // Guild lookup: opcode, two selectors, then the guild name (one C-string append).
-// CAPTURE_GATED: the inventory read this as "b2 + F"; FUN_10016350 is a [u16 len]string append, so it
+// Unconfirmed: the inventory read this as "b2 + F"; FUN_10016350 is a [u16 len]string append, so it
 // is the guild name here.
 silkroad::net::Packet BuildGuildLookup(uint8_t sel1, uint8_t sel2, const std::string &guild_name);
 
@@ -107,7 +107,7 @@ silkroad::net::Packet BuildMemberNick(uint8_t sel1, uint8_t sel2, const std::vec
 
 // Numeric edit (decls, "Invalid Values!!"): opcode, two selectors, two
 // C-string appends, then u8 (ff2a), u32 (`long` is 4 bytes on Win32), u16 (auStack_d0[2]), u32 (auStack_c4[4]).
-// CAPTURE_GATED: the FUN_10010240 copy width is not shown; widths follow the declared types (11 tail bytes).
+// Unconfirmed: the FUN_10010240 copy width is not shown; widths follow the declared types (11 tail bytes).
 silkroad::net::Packet BuildNumericEdit(uint8_t sel1, uint8_t sel2, const std::string &text1,
                              const std::string &text2, uint8_t flag, uint32_t value, uint16_t mid,
                              uint32_t last);

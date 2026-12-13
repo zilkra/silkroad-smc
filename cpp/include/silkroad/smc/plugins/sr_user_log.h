@@ -22,7 +22,7 @@ namespace silkroad::smc::sr_user_log {
 constexpr uint16_t kInnerCashLog        = 0x400b;   // and
 constexpr uint16_t kInnerGameLog        = 0x4001;
 constexpr uint16_t kInnerServerEventLog = 0x4018;   // and
-constexpr uint16_t kInnerSiegeLog       = 0x400e;   // (second site is CAPTURE_GATED)
+constexpr uint16_t kInnerSiegeLog       = 0x400e;   // (second site is unconfirmed)
 constexpr uint16_t kOpSmLog             = 0x7404;   // direct to the division manager
 
 constexpr uint16_t kOpGameLogAnswer        = 0x8001;   // handler FUN_10012f50, slot
@@ -45,7 +45,7 @@ constexpr size_t kSmLogRecordBytes = 0x191;
 // 0x7203 inner 0x400b, cash-log page query: three [u16 len][bytes] strings and nothing else
 // (and : the two words are the relay envelope's body id and opcode, then exactly
 // three string appends).
-// CAPTURE_GATED: which UI control feeds each of the three strings (open question 2) -- reads one
+// Unconfirmed: which UI control feeds each of the three strings (open question 2) -- reads one
 // text box and two picker values, but every append takes its pointer from a register.
 silkroad::net::Packet BuildCashLogQuery(const std::string &text1, const std::string &text2,
                               const std::string &text3);
@@ -58,7 +58,7 @@ silkroad::net::Packet BuildCashLogQuery(const std::string &text1, const std::str
 //   *  item-serial site (`%I64d`); a u32 limit follows
 // The marker is an explicit has_marker field: the serial-history sites end
 // with the limit only. (a) The marker appended is the value 0x32, sent as a u32: the
-// ShardManager's type 4 reader takes four bytes. CAPTURE_GATED: (b) the record limit
+// ShardManager's type 4 reader takes four bytes. Unconfirmed: (b) the record limit
 // is an `int` object field (`param_1[0x1004c] = 0x1e`), so u32; (c) which
 // UI control feeds the two selector bytes and the four strings (open question 2).
 struct GameLogQuery {
@@ -75,7 +75,7 @@ struct GameLogQuery {
 silkroad::net::Packet BuildGameLogQuery(const GameLogQuery &q);
 
 // 0x7203 inner 0x4018, server-event-log page query: three fixed fields then two [u16 len] strings.
-// Layout settled from the retail ShardManager reader (SR_ShardManager.exe.bn.c sub_47b390):
+// Layout settled from the retail ShardManager reader (SR_ShardManager.exe sub_47b390):
 // u32 cursor (SQL `ID > %d`), u32 server event id (SQL `ServerEventID = %d`), u8 (read, not used by the
 // query), then the from and to date strings. The first reading of field2 as u16 (shard id) was wrong: the
 // short request made the ShardManager's reader run off the body and the request got no answer.
@@ -83,7 +83,7 @@ silkroad::net::Packet BuildServerEventLogQuery(uint32_t field1, uint32_t field2,
                                      const std::string &text1, const std::string &text2);
 
 // 0x7203 inner 0x400e, siege-log page query: u32 fortress id, u8 category, then the from and to date strings.
-// Settled from the retail ShardManager reader (SR_ShardManager.exe.bn.c sub_47f340 : u32 into
+// Settled from the retail ShardManager reader (SR_ShardManager.exe sub_47f340 : u32 into
 // +0x54, u8 into +0x50, two strings) and its SELECT (`WHERE FortressID = %d AND EventTime >= '%s' AND
 // EventTime <= '%s' AND EventID IN/= (...)`): the u32 is the fortress id (not a paging cursor) and the u8
 // selects a group of EventIDs (0 = 1,2; 1 = one id; 2/3 = four ids; ...). Accepted by retail server.
@@ -91,7 +91,7 @@ silkroad::net::Packet BuildSiegeLogQuery(uint32_t fortress_id, uint8_t category,
                                const std::string &to);
 
 // 0x7404 SMLog page query (direct): [u16 len]user id, [u8 category], [u16 len]begin, [u16 len]end.
-// Settled from the retail GlobalManager reader (GlobalManager.exe.bn.c sub_448030 : string, one
+// Settled from the retail GlobalManager reader (GlobalManager.exe sub_448030 : string, one
 // byte, string, string) and its procedure `_GetSMLog @nCatagory, @szUserID, @szBeginDate, @szEndDate`. The
 // first reading of the middle field as a u32 (SR_UserLog.dll, width register-borne) was wrong: the
 // extra three bytes shifted both date strings and the server answered an empty page.
@@ -102,7 +102,7 @@ silkroad::net::Packet BuildSmLogQuery(const std::string &user_id, uint8_t catego
 
 // 0x800b cash-log page (FUN_10001e60): [u8 result]; when result != 2, a flag byte and then
 // per iteration a 160-byte record followed by the next flag byte, the zero flag ending the page.
-// CAPTURE_GATED: the 160-byte record's contents -- only the leading five shorts are used, as a
+// Unconfirmed: the 160-byte record's contents -- only the leading five shorts are used, as a
 // date/time (`"%d-%d-%d %02d:%02d"`).
 struct CashLogRecord {
     uint16_t date[5] = {0, 0, 0, 0, 0};   // shorts at record +0, +2, +4, +6, +8
@@ -121,7 +121,7 @@ bool ParseCashLog(const silkroad::net::Packet &pkt, CashLogResult &out, std::str
 //   type 2     : 8, 16, u32, u32, u8, u8, u8, u8, two strings, then 8 bytes
 //   type 4     : the same 44-byte record as type 2 (FUN_10013670 only initialises the
 //                               list object and reads nothing -- corrected in the inventory)
-// CAPTURE_GATED: the meaning of every fixed field inside a record (the export only stores them into list
+// Unconfirmed: the meaning of every fixed field inside a record (the export only stores them into list
 // rows) and of the header's third (dead) byte.
 struct GameLogRecord {
     uint8_t type = 0;
@@ -174,7 +174,7 @@ bool DecodeItemEvent(const GameLogRecord &rec, ItemEventFields &out);
 // 0x8018 server-event-log page: [u8 result]; when result != 2, [u8 x] [u8 count], then count records of
 // u32 ID + 16-byte timestamp + u32 ServerEventID + u8 LogType + [u16 len] strDesc, then -- when count != 0 --
 // one trailing [u16 len] string (the time of the last record, `Y-M-D h:m:s.ms`, unpadded).
-// Settled live against the retail ShardManager (2026-12-12; the writer is SR_ShardManager.exe.bn.c sub_47bec0):
+// Settled live against the retail ShardManager (2026-12-12; the writer is SR_ShardManager.exe sub_47bec0):
 // the client export (FUN_10022e30) reads two single bytes where the server
 // sends a u32 and a byte, so the field after the timestamp is the u32 server event id, then the u8 log type.
 // Accepted by retail server.
@@ -221,7 +221,7 @@ bool ParseSiegeLog(const silkroad::net::Packet &pkt, SiegeLogResult &out, std::s
 
 // 0xb404 SMLog page (FUN_10025f60): [u8 result]; when result != 2, a flag byte and then
 // per iteration a 0x191 record followed by the next flag byte, the zero flag ending the page.
-// CAPTURE_GATED: the 401-byte record's contents -- only byte +0x80 (the category) is used.
+// Unconfirmed: the 401-byte record's contents -- only byte +0x80 (the category) is used.
 // Record layout, settled live against the retail GlobalManager (2026-12-12), matches `_SMCLog`:
 // char[128] szUserID, u8 Catagory (+0x80), char[256] szLog (+0x81), 16-byte ODBC timestamp dLogDate (+0x181).
 struct SmLogRecord {

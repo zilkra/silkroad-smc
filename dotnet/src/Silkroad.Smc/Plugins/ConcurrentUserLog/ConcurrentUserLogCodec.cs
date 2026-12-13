@@ -23,7 +23,7 @@ namespace Silkroad.Smc.Plugins.ConcurrentUserLog
         public const int RecordBytes = 38;
 
         /// <summary>
-        /// The 0x7412 log request: <c>[u16 period][u8 shard index][u16 len]begin[u16 len]end</c>. CAPTURE_GATED: the
+        /// The 0x7412 log request: <c>[u16 period][u8 shard index][u16 len]begin[u16 len]end</c>. Unconfirmed: the
         /// period's width is not proven; a u16 is the best-supported reading.
         /// </summary>
         public static Packet BuildGetConcurrentUserLog(ushort period, byte shardIndex, string beginTime, string endTime, Encoding? encoding = null)

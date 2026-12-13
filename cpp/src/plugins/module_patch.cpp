@@ -15,7 +15,7 @@ namespace {
 constexpr size_t kVersionModuleIdOffset = 0x06;   //   one byte
 constexpr size_t kVersionValueOffset    = 0x07;   //   u32
 constexpr size_t kVersionNameOffset     = 0x0b;   //   C string
-constexpr size_t kFileIdOffset          = 0x000;  // CAPTURE_GATED, see the header
+constexpr size_t kFileIdOffset          = 0x000;  // unconfirmed, see the header
 constexpr size_t kFileNameOffset        = 0x00b;  // (and), C string
 constexpr size_t kFilePathOffset        = 0x10b;  // (and), C string
 
@@ -77,7 +77,7 @@ silkroad::net::Packet BuildModuleVersionListRequest() {
 
 silkroad::net::Packet BuildPreparePatchRequest(uint8_t first_byte_module_key, uint8_t second_byte_menu_choice) {
     // ModulePatch.dll: two one-byte stores, (undefined1)uStack_4 then (undefined1)param_1.
-    // CAPTURE_GATED: meaning from (call site) / (0xb104 compares record +6 with +0x40ec4), not a capture.
+    // Unconfirmed: meaning from (call site) / (0xb104 compares record +6 with +0x40ec4), not a capture.
     silkroad::net::Packet packet;
     packet.opcode = kOpPreparePatchRequest;
     packet.body.push_back(first_byte_module_key);
@@ -153,7 +153,7 @@ bool DecodeModuleVersionRecord(const uint8_t *data, size_t len, ModuleVersionRec
     std::copy(data, data + kModuleVersionRecordSize, out.raw.begin());
     out.module_id = data[kVersionModuleIdOffset];
     out.version = ReadU32(data + kVersionValueOffset);
-    // CAPTURE_GATED: the export fixes only +0x6/+0x7/+0xb of the 0x14c record; the name runs to the record end.
+    // Unconfirmed: the export fixes only +0x6/+0x7/+0xb of the 0x14c record; the name runs to the record end.
     if (!FixedCString(data + kVersionNameOffset, kModuleVersionRecordSize - kVersionNameOffset, out.name)) {
         why = "module version record name is not NUL-terminated before the record ends";
         return false;
@@ -168,10 +168,10 @@ bool DecodePatchFileRecord(const uint8_t *data, size_t len, PatchFileRecord &out
         return false;
     }
     std::copy(data, data + kPatchFileRecordSize, out.raw.begin());
-    out.file_id = ReadU32(data + kFileIdOffset);           // CAPTURE_GATED: matches the DownloadServer record
+    out.file_id = ReadU32(data + kFileIdOffset);           // Unconfirmed: matches the DownloadServer record
     // The export builds "<dest>\patch_upload_temp[\<dir>]\<name>" from +0x10b and +0xb and
     // compares +0x10b with "."; both are C strings. Each one is bounded by the end of the 0x226 record
-    // (the export fixes no field width). The record layout is CAPTURE_GATED, see the header.
+    // (the export fixes no field width). The record layout is unconfirmed, see the header.
     if (!FixedCString(data + kFileNameOffset, kPatchFileRecordSize - kFileNameOffset, out.name)) {
         why = "patch file record name is not NUL-terminated before the record ends";
         return false;

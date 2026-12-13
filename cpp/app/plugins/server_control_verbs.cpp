@@ -179,7 +179,7 @@ Verb Make(const std::string &name, bool writes,
 }
 
 // The answers whose handler the export never decompiled: the bytes are shown as they arrive. `verdict` reads the
-// GlobalManager's {01 ...} / {02 ...} shape -- the console side of it is CAPTURE_GATED.
+// GlobalManager's {01 ...} / {02 ...} shape -- the console side of it is unconfirmed.
 int RunRaw(Link &link, const std::vector<std::string> &args, std::ostream &out, const char *verb,
            const silkroad::net::Packet &req, uint16_t want,
            bool (*parse)(const silkroad::net::Packet &, RawAnswer &, std::string &)) {
@@ -256,7 +256,7 @@ int RunServiceOp(Link &link, const std::vector<std::string> &args, std::ostream 
     if (!ParseServiceAnswer(answer, r, why)) {
         return Fail(out, json, nullptr, nullptr, Cat("malformed 0xB008 answer: ", why), 1);
     }
-    const bool ok = r.first == 1;   // CAPTURE_GATED: see ServiceAnswer
+    const bool ok = r.first == 1;   // Unconfirmed: see ServiceAnswer
     if (json) {
         out << "{\"plugin\":\"server-control\",\"verb\":\"" << verb << "\",\"ok\":" << (ok ? "true" : "false")
             << ",\"first\":" << unsigned(r.first) << ",\"second\":" << unsigned(r.second) << ",\"third\":"

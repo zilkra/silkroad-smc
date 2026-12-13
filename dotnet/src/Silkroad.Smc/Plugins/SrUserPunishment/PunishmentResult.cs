@@ -17,7 +17,7 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
         /// <summary>The second result byte; 0 registered, 1 updated.</summary>
         public byte B { get; }
 
-        /// <summary>The failure reason byte; only read when <see cref="A"/> is not 1. CAPTURE_GATED: the byte is kept verbatim.</summary>
+        /// <summary>The failure reason byte; only read when <see cref="A"/> is not 1. Unconfirmed: the byte is kept verbatim.</summary>
         public byte Reason { get; }
 
         /// <summary>True when a failure reason byte was present.</summary>

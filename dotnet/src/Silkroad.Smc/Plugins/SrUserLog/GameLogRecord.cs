@@ -4,7 +4,7 @@ namespace Silkroad.Smc.Plugins.SrUserLog
 {
     /// <summary>
     /// One record of a 0x8001 game-log page. The meaning of the fixed fields inside <see cref="Head"/> is not
-    /// visible in the export (CAPTURE_GATED); use <see cref="SrUserLogCodec.DecodeCharEvent"/> and
+    /// visible in the export (unconfirmed); use <see cref="SrUserLogCodec.DecodeCharEvent"/> and
     /// <see cref="SrUserLogCodec.DecodeItemEvent"/> for the fields the live records settle.
     /// </summary>
     public sealed class GameLogRecord

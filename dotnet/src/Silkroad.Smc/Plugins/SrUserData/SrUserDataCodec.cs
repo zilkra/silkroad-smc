@@ -13,7 +13,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
     /// <para>
     /// Every request is relayed to a shard manager: the builders return the inner message and the caller
     /// sends it to the shard body. Several builders take the inner opcode and selector bytes because the
-    /// export does not settle them (CAPTURE_GATED).
+    /// export does not settle them (unconfirmed).
     /// </para>
     /// </summary>
     public static class SrUserDataCodec
@@ -52,7 +52,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
 
         /// <summary>
         /// The inner 0x4001 history-by-serial query: the bytes 4 and 0, the serial, three strings (empty,
-        /// empty and "SMC"), then the u32 0x32. CAPTURE_GATED: the two leading bytes' width is not visible in
+        /// empty and "SMC"), then the u32 0x32. Unconfirmed: the two leading bytes' width is not visible in
         /// the export.
         /// </summary>
         public static Packet BuildHistoryBySerial(string serial, Encoding? encoding = null)
@@ -79,7 +79,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
 
         /// <summary>
         /// The inner 0x4002 character-detail query: the page byte, <c>[u16 len]</c> character name, then the four
-        /// raw bytes of <paramref name="extra"/>. CAPTURE_GATED: the page value and the four-byte trailer.
+        /// raw bytes of <paramref name="extra"/>. Unconfirmed: the page value and the four-byte trailer.
         /// </summary>
         public static Packet BuildCharDetail(byte page, string charName, uint extra, Encoding? encoding = null)
         {
@@ -126,7 +126,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
 
         /// <summary>
         /// The one-string search used for characters and guilds: the builder's opcode, one selector byte and
-        /// the name. CAPTURE_GATED: the opcode and selector values at the send sites.
+        /// the name. Unconfirmed: the opcode and selector values at the send sites.
         /// </summary>
         public static Packet BuildNameSearch(ushort innerOpcode, byte selector, string name, Encoding? encoding = null)
         {
@@ -151,7 +151,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
 
         /// <summary>
         /// The item search: the builder's opcode, one selector byte, the key, then the opcode re-appended as a
-        /// u16. CAPTURE_GATED: the opcode, the selector and the width of the re-appended opcode (2 bytes assumed).
+        /// u16. Unconfirmed: the opcode, the selector and the width of the re-appended opcode (2 bytes assumed).
         /// </summary>
         public static Packet BuildItemSearch(ushort innerOpcode, byte selector, string key, Encoding? encoding = null)
         {
@@ -176,7 +176,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
 
         /// <summary>
         /// The character item-page search: the builder's opcode, one selector byte and the character name, then
-        /// the opcode as a u16 only when <paramref name="page7"/> is true. CAPTURE_GATED: the opcode, the selector
+        /// the opcode as a u16 only when <paramref name="page7"/> is true. Unconfirmed: the opcode, the selector
         /// and the re-appended opcode width.
         /// </summary>
         public static Packet BuildCharItemSearch(ushort innerOpcode, byte selector, string charName, bool page7, Encoding? encoding = null)
@@ -206,7 +206,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
 
         /// <summary>
         /// The siege-fortress page request: the builder's opcode, one selector byte and the eight raw bytes of
-        /// <paramref name="value"/>. CAPTURE_GATED: the opcode, the selector and the eight-byte field.
+        /// <paramref name="value"/>. Unconfirmed: the opcode, the selector and the eight-byte field.
         /// </summary>
         public static Packet BuildSiegeSearch(ushort innerOpcode, byte selector, ulong value)
         {
@@ -215,7 +215,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
             return new Packet { Opcode = innerOpcode, Body = writer.ToArray() };
         }
 
-        /// <summary>The two-combo refresh: the builder's opcode, then the two bytes. CAPTURE_GATED: the opcode and both bytes.</summary>
+        /// <summary>The two-combo refresh: the builder's opcode, then the two bytes. Unconfirmed: the opcode and both bytes.</summary>
         public static Packet BuildTwoKeyRefresh(ushort innerOpcode, byte first, byte second)
         {
             BodyWriter writer = new BodyWriter();
@@ -226,7 +226,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
         /// <summary>
         /// Reads the 0x8002 user/character page: <c>[u8 result]</c>; result 2 reads one error byte and stops,
         /// otherwise <c>[u8 page]</c>. Page 1 is the field-by-field <see cref="UserPage"/>; every other page keeps
-        /// its payload raw (CAPTURE_GATED). Bytes after page 1 are ignored.
+        /// its payload raw (unconfirmed). Bytes after page 1 are ignored.
         /// </summary>
         public static bool TryParsePageData(Packet packet, [NotNullWhen(true)] out PageDataResult? result,
             [NotNullWhen(false)] out string? error)
@@ -361,7 +361,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
         /// <summary>
         /// Reads the 0x800C item page: <c>[u8 result]</c>; result 2 reads one error byte, otherwise two header
         /// bytes and a continuation byte, then per entry a 23-byte record and the next continuation byte, until a
-        /// zero flag. The record layout is CAPTURE_GATED and stays raw. Bytes after the final flag are ignored.
+        /// zero flag. The record layout is unconfirmed and stays raw. Bytes after the final flag are ignored.
         /// </summary>
         public static bool TryParseItemPage(Packet packet, [NotNullWhen(true)] out ItemPageResult? result,
             [NotNullWhen(false)] out string? error)

@@ -48,7 +48,7 @@ void test_sr_user_edit_build_delete_full_golden() {
     BodyIs(p, 0x4007, want, "sr_user_edit delete-full golden");
 }
 
-// opcode, two selectors, the name string, then the three object fields (CAPTURE_GATED widths).
+// opcode, two selectors, the name string, then the three object fields (unconfirmed widths).
 void test_sr_user_edit_build_char_edit_golden() {
     const silkroad::net::Packet p = silkroad::smc::sr_user_edit::BuildCharEdit(
         1, 2, "ab", {silkroad::smc::sr_user_edit::NumberPart(4, 0x11223344u)});

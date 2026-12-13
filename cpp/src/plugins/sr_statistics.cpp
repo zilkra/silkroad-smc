@@ -91,13 +91,13 @@ silkroad::net::Packet BuildStatisticsQuery(const StatisticsQuery &q) {
         break;
     case kKindCharLastLogout:
         if (!PutStr(p.body, q.date1)) return silkroad::net::Packet{};
-        PutU8(p.body, q.flag ? *q.flag : q.kind);   // CAPTURE_GATED: same source as the kind byte
+        PutU8(p.body, q.flag ? *q.flag : q.kind);   // Unconfirmed: same source as the kind byte
         break;
     case kKindLevelRanking:
     case kKindGoldByLevelBound:
     case kKindCharGoldRanking:
     case kKindUserGoldRanking:
-        PutU8(p.body, q.flag ? *q.flag : q.kind);   // CAPTURE_GATED: same source as the kind byte
+        PutU8(p.body, q.flag ? *q.flag : q.kind);   // Unconfirmed: same source as the kind byte
         break;
     case kKindCashItemRanking:
         if (!PutStr(p.body, q.date1)) return silkroad::net::Packet{};

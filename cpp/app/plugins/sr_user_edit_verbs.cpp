@@ -196,7 +196,7 @@ int PrintEditAnswer(const silkroad::net::Packet &pkt, bool json, std::ostream &o
         if (!ParseEditResult(pkt, r, why)) {
             return Fail(out, json, nullptr, nullptr, Cat("malformed 0x8007 body: ", why), 1);
         }
-        // CAPTURE_GATED: the handler is unresolved, so the body is reported verbatim.
+        // Unconfirmed: the handler is unresolved, so the body is reported verbatim.
         if (json) {
             out << "{\"opcode\":\"0x8007\",\"ok\":true,\"bytes\":" << r.body.size() << ",\"body\":\""
                 << Hex(r.body) << "\"}\n";
@@ -326,7 +326,7 @@ void RegisterSrUserEditVerbs() {
         if (!PickText(a, 3, kMaxCharNameBytes, "character name", usage, name, out)) return 2;
         if (a.size() > 4 && !PickHex(a, 4, usage, tail_bytes, out)) return 2;
         // The confirmed delete has no tail; the full-record variant has
-        // eight CAPTURE_GATED fields, which the caller supplies as hex bytes.
+        // eight unconfirmed fields, which the caller supplies as hex bytes.
         const silkroad::net::Packet req =
             tail_bytes.empty() ? BuildCharDelete(sel1, sel2, name)
                                : BuildCharDeleteFull(sel1, sel2, name, BytesToParts(tail_bytes));

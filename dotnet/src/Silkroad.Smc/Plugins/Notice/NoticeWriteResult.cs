@@ -1,7 +1,7 @@
 namespace Silkroad.Smc.Plugins.Notice
 {
     /// <summary>
-    /// The decoded answer of one of the three notice writes. CAPTURE_GATED: the write-answer bodies were not
+    /// The decoded answer of one of the three notice writes. Unconfirmed: the write-answer bodies were not
     /// decompiled, so the parser makes no retail claim: any body is accepted and, when one is present, its first
     /// byte is reported as <see cref="Result"/>.
     /// </summary>

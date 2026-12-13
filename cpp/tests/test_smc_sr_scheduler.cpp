@@ -67,7 +67,7 @@ int run_smc_sr_scheduler_tests() {
 
     // ---- builders: one golden-bytes test per builder -------------------------------------------
     // 0x4019 / SR_Scheduler.dll: six appends = body id, inner opcode, then FOUR payload fields
-    // (CAPTURE_GATED, all u32 here).
+    // (unconfirmed, all u32 here).
     {
         silkroad::smc::sr_scheduler::ScheduleCreateRequest req;
         req.define_index = 5;

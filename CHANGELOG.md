@@ -6,6 +6,24 @@ All notable changes to silkroad-smc are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
+### Added
+
+- `smc session servers` lists the server processes with their ids, ports and states, and the body id of each shard. Many commands
+  ask for these ids. The libraries have the same list: `Architecture::Servers()` and `Shards()`, and `Architecture.Servers`.
+- `docs/library.md`, a guide to the C++ and the .NET library, and `docs/README.md`, an index of the documentation.
+- An example program in both languages: `cpp/examples/online_users.cpp` and `dotnet/examples/OnlineUsers`.
+- The README has a feature list that shows what a retail server has accepted so far.
+
+### Fixed
+
+- The examples in the README and in `docs/usage.md` used port 15779, which is the game login. The GlobalManager listens on 15880.
+
+### Changed
+
+- The notes say "unconfirmed" where they said `CAPTURE_GATED`, and cite functions instead of line numbers.
+
 ## [0.6.0] - 2026-12-13
 
 ### Added
@@ -137,6 +155,7 @@ First public release.
 - Windows and Linux support.
 - A manifest of the retail files by hash, a contribution guide and a manual CI workflow.
 
+[0.7.0]: https://github.com/zilkra/silkroad-smc/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/zilkra/silkroad-smc/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/zilkra/silkroad-smc/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/zilkra/silkroad-smc/compare/v0.3.0...v0.4.0

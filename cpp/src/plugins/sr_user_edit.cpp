@@ -115,13 +115,13 @@ silkroad::net::Packet BuildAccountLookup(const std::string &user_name) {
 }
 
 // SR_UserEdit.dll -- opcode, two selectors, then the name.
-// CAPTURE_GATED: kInnerEdit (0x4007) at this site -- the export dropped the opcode store.
+// Unconfirmed: kInnerEdit (0x4007) at this site -- the export dropped the opcode store.
 silkroad::net::Packet BuildCharLookup(uint8_t sel1, uint8_t sel2, const std::string &char_name) {
     return BuildEdit({BytePart(sel1), BytePart(sel2), TextPart(char_name)});
 }
 
 // SR_UserEdit.dll -- the same shape as the lookup.
-// CAPTURE_GATED: kInnerEdit (0x4007) at this site -- the export dropped the opcode store.
+// Unconfirmed: kInnerEdit (0x4007) at this site -- the export dropped the opcode store.
 silkroad::net::Packet BuildCharDelete(uint8_t sel1, uint8_t sel2, const std::string &char_name) {
     return BuildEdit({BytePart(sel1), BytePart(sel2), TextPart(char_name)});
 }
@@ -137,7 +137,7 @@ silkroad::net::Packet BuildCharDeleteFull(uint8_t sel1, uint8_t sel2, const std:
 // SR_UserEdit.dll -- after 0x7203: body id (+0x226), opcode slot (c4), selector c2
 // selector c3, the name string (FUN_10010630), then three object fields
 // (+0xa7, +0x2a, +0xaa).
-// CAPTURE_GATED: kInnerEdit (0x4007) at this site (the opcode store is dropped) and the widths of the three
+// Unconfirmed: kInnerEdit (0x4007) at this site (the opcode store is dropped) and the widths of the three
 // tail fields (FUN_10010240 copies DI bytes, the DI load is not shown).
 silkroad::net::Packet BuildCharEdit(uint8_t sel1, uint8_t sel2, const std::string &name,
                           const std::vector<Part> &tail) {
@@ -148,7 +148,7 @@ silkroad::net::Packet BuildCharEdit(uint8_t sel1, uint8_t sel2, const std::strin
 
 // SR_UserEdit.dll FUN_100178f0 (FUN_100178f0) -- the literal site: body id, 0x4007, 0x01, 0x00, a string
 // (FUN_10010630), then u16 (+0xc), u32 (+0x10), u32 (+0x14), u32 (+0x18), u16 (+0x1c).
-// CAPTURE_GATED: the u16/u32 widths come from the pointer types, the string content is unknown.
+// Unconfirmed: the u16/u32 widths come from the pointer types, the string content is unknown.
 silkroad::net::Packet BuildRecordEdit(const std::string &text, uint16_t f0, uint32_t f1, uint32_t f2, uint32_t f3,
                             uint16_t f4) {
     return BuildEdit({BytePart(0x01), BytePart(0x00), TextPart(text), NumberPart(2, f0), NumberPart(4, f1),
@@ -201,7 +201,7 @@ silkroad::net::Packet BuildMemberNick(uint8_t sel1, uint8_t sel2, const std::vec
 // SR_UserEdit.dll (declarations) -- body id, the opcode slot (uStack_cc),
 // two selectors, two C-string appends, then the byte ff2a, `long
 // lStack_c8` (4 bytes on Win32), auStack_d0[2] and auStack_c4[4]: u8, u32, u16, u32.
-// CAPTURE_GATED: the FUN_10010240 copy width is not shown; the tail widths follow the declared types.
+// Unconfirmed: the FUN_10010240 copy width is not shown; the tail widths follow the declared types.
 silkroad::net::Packet BuildNumericEdit(uint8_t sel1, uint8_t sel2, const std::string &text1,
                              const std::string &text2, uint8_t flag, uint32_t value, uint16_t mid,
                              uint32_t last) {

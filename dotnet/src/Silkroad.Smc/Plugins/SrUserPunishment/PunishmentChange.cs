@@ -8,7 +8,7 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
     /// </summary>
     public sealed class PunishmentChange
     {
-        /// <summary>The job byte: 0 registers, 1 updates. CAPTURE_GATED: the export never compares the value.</summary>
+        /// <summary>The job byte: 0 registers, 1 updates. Unconfirmed: the export never compares the value.</summary>
         public byte Job { get; set; }
 
         /// <summary>The serial number.</summary>
@@ -42,7 +42,7 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
         public byte[] Text5 { get; set; } = Array.Empty<byte>();
 
         /// <summary>
-        /// The four 16-byte date-time blocks (RaiseTime, BlockStartTime, BlockEndTime, PunishTime). CAPTURE_GATED:
+        /// The four 16-byte date-time blocks (RaiseTime, BlockStartTime, BlockEndTime, PunishTime). Unconfirmed:
         /// the fields inside a date block are not shown by the export.
         /// </summary>
         public byte[][] Dates { get; set; } = NewDates();

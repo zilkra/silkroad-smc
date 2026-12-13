@@ -137,7 +137,7 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
         }
 
         /// <summary>
-        /// The 0x7405 user-list query: <c>[u8 flag][u16 len]query</c>. CAPTURE_GATED: the leading byte's meaning and
+        /// The 0x7405 user-list query: <c>[u8 flag][u16 len]query</c>. Unconfirmed: the leading byte's meaning and
         /// value are not visible in the export. A query over 65535 bytes gives an empty packet.
         /// </summary>
         public static Packet BuildUserListQuery(byte flag, string query, Encoding? encoding = null)

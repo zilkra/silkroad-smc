@@ -239,7 +239,7 @@ silkroad::net::Packet BuildShardMaxUser(uint16_t shard_id, uint16_t max_user) {
     std::vector<uint8_t> b;
     PutU16(b, shard_id);
     PutU8(b, kShardModeMaxUser);
-    PutU16(b, max_user);   // CAPTURE_GATED: width of the third append is not visible; u16 per
+    PutU16(b, max_user);   // Unconfirmed: width of the third append is not visible; u16 per
     return MakeRequest(kOpShardData, std::move(b));
 }
 

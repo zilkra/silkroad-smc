@@ -79,7 +79,7 @@ void test_sr_user_data_build_name_search_golden() {
     BodyIs(p, 0x4003, want, "sr_user_data name search golden");
 }
 
-// selector, key, then the opcode slot re-appended (2 bytes, CAPTURE_GATED).
+// selector, key, then the opcode slot re-appended (2 bytes, unconfirmed).
 void test_sr_user_data_build_item_search_golden() {
     const silkroad::net::Packet p = silkroad::smc::sr_user_data::BuildItemSearch(0x4006, 1, "k");
     std::vector<uint8_t> want = {1, 1, 0, 'k', 0x06, 0x40};
@@ -256,7 +256,7 @@ void test_sr_user_data_parse_page_failure() {
                    "sr_user_data failure needs its error byte");
 }
 
-// Every other page keeps its payload raw (CAPTURE_GATED).
+// Every other page keeps its payload raw (unconfirmed).
 void test_sr_user_data_parse_other_page_raw() {
     silkroad::smc::sr_user_data::PageDataResult r;
     std::string why;

@@ -31,11 +31,11 @@ silkroad::net::Packet BuildListNotices(uint8_t content_id = 0);
 // One list row: id u32, flag u8, subject, text, then 16 bytes.
 struct NoticeArticle {
     uint32_t id = 0;
-    uint8_t flag = 0;      // CAPTURE_GATED: read but never used by the plugin
+    uint8_t flag = 0;      // Unconfirmed: read but never used by the plugin
     std::string subject;
     std::string text;
     // The 16 bytes read into node+0x40 are the "EditDate" column (the list's second column header
-    // the second cell is formatted from them by FUN_1000c690). CAPTURE_GATED: the byte layout
+    // the second cell is formatted from them by FUN_1000c690). Unconfirmed: the byte layout
     // (a 16-byte SYSTEMTIME-like value is likely) is not shown, so they are kept raw.
     uint8_t edit_date[16] = {};
 };
@@ -49,7 +49,7 @@ struct NoticeListResult {
 
 bool ParseNoticeList(const silkroad::net::Packet &pkt, NoticeListResult &out, std::string &why);
 
-// 0xb207/0xb208/0xb209: the three write answers. CAPTURE_GATED: their handlers are bare LAB_ labels
+// 0xb207/0xb208/0xb209: the three write answers. Unconfirmed: their handlers are bare LAB_ labels
 // the export never decompiled, so no body is fixed. The parser is lenient and makes no
 // retail claim: any body is accepted; when one is present its first byte is reported as `result` (the
 // family's usual layout, an assumption).
@@ -62,7 +62,7 @@ struct NoticeWriteResult {
 bool ParseAddNoticeResult(const silkroad::net::Packet &pkt, NoticeWriteResult &out, std::string &why);
 // Edit (0x7209) and delete (0x7208): by the 7xxx->bxxx rule the answers are 0xb209 / 0xb208, but the export
 // registers 0xb208 -> label and 0xb209 -> label without bodies, so which answers which is
-// CAPTURE_GATED. Both parsers accept either opcode; the verbs wait for either.
+// unconfirmed. Both parsers accept either opcode; the verbs wait for either.
 bool ParseEditNoticeResult(const silkroad::net::Packet &pkt, NoticeWriteResult &out, std::string &why);
 bool ParseDeleteNoticeResult(const silkroad::net::Packet &pkt, NoticeWriteResult &out, std::string &why);
 
@@ -70,7 +70,7 @@ bool ParseDeleteNoticeResult(const silkroad::net::Packet &pkt, NoticeWriteResult
 // Opcodes the codec and the verbs both use (one copy, shared here).
 constexpr uint16_t kOpNoticeList = 0xb206;
 constexpr uint16_t kOpAddResult = 0xb207;
-// CAPTURE_GATED: request 0x7208 delete / 0x7209 edit, so by 7xxx->bxxx the answers are 0xb208 / 0xb209
+// Unconfirmed: request 0x7208 delete / 0x7209 edit, so by 7xxx->bxxx the answers are 0xb208 / 0xb209
 // respectively (the handlers/ are bare labels). Both write verbs accept either.
 constexpr uint16_t kOpDeleteAnswer = 0xb208;
 constexpr uint16_t kOpEditAnswer = 0xb209;
