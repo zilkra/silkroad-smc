@@ -32,12 +32,6 @@ std::vector<std::string> Positional(const std::vector<std::string> &args) {
     return out;
 }
 
-// A 16-byte client IP field printed as the C string retail shows (it stops at the first NUL inside the field).
-std::string IpText(const std::string &raw) {
-    const size_t nul = raw.find('\0');
-    return nul == std::string::npos ? raw : raw.substr(0, nul);
-}
-
 bool PickSeconds(const std::vector<std::string> &args, size_t i, const char *usage, uint64_t &out,
                  std::ostream &os) {
     if (i >= args.size() || args[i].empty()) {
@@ -82,10 +76,10 @@ void PrintPage(WatchState &st, const UserListResult &page) {
         for (size_t i = 0; i < page.rows.size(); ++i) {
             const UserRow &r = page.rows[i];
             if (i) o << ",";
-            o << "{\"account\":" << r.account_id << ",\"character\":" << r.char_id
-              << ",\"grade\":" << unsigned(r.grade) << ",\"class\":" << unsigned(r.class_byte)
-              << ",\"tariff\":" << r.tariff << ",\"text\":" << JsonString(r.text)
-              << ",\"ip\":" << JsonString(IpText(r.ip)) << "}";
+            o << "{\"user_id\":" << JsonString(r.user_id) << ",\"jid\":" << r.jid
+              << ",\"client_ip\":" << JsonString(Ipv4Text(r.client_ip)) << ",\"grade\":" << unsigned(r.grade)
+              << ",\"content_id\":" << unsigned(r.content_id) << ",\"shard_id\":" << r.shard_id
+              << ",\"login_time\":" << JsonString(LoginTimeText(r)) << "}";
         }
         o << "]}\n";
         return;
@@ -97,9 +91,9 @@ void PrintPage(WatchState &st, const UserListResult &page) {
     }
     o << "user-control " << st.verb << ": page result " << unsigned(page.result) << ", " << page.rows.size() << " row(s)\n";
     for (const UserRow &r : page.rows) {
-        o << "  account " << r.account_id << " character " << r.char_id << " grade " << unsigned(r.grade)
-          << " class " << unsigned(r.class_byte) << " tariff " << r.tariff << " \""
-          << SafeText(r.text) << "\" ip \"" << SafeText(IpText(r.ip)) << "\"\n";
+        o << "  \"" << SafeText(r.user_id) << "\" jid " << r.jid << " ip " << Ipv4Text(r.client_ip) << " grade "
+          << unsigned(r.grade) << " (" << GradeText(r.grade) << ") content " << unsigned(r.content_id) << " shard "
+          << r.shard_id << " login " << LoginTimeText(r) << "\n";
     }
 }
 

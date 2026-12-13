@@ -2,7 +2,9 @@
 // follows. See cpp/include/silkroad/smc/plugins/user_control.h and docs/plugins/UserControl.md.
 #include "silkroad/smc/plugins/user_control.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -15,7 +17,7 @@ namespace user_control {
 
 namespace {
 
-constexpr size_t kIpWidth = 0x10;   // the 16-byte client IP field
+constexpr size_t kIpWidth = 0x10;   // the 16-byte login time (SYSTEMTIME)
 
 // A strict little-endian body reader: every take checks the bytes are still inside the body.
 class Reader {
@@ -40,10 +42,10 @@ public:
         pos_ += 4;
         return true;
     }
-    // Exactly `n` raw bytes (the 16-byte IP field).
-    bool Raw(size_t n, std::string &v) {
+    // Exactly `n` raw bytes (the 16-byte login time).
+    bool Raw(size_t n, uint8_t *dest) {
         if (pos_ + n > body_.size()) return Fail();
-        v.assign(body_.begin() + pos_, body_.begin() + pos_ + n);
+        std::copy(body_.begin() + pos_, body_.begin() + pos_ + n, dest);
         pos_ += n;
         return true;
     }
@@ -127,8 +129,8 @@ bool ParseUserList(const silkroad::net::Packet &pkt, UserListResult &out, std::s
     }
     while (more != 0) {
         UserRow row;
-        if (!r.U32(row.account_id) || !r.U32(row.char_id) || !r.U8(row.grade) || !r.Str(row.text) ||
-            !r.U8(row.class_byte) || !r.U16(row.tariff) || !r.Raw(kIpWidth, row.ip)) {
+        if (!r.U32(row.client_ip) || !r.U32(row.jid) || !r.U8(row.grade) || !r.Str(row.user_id) ||
+            !r.U8(row.content_id) || !r.U16(row.shard_id) || !r.Raw(kIpWidth, row.login_time.data())) {
             why = r.why();
             return false;
         }
@@ -167,6 +169,40 @@ const char *BanReasonText(uint8_t reason) {
     case kBanReasonNoUser: return "cannot find user";
     case kBanReasonRelay: return "relay failed";
     default: return "";
+    }
+}
+
+std::string Ipv4Text(uint32_t client_ip) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%u.%u.%u.%u", client_ip & 0xffu, (client_ip >> 8) & 0xffu, (client_ip >> 16) & 0xffu,
+                  client_ip >> 24);
+    return buf;
+}
+
+LoginTime LoginTimeOf(const UserRow &row) {
+    uint16_t w[8];
+    for (int i = 0; i < 8; ++i) w[i] = static_cast<uint16_t>(row.login_time[2 * i] | (row.login_time[2 * i + 1] << 8));
+    LoginTime t;
+    t.year = w[0]; t.month = w[1]; t.day_of_week = w[2]; t.day = w[3];
+    t.hour = w[4]; t.minute = w[5]; t.second = w[6]; t.milliseconds = w[7];
+    return t;
+}
+
+std::string LoginTimeText(const UserRow &row) {
+    const LoginTime t = LoginTimeOf(row);
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%04u-%02u-%02u %02u:%02u:%02u", t.year, t.month, t.day, t.hour, t.minute, t.second);
+    return buf;
+}
+
+const char *GradeText(uint8_t grade) {
+    switch (grade) {
+    case 0: return "invalid";
+    case 1: return "official";
+    case 2: return "charged";
+    case 3: return "franchised (pcbang)";
+    case 4: return "gratis (free)";
+    default: return "unknown";
     }
 }
 

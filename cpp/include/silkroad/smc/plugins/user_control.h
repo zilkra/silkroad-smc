@@ -16,6 +16,7 @@
 //
 // Strings are the framework's [u16 len][bytes] form (the row string is read by FUN_10003cb0 : a u16 length
 // and that many bytes).
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -47,26 +48,39 @@ silkroad::net::Packet BuildUserQuery(const std::string &text);
 // 0x7201 ban: [u16 len][account name], same limits. The GlobalManager answers 0xB201.
 silkroad::net::Packet BuildBan(const std::string &name);
 
-// One row of the 0xB200 page. Every width is a literal argument of FUN_100147b0 in FUN_100022b0; the
-// field order is the read order.
-struct UserRow {
-    uint32_t account_id = 0;   // +0x00, u32
-    uint32_t char_id = 0;      // +0x04, u32
-    uint8_t grade = 0;         // +0x28, u8
-                               // Unconfirmed: which column this is -- the export stores it into row+0x28 of the
-                               // 0x3c-byte row buffer without naming it (UserControl.md open question 4).
-    std::string text;          // the row's std::string at +0xc, [u16 len][bytes] (-> FUN_10003cb0)
-                               // Unconfirmed: likely the account/user id column; the export only stores it.
-    uint8_t class_byte = 0;    // +0x24, u8    Unconfirmed: grade vs tariff class (open question 4)
-    uint16_t tariff = 0;       // +0x26, u16   Unconfirmed: the other of grade / tariff class
-    std::string ip;            // +0x2a, 16 bytes, char[16] (client IP string)
+// The login time of a row: a Windows SYSTEMTIME, eight little-endian u16 (UserControl.dll list code at 0x10004a3f to
+// 0x10004ae1 prints year, month, day, hour, minute, second and skips the day of week).
+struct LoginTime {
+    uint16_t year = 0, month = 0, day_of_week = 0, day = 0, hour = 0, minute = 0, second = 0, milliseconds = 0;
 };
+
+// One row of the 0xB200 page. Every width is a literal argument of FUN_100147b0 in FUN_100022b0; the
+// field order is the read order. Names follow the console's list columns (UserControl.dll list code and the GlobalManager
+// writer that fills the row).
+struct UserRow {
+    uint32_t client_ip = 0;    // column "IP": the four bytes in memory order are the dotted address (Ipv4Text)
+    uint32_t jid = 0;          // column "Index[jid]"; the ban relay uses the same number
+    uint8_t grade = 0;         // column "UserGrade": 0 invalid, 1 official, 2 charged, 3 franchised (pcbang), 4 gratis
+    std::string user_id;       // column "UserID", [u16 len][bytes]; the text a ban must match exactly
+    uint8_t content_id = 0;    // column "Content": the console turns it into a name with its own table
+    uint16_t shard_id = 0;     // column "Shard": the console resolves it with its shard table
+    std::array<uint8_t, 16> login_time{};   // a SYSTEMTIME, see LoginTime
+};
+
+// The dotted text of a client_ip ("1.2.3.4" for the bytes 01 02 03 04).
+std::string Ipv4Text(uint32_t client_ip);
+// The login time of a row, and its text "YYYY-MM-DD hh:mm:ss".
+LoginTime LoginTimeOf(const UserRow &row);
+std::string LoginTimeText(const UserRow &row);
+// The meaning of the grade byte as the console shows it ("invalid", "official", "charged", "franchised (pcbang)", "gratis (free)",
+// "unknown").
+const char *GradeText(uint8_t grade);
 
 // 0xB200 / FUN_100022b0:
 //   [u8 result]  -- when result != 1: [u8 discarded] and the body ends there
 //                  when result == 1: [u8 more] (row [u8 more])*
-// One wire row is accountId(4) charId(4) u8(1) [u16 len]text u8(1) u16(2) 16 bytes, and the trailing u8 is the
-// continuation flag: 31 + text.size() bytes before the flag. Bytes after the final zero flag are ignored (retail
+// One wire row is client ip(4) jid(4) grade u8 [u16 len]user id content u8 shard u16 login time(16), and the trailing u8 is the
+// continuation flag: 31 + user id size bytes before the flag. Bytes after the final zero flag are ignored (retail
 // returns); a truncated field retail reads fails.
 struct UserListResult {
     uint8_t result = 0;
