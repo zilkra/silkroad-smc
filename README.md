@@ -92,7 +92,17 @@ operation. In .NET, the messages of SR_UserEdit, SR_Statistics, SR_Scheduler, Se
 not run against a server at all: the marks above come from `smc`.
 
 All 14 retail plugins that talk to the server are covered. The other three, IPBlock, UserStatistics and SR_UserBlock, send
-nothing. A desktop app is planned.
+nothing.
+
+## Roadmap
+
+Until 1.0, a new version comes out only for the steps below or for a serious bug. Other changes wait on `main`.
+
+- **0.8.0: tested on a real server.** Run the 🧪 operations against a retail server and fix what is wrong. This is the last planned
+  version with breaking changes to the libraries.
+- **1.0.0: stable.** No breaking change without a 2.0. The .NET library comes to NuGet. An operation that could not be confirmed
+  stays marked as experimental and is not covered by this promise.
+- **After 1.0:** support for iSRO-R, with its own test cases and status page. A desktop app is planned too, with its own versions.
 
 ## Use it in your program
 
