@@ -20,8 +20,8 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
         /// <summary>The block type.</summary>
         public byte BlockType { get; set; }
 
-        /// <summary>The template text, raw bytes (the executor goes here at register time).</summary>
-        public byte[] TemplateText { get; set; } = Array.Empty<byte>();
+        /// <summary>The executor, the staff member who gives the punishment, raw bytes.</summary>
+        public byte[] Executor { get; set; } = Array.Empty<byte>();
 
         /// <summary>The shard id.</summary>
         public ushort ShardId { get; set; }

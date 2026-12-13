@@ -274,8 +274,8 @@ the top 100. A query error is shown with the retail text, for example `error cod
 | `history` | `<shard-body-id> <item-serial>` (decimal) | read |
 | `detail` | `<shard-body-id> <page> <character-name> [row-data-u32]` | read |
 | `nick` | `<shard-body-id> <mode 1-3> <nickname>` | read |
-| `char` | `<shard-body-id> <page 1, 6 or 9> <character-name>` | read |
-| `guild` | `<shard-body-id> <page 5, 8 or 12> <guild-name>` | read |
+| `char` | `<shard-body-id> <page 1, 5, 6 or 9> <character-name>` (5 is the quest list) | read |
+| `guild` | `<shard-body-id> <page 8 or 12> <guild-name>` | read |
 | `guild-storage` | `<shard-body-id> <guild-name>` | read |
 | `char-item` | `<shard-body-id> <page 2, 3, 4, 7 or 14> <character-name>` | read |
 | `siege` | `<shard-body-id> <fortress-id-u32>` | read |
@@ -312,7 +312,7 @@ which field of the retail window each value goes to.
 | `blocked` | none (users that are blocked now) | read |
 | `expired` | none (users whose block has expired) | read |
 | `punishments` | `<user-id>` | read |
-| `register` | `<serial-u32> <user-jid-u32> <block-type-u8> <template> <shard-id-u16> <text1> <text2> <text3> <text4> <text5> <date1> <date2> <date3> <date4>` | write |
+| `register` | `<serial-u32> <user-jid-u32> <block-type-u8> <executor> <shard-id-u16> <text1> <text2> <text3> <text4> <text5> <date1> <date2> <date3> <date4>` | write |
 | `update` | the same arguments as `register` | write |
 | `lift` | `<user-id> <serial-u32>` | write |
 

@@ -949,7 +949,7 @@ void SrUserPunishmentCase(const Case &c) {
         change.serial_no = v.Num("serial_u32");
         change.user_jid = v.Num("jid_u32");
         change.block_type = static_cast<uint8_t>(v.Num("block_u8"));
-        change.template_text = v.Str("template");
+        change.executor = v.Str("executor");
         change.shard_id = static_cast<uint16_t>(v.Num("shard_u16"));
         change.text1 = v.Str("text1");
         change.text2 = v.Str("text2");
@@ -1676,6 +1676,7 @@ void SrUserEditCase(const Case &c) {
             v.SameBytes("body_hex", r.body, v.Hex("body_hex"));
             v.Same("failed", r.failed ? "1" : "0", v.Raw("failed"));
             if (r.failed) v.SameNum("error_code_u8", r.error_code, v.Num("error_code_u8"));
+            else v.SameNum("jid_u32", r.jid, v.Num("jid_u32"));
         }
     } else if (kind == "relay_error") {
         silkroad::smc::sr_user_edit::RelayError r;

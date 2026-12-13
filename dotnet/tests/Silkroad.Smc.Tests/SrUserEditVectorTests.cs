@@ -66,6 +66,10 @@ namespace Silkroad.Smc.Tests
                         {
                             Assert.Equal(c.Num("error_code_u8"), (uint)account.ErrorCode);
                         }
+                        else
+                        {
+                            Assert.Equal(c.Num("jid_u32"), account.Jid);
+                        }
                     }
                     else
                     {

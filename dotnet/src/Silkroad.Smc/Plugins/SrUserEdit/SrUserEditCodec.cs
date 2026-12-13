@@ -485,11 +485,16 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
                     error = "truncated error code";
                     return false;
                 }
-                result = new AccountResult(body, body[0], true, body[1]);
+                result = new AccountResult(body, body[0], true, body[1], 0);
             }
             else
             {
-                result = new AccountResult(body, body[0], false, 0);
+                if (body.Length < 5)
+                {
+                    error = "truncated user JID";
+                    return false;
+                }
+                result = new AccountResult(body, body[0], false, 0, (uint)(body[1] | (body[2] << 8) | (body[3] << 16) | (body[4] << 24)));
             }
             error = null;
             return true;

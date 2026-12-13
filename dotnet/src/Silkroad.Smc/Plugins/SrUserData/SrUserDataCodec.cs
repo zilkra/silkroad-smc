@@ -85,7 +85,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
 
         /// <summary>
         /// The inner 0x4002 page requests: the page byte, the name as <c>[u16 len]</c>, then a tail that depends on the
-        /// page. Pages 1, 6, 9 take a character name, 5, 8, 0xc a guild name, 2, 3, 4, 0xe a character name (the "target"
+        /// page. Pages 1, 5, 6, 9 take a character name, 8, 0xc a guild name, 2, 3, 4, 0xe a character name (the "target"
         /// combo), all with no tail. Page 7 (character name) and page 0xb (guild name, the guild storage page) carry the
         /// u32 0. Page 0xa ("Show Detail Information") carries <paramref name="extra"/>, the item data of the selected
         /// list row, which is not decoded. Any other page gives an empty packet, and so does a non-zero

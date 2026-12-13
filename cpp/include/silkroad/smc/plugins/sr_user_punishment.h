@@ -48,7 +48,7 @@ constexpr size_t kMaxUserIdBytes = 0x80;
 
 // inner 0x7408, register (job 0) / update (job 1) a punishment. Field order and widths are the literal
 // arguments (register) and (update), which are byte-identical:
-//   u8 job, u32 serialNo, u32 userJid, u8 blockType, [u16 len]template, u16 shardId, five
+//   u8 job, u32 serialNo, u32 userJid, u8 blockType, [u16 len]executor, u16 shardId, five
 //   [u16 len]strings, then four 16-byte date-time fields.
 // Unconfirmed: the leading `job` value -- the two sites differ only in their pre-checks
 // ("SerialNo is not 0" vs "SerialNo is 0") and the export never compares the byte it writes.
@@ -57,7 +57,7 @@ struct PunishmentChange {
     uint32_t serial_no = 0;
     uint32_t user_jid = 0;
     uint8_t block_type = 0;
-    std::string template_text;
+    std::string executor;
     uint16_t shard_id = 0;
     std::string text1;
     std::string text2;
@@ -131,7 +131,7 @@ std::array<uint8_t, 16> MakeDate16(uint16_t year, uint16_t month, uint16_t day, 
 // "Lift" has no message of its own: the plugin only has register (job 0) and update (job 1). Lifting is an
 // update of the existing record with its block end time set to `now`: `_UpdatePunishment` marks the old row
 // deleted, drops the user's `_BlockedUser` rows and inserts the new row and block with the new end time.
-// Every other field is copied from the record (`executor` goes in the template slot, as at register time).
+// Every other field is copied from the record (the executor too).
 PunishmentChange BuildLiftChange(const PunishmentRecord &record, const std::array<uint8_t, 16> &now);
 
 // 0xb408 register/update result (FUN_10006310): [u8 a][u8 b]; when a != 1 a third byte

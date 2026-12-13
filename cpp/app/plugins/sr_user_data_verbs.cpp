@@ -425,8 +425,8 @@ void RegisterSrUserDataVerbs() {
             return RunQuery(link, args, out, verb, body_id, BuildCharDetail(page, name, 0));
         });
     };
-    RegisterVerb(page_verb("char", "<shard-body-id> <page 1|6|9> <character-name>", "character name", {1, 6, 9}));
-    RegisterVerb(page_verb("guild", "<shard-body-id> <page 5|8|12> <guild-name>", "guild name", {5, 8, 0xc}));
+    RegisterVerb(page_verb("char", "<shard-body-id> <page 1|5|6|9> <character-name>", "character name", {1, 5, 6, 9}));
+    RegisterVerb(page_verb("guild", "<shard-body-id> <page 8|12> <guild-name>", "guild name", {8, 0xc}));
     RegisterVerb(page_verb("char-item", "<shard-body-id> <page 2|3|4|7|14> <character-name>", "character name",
                            {2, 3, 4, 7, 0xe}));
 

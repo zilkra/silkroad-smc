@@ -495,8 +495,10 @@ void test_sr_user_data_verbs_are_reads() {
                 "sr_user_data refresh with an opcode argument refused");
     check::eq_u(static_cast<unsigned>(sent), 0, "sr_user_data refresh with an opcode argument sends nothing");
     // A page that retail does not send for this verb is refused before anything is sent.
-    check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "char", "1", "5", "bob"}, sent, text)), 2,
+    check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "char", "1", "8", "bob"}, sent, text)), 2,
                 "sr_user_data char with a guild page refused");
+    check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "guild", "1", "5", "G"}, sent, text)), 2,
+                "sr_user_data guild with the quest page of a character refused");
     check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "detail", "1", "18", "bob"}, sent, text)), 2,
                 "sr_user_data detail page 18 refused");
     check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "siege", "1", "0"}, sent, text)), 2,

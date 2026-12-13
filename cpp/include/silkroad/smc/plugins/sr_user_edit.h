@@ -173,6 +173,7 @@ struct AccountResult {
     uint8_t result = 0;
     bool failed = false;
     uint8_t error_code = 0;
+    uint32_t jid = 0;   // the user's JID, when not failed
 };
 
 bool ParseAccountResult(const silkroad::net::Packet &pkt, AccountResult &out, std::string &why);

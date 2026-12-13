@@ -7,12 +7,13 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
     /// </summary>
     public sealed class AccountResult
     {
-        internal AccountResult(byte[] body, byte result, bool failed, byte errorCode)
+        internal AccountResult(byte[] body, byte result, bool failed, byte errorCode, uint jid)
         {
             Body = body;
             Result = result;
             Failed = failed;
             ErrorCode = errorCode;
+            Jid = jid;
         }
 
         /// <summary>The whole answer body, raw.</summary>
@@ -23,6 +24,9 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
 
         /// <summary>True when the server answered "failed" (result 2).</summary>
         public bool Failed { get; }
+
+        /// <summary>The user's JID. 0 when the server answered "failed".</summary>
+        public uint Jid { get; }
 
         /// <summary>The error code; only when <see cref="Failed"/>.</summary>
         public byte ErrorCode { get; }

@@ -38,8 +38,8 @@
 # kind = edit_result      direction = s2c, opcode_u16, body, result, and for ok body_hex (the whole body),
 #                         failed (1 when the first byte is 2) and error_code_u8, or else mode_u8, page_u8 and
 #                         payload_hex (the rest of the body).
-# kind = account_result   direction = s2c, opcode_u16, body, result, and for ok body_hex, failed and, when
-#                         failed, error_code_u8.
+# kind = account_result   direction = s2c, opcode_u16, body, result, and for ok body_hex, failed and
+#                         error_code_u8 (failed) or jid_u32 (not failed).
 # kind = relay_error      direction = s2c, opcode_u16, body, result, and for ok body_id_u16
 #                         and inner_opcode_u16.
 # kind = constant         name and value_u32.
@@ -579,6 +579,15 @@ body = 0004030201
 result = ok
 body_hex = 0004030201
 failed = 0
+jid_u32 = 01020304
+end
+
+case account_result_cut_jid
+kind = account_result
+direction = s2c
+opcode_u16 = b411
+body = 00040302
+result = refused
 end
 
 case account_result_failed

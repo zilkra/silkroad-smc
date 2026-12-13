@@ -49,8 +49,8 @@ the values of `edi` before each append, read from the disassembly.
 |---|---|---|---|---|
 | `0x4001` | history by serial ("Show History by Serial") | u8 4, u8 0, string `"SMC"`, string `""`, string `""`, string serial, u32 `0x32` | `FUN_10010380`, `FUN_10013a30` (identical) | settled |
 | `0x4002` | character page 1 | u8 1, string character name | `FUN_1000e840` | settled |
-| `0x4002` | guild page 5, 8, 0xc | u8 page, string guild name | `FUN_10018910`, `FUN_10012cc0`, `FUN_1001b9f0` | settled |
-| `0x4002` | character page 6, 9 | u8 page, string character name | `FUN_1001a1d0`, `FUN_10016480` | settled |
+| `0x4002` | guild page 8, 0xc | u8 page, string guild name | `FUN_10012cc0`, `FUN_1001b9f0` | settled |
+| `0x4002` | character page 5 (quest list), 6, 9 | u8 page, string character name | `FUN_10018910`, `FUN_1001a1d0`, `FUN_10016480` | settled |
 | `0x4002` | "Show Detail Information", page 0xa | u8 0xa, string character name, u32 row data | `FUN_10017340` | settled; the row data is not decoded |
 | `0x4002` | guild storage page 0xb | u8 0xb, string guild name, u32 0 | `FUN_1000ff00` | settled |
 | `0x4002` | target pages 2, 3, 4, 7, 0xe | u8 page (the item data of the "target" combo, never 0), string character name, and only for page 7 a u32 0 | `FUN_100135c0` | settled |
@@ -66,6 +66,8 @@ Details that matter:
   only on pages 7 (0), 0xa (row data) and 0xb (0). Earlier notes appended four bytes to every page and, for pages 7 and 0xb, the opcode as
   a u16 where retail writes the u32 0 (`0x10010017` to `0x10010027` and `0x100136e4` to `0x100136f7` overwrite the
   opcode slot with 0 and append four bytes).
+- **Page 5** is the quest list of a character. Its error text says "please type guild name or select shard", but the name comes
+  from the character name box (`0x414`, as on page 1); pages 8 and 0xc read the guild boxes `0x429` and `0x44f`.
 - **Page 0xb** carries a guild name, not an item key.
 - **Fortress request.** The u8 is the literal 1, the shard's "QueryTarget" (`SR_ShardManager.exe FUN_0047dd80` logs
   "Unknown QueryTarget is Request!!! [%d]" for anything else), then the u32. Earlier notes had eight bytes.

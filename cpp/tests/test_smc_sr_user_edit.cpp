@@ -183,14 +183,16 @@ void test_sr_user_edit_parse_edit_header() {
     check::is_true(!why.empty(), "sr_user_edit 0x8007 wrong opcode reason");
 }
 
-// FUN_10015460: [u8 result]; 2 -> [u8 code]; otherwise the user JID and the character list follow.
+// FUN_10015460: [u8 result]; 2 -> [u8 code]; otherwise the user JID (u32) follows.
 void test_sr_user_edit_parse_account_header() {
     silkroad::smc::sr_user_edit::AccountResult r;
     std::string why;
     check::is_true(silkroad::smc::sr_user_edit::ParseAccountResult(Pkt(0xb411, {1, 4, 0, 0, 0}), r, why),
                    "sr_user_edit 0xb411 parse");
     check::is_true(!r.failed, "sr_user_edit 0xb411 not failed");
+    check::eq_u(r.jid, 4, "sr_user_edit 0xb411 jid");
     check::is_true(r.body == std::vector<uint8_t>({1, 4, 0, 0, 0}), "sr_user_edit 0xb411 body");
+    check::is_true(!silkroad::smc::sr_user_edit::ParseAccountResult(Pkt(0xb411, {1, 4, 0, 0}), r, why), "sr_user_edit 0xb411 cut jid");
     check::is_true(silkroad::smc::sr_user_edit::ParseAccountResult(Pkt(0xb411, {2, 1}), r, why), "sr_user_edit 0xb411 failure parse");
     check::is_true(r.failed, "sr_user_edit 0xb411 failed");
     check::eq_u(r.error_code, 1, "sr_user_edit 0xb411 error code");

@@ -181,12 +181,9 @@ int PrintEditAnswer(const silkroad::net::Packet &pkt, bool json, std::ostream &o
                             " (code ", static_cast<unsigned>(r.error_code), ")"), 1);
         }
         if (json) {
-            out << "{\"opcode\":\"0xb411\",\"ok\":true,\"bytes\":" << r.body.size() << ",\"body\":\""
-                << Hex(r.body) << "\"}\n";
+            out << "{\"opcode\":\"0xb411\",\"ok\":true,\"jid\":" << r.jid << "}\n";
         } else {
-            out << "0xb411 answer: " << r.body.size() << " byte(s)";
-            if (!r.body.empty()) out << ": " << Hex(r.body);
-            out << "\n";
+            out << "user JID " << r.jid << "\n";
         }
         return 0;
     }

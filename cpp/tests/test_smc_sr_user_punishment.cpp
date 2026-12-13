@@ -47,7 +47,7 @@ void test_sr_user_punishment_build_change_golden() {
     c.serial_no = 0x11223344u;
     c.user_jid = 0x55667788u;
     c.block_type = 2;
-    c.template_text = "t";
+    c.executor = "t";
     c.shard_id = 0x0102;
     c.text1 = "a";
     const silkroad::net::Packet p = silkroad::smc::sr_user_punishment::BuildPunishmentChange(c);
@@ -55,7 +55,7 @@ void test_sr_user_punishment_build_change_golden() {
                                  0x44, 0x33, 0x22, 0x11,                   // serialNo
                                  0x88, 0x77, 0x66, 0x55,                   // userJid
                                  0x02,                                     // blockType
-                                 0x01, 0x00, 't',                          // template
+                                 0x01, 0x00, 't',                          // executor
                                  0x02, 0x01,                               // shardId
                                  0x01, 0x00, 'a',                          // text1
                                  0x00, 0x00,                               // text2
@@ -75,7 +75,7 @@ void test_sr_user_punishment_build_change_dates() {
     c.dates[0] = {0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
     c.dates[3] = {0xff, 0xee, 0xdd, 0xcc, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     const silkroad::net::Packet p = silkroad::smc::sr_user_punishment::BuildPunishmentChange(c);
-    // 1 + 4 + 4 + 1 + 2 (template) + 2 (shard) + 5*2 (strings) = 24 bytes before the dates.
+    // 1 + 4 + 4 + 1 + 2 (executor) + 2 (shard) + 5*2 (strings) = 24 bytes before the dates.
     check::eq_u(static_cast<unsigned>(p.body.size()), 24u + 64u, "sr_user_punishment dates size");
     if (p.body.size() == 88) {
         check::eq_u(p.body[24], 0xde, "sr_user_punishment date1 first byte");
@@ -257,7 +257,7 @@ void test_sr_user_punishment_record_fields() {
     check::eq_u(c.job, 1u, "lift is an update");
     check::eq_u(c.serial_no, 7u, "lift keeps the serial");
     check::eq_u(c.user_jid, 32u, "lift keeps the jid");
-    check::eq(c.template_text, "T", "lift keeps the executor");
+    check::eq(c.executor, "T", "lift keeps the executor");
     check::is_true(c.dates[2] == now && c.dates[1] == p.dates[1], "lift replaces only the end time");
 }
 

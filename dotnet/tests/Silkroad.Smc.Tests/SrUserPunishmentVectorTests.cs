@@ -34,7 +34,7 @@ namespace Silkroad.Smc.Tests
                         SerialNo = c.Num("serial_u32"),
                         UserJid = c.Num("jid_u32"),
                         BlockType = (byte)c.Num("block_u8"),
-                        TemplateText = Text(c, "template"),
+                        Executor = Text(c, "executor"),
                         ShardId = (ushort)c.Num("shard_u16"),
                         Text1 = Text(c, "text1"),
                         Text2 = Text(c, "text2"),

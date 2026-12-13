@@ -91,7 +91,7 @@ bool ExpectOpcode(const silkroad::net::Packet &pkt, uint16_t want, std::string &
 // ---- requests -----------------------------------------------------------------------------------
 
 // SR_UserPunishment.dll (register) and (update) -- the same payload:
-// u8 job, u32 serialNo, u32 userJid, u8 blockType, [u16 len]template, u16 shardId, five strings,
+// u8 job, u32 serialNo, u32 userJid, u8 blockType, [u16 len]executor, u16 shardId, five strings,
 // four 16-byte date fields.
 silkroad::net::Packet BuildPunishmentChange(const PunishmentChange &change) {
     silkroad::net::Packet p;
@@ -100,7 +100,7 @@ silkroad::net::Packet BuildPunishmentChange(const PunishmentChange &change) {
     PutU32(p.body, change.serial_no);
     PutU32(p.body, change.user_jid);
     PutU8(p.body, change.block_type);
-    if (!PutStr(p.body, change.template_text)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, change.executor)) return silkroad::net::Packet{};
     PutU16(p.body, change.shard_id);
     if (!PutStr(p.body, change.text1)) return silkroad::net::Packet{};
     if (!PutStr(p.body, change.text2)) return silkroad::net::Packet{};
@@ -200,7 +200,7 @@ PunishmentChange BuildLiftChange(const PunishmentRecord &record, const std::arra
     c.serial_no = record.serial_no;
     c.user_jid = record.user_jid;
     c.block_type = record.block_type;
-    c.template_text = record.executor;
+    c.executor = record.executor;
     c.shard_id = record.shard_id;
     c.text1 = record.char_name;
     c.text2 = record.char_info;

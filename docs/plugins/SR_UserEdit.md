@@ -125,7 +125,7 @@ Details that matter:
 | Opcode | Handler | Layout |
 |---|---|---|
 | `0x8007` | `FUN_100018a0` | `u8 result`. Result 2: `u8 error code` follows. Otherwise `u8 mode` (0 lookup answer, 1 edit answer), `u8 page`, then the page payload. |
-| `0xb411` | `FUN_10015460` | `u8 result`. Result 2: `u8 code` follows (1 "cannot find user", any other "internal error"). Otherwise the user JID (u32, kept at `this+0x8c`) and a character list. |
+| `0xb411` | `FUN_10015460` | `u8 result`. Result 2: `u8 code` follows (1 "cannot find user", any other "internal error"). Otherwise the user JID (u32, kept at `this+0x8c`). The characters of the user come with a separate `0x8007` answer, page 1. |
 | `0xb203` | `0x10001740` | The relay result. The plugin drops the body. The library's `{u8 02, u16 body id, u16 opcode}` reading is the GlobalManager's failure form. |
 
 Error codes of `0x8007` (`FUN_10001760` prints "query error : ..."): 3 invalid operation, 4 cannot find target, 5 invalid
@@ -162,7 +162,7 @@ the hex tail of `delete`, which sent the stat update (1, 3) under the name "dele
 
 ## Not settled
 
-1. The payload layouts of the `0x8007` pages and the success body of `0xb411`.
+1. The payload layouts of the `0x8007` pages.
 2. Which dialog edit box is which field in the character stat update, the PK update, the guild edit and the item
    delete tail. The widths and the order are settled; the names are not.
 3. The 0x143-byte item record of item add and modify.

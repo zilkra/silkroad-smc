@@ -47,8 +47,8 @@ silkroad::net::Packet BuildHistoryBySerial(const std::string &serial);
 
 // The 0x4002 page requests. Opcode 0x4002, then `page` (u8), `name` as a [u16 len] string and a tail that depends on
 // the page. The pages retail sends and what `name` is:
-//   1, 6, 9              character name (FUN_1000e840, FUN_1001a1d0, FUN_10016480), no tail
-//   5, 8, 0xc            guild name (FUN_10018910, FUN_10012cc0, FUN_1001b9f0), no tail
+//   1, 5, 6, 9           character name (FUN_1000e840, FUN_10018910, FUN_1001a1d0, FUN_10016480), no tail; 5 is the quest list
+//   8, 0xc               guild name (FUN_10012cc0, FUN_1001b9f0), no tail
 //   2, 3, 4, 0xe         character name (FUN_100135c0, the "target" combo), no tail
 //   7                    character name (the same site), tail u32 0
 //   0xa                  character name (FUN_10017340, "Show Detail Information"), tail u32 `extra`, the item data of the

@@ -261,7 +261,7 @@ const char *EditErrorText(uint8_t code) {
     }
 }
 
-// SR_UserEdit.dll FUN_10015460: u8 result; 2 -> u8 code; otherwise the user JID and the character list.
+// SR_UserEdit.dll FUN_10015460: u8 result; 2 -> u8 code; otherwise the user JID (u32).
 bool ParseAccountResult(const silkroad::net::Packet &pkt, AccountResult &out, std::string &why) {
     out = AccountResult();
     if (!ExpectOpcode(pkt, kOpAccountResult, why)) return false;
@@ -278,7 +278,13 @@ bool ParseAccountResult(const silkroad::net::Packet &pkt, AccountResult &out, st
             return false;
         }
         out.error_code = pkt.body[1];
+        return true;
     }
+    if (pkt.body.size() < 5) {
+        why = "truncated user JID";
+        return false;
+    }
+    for (size_t i = 0; i < 4; ++i) out.jid |= static_cast<uint32_t>(pkt.body[1 + i]) << (8 * i);
     return true;
 }
 

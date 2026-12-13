@@ -320,14 +320,14 @@ int RunPunishmentChange(Link &link, const std::vector<std::string> &args, std::o
     const std::string verb = job == 0 ? "register" : "update";
     const std::string usage =
         "sr-user-punishment " + verb +
-        " <serial-no-u32> <user-jid-u32> <block-type-u8> <template> <shard-id-u16> <text1> <text2> <text3>"
+        " <serial-no-u32> <user-jid-u32> <block-type-u8> <executor> <shard-id-u16> <text1> <text2> <text3>"
         " <text4> <text5> <date1-hex32> <date2-hex32> <date3-hex32> <date4-hex32>";
     PunishmentChange c;
     c.job = job;
     if (!PickU32(a, 0, usage, c.serial_no, out)) return 2;
     if (!PickU32(a, 1, usage, c.user_jid, out)) return 2;
     if (!PickU8(a, 2, usage, c.block_type, out)) return 2;
-    if (!PickText(a, 3, usage, c.template_text, out)) return 2;
+    if (!PickText(a, 3, usage, c.executor, out)) return 2;
     if (!PickU16(a, 4, usage, c.shard_id, out)) return 2;
     if (!PickText(a, 5, usage, c.text1, out)) return 2;
     if (!PickText(a, 6, usage, c.text2, out)) return 2;
@@ -350,7 +350,7 @@ int RunPunishmentChange(Link &link, const std::vector<std::string> &args, std::o
         out << "error: SerialNo is 0\n";
         return 2;
     }
-    if (c.block_type == 0) {   // the block-type byte, not the template string
+    if (c.block_type == 0) {   // the block-type byte, not the executor
         out << "error: please select punishment type\n";
         return 2;
     }

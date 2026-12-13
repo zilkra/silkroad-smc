@@ -76,7 +76,7 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
 
         /// <summary>
         /// The inner 0x7408 register/update request:
-        /// <c>[u8 job][u32 serial][u32 user jid][u8 block type][u16 len]template[u16 shard]</c>,
+        /// <c>[u8 job][u32 serial][u32 user jid][u8 block type][u16 len]executor[u16 shard]</c>,
         /// five <c>[u16 len]</c> strings, then four 16-byte date-time blocks. A string over the u16 length or a date
         /// block that is not 16 bytes gives an empty packet.
         /// </summary>
@@ -88,7 +88,7 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
             }
             BodyWriter writer = new BodyWriter();
             writer.U8(change.Job).U32(change.SerialNo).U32(change.UserJid).U8(change.BlockType);
-            if (!TryString(writer, change.TemplateText))
+            if (!TryString(writer, change.Executor))
             {
                 return new Packet();
             }
@@ -212,7 +212,7 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
                 SerialNo = record.SerialNo,
                 UserJid = record.UserJid,
                 BlockType = record.BlockType,
-                TemplateText = Copy(record.Executor),
+                Executor = Copy(record.Executor),
                 ShardId = record.ShardId,
                 Text1 = Copy(record.CharName),
                 Text2 = Copy(record.CharInfo),

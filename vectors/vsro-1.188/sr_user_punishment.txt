@@ -6,7 +6,7 @@
 # c2s cases are checked by building the message from the fields, s2c cases by decoding the body.
 #
 # kind = change         direction = c2s, opcode_u16, job_u8, serial_u32, jid_u32, block_u8,
-#                       template, shard_u16, text1..text5 (plain text, '-' = empty),
+#                       executor, shard_u16, text1..text5 (plain text, '-' = empty),
 #                       date1..date4 (16 bytes each), result (ok | refused), body. A string over
 #                       65535 bytes gives no message.
 # kind = query          direction = c2s, opcode_u16, user_id, result, body.
@@ -52,7 +52,7 @@ job_u8 = 01
 serial_u32 = 11223344
 jid_u32 = 55667788
 block_u8 = 02
-template = t
+executor = t
 shard_u16 = 0102
 text1 = a
 text2 = -
@@ -75,7 +75,7 @@ job_u8 = 00
 serial_u32 = 00000000
 jid_u32 = 00000000
 block_u8 = 00
-template = -
+executor = -
 shard_u16 = 0000
 text1 = -
 text2 = -
@@ -98,7 +98,7 @@ job_u8 = 00
 serial_u32 = 00000000
 jid_u32 = 00000000
 block_u8 = 00
-template = -
+executor = -
 shard_u16 = 0000
 text1 = -
 text2 = -
@@ -121,7 +121,7 @@ job_u8 = 00
 serial_u32 = 00000000
 jid_u32 = 00000000
 block_u8 = 00
-template = -
+executor = -
 shard_u16 = 0000
 text1 = repeat:a:65536
 text2 = -
