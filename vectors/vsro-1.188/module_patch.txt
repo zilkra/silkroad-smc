@@ -10,7 +10,7 @@
 # kind = request          direction = c2s, message and its parameters, opcode_u16, body,
 #                         result (ok | refused).
 #                         message = versions: an empty body.
-#                         message = prepare_patch: first_u8, second_u8.
+#                         message = prepare_patch: module_u8, content_u8 (wire order: module id, then content id).
 #                         message = file_ack: status_u8.
 #                         message = upload: current (the 0x14C record, hex), description (plain
 #                           text, at most 0x3F bytes), files (decimal), and per file
@@ -56,12 +56,13 @@ body = -
 result = ok
 end
 
+# [u8 module id][u8 content id], derived by hand from ModulePatch.dll FUN_10002fc0: module 0x16, content id 9.
 case req_prepare_patch
 kind = request
 direction = c2s
 message = prepare_patch
-first_u8 = 16
-second_u8 = 09
+module_u8 = 16
+content_u8 = 09
 opcode_u16 = 7104
 body = 1609
 result = ok
@@ -71,8 +72,8 @@ case req_prepare_patch_max
 kind = request
 direction = c2s
 message = prepare_patch
-first_u8 = ff
-second_u8 = 00
+module_u8 = ff
+content_u8 = 00
 opcode_u16 = 7104
 body = ff00
 result = ok

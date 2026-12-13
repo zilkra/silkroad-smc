@@ -634,8 +634,8 @@ void ModulePatchCase(const Case &c) {
         if (m == "versions") {
             CheckBuilt(v, mp::BuildModuleVersionListRequest());
         } else if (m == "prepare_patch") {
-            CheckBuilt(v, mp::BuildPreparePatchRequest(static_cast<uint8_t>(v.Num("first_u8")),
-                                                       static_cast<uint8_t>(v.Num("second_u8"))));
+            CheckBuilt(v, mp::BuildPreparePatchRequest(static_cast<uint8_t>(v.Num("module_u8")),
+                                                       static_cast<uint8_t>(v.Num("content_u8"))));
         } else if (m == "file_ack") {
             CheckBuilt(v, mp::BuildPatchFileAck(static_cast<uint8_t>(v.Num("status_u8"))));
         } else if (m == "upload") {

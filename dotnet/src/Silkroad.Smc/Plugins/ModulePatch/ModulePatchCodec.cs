@@ -85,14 +85,14 @@ namespace Silkroad.Smc.Plugins.ModulePatch
         public static Packet BuildModuleVersionListRequest() => new Packet { Opcode = OpModuleVersionListRequest };
 
         /// <summary>
-        /// The prepare patch request: <c>[u8 first byte][u8 second byte]</c>. Which byte is the module key and which
-        /// is the menu choice is not confirmed against a server.
+        /// The prepare patch request: <c>[u8 module id][u8 content id]</c> (ModulePatch.dll FUN_10002fc0). The
+        /// GlobalManager looks the version up with <c>nModuleID = first, nContentID = second</c>.
         /// </summary>
-        public static Packet BuildPreparePatchRequest(byte firstByteModuleKey, byte secondByteMenuChoice) =>
+        public static Packet BuildPreparePatchRequest(byte moduleId, byte contentId) =>
             new Packet
             {
                 Opcode = OpPreparePatchRequest,
-                Body = new BodyWriter().U8(firstByteModuleKey).U8(secondByteMenuChoice).ToArray()
+                Body = new BodyWriter().U8(moduleId).U8(contentId).ToArray()
             };
 
         /// <summary>The patch file acknowledgement: <c>[u8 status]</c>.</summary>

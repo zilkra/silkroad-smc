@@ -81,12 +81,10 @@ using ModuleVersionRecordRaw = std::array<uint8_t, kModuleVersionRecordSize>;
 
 // 0x7003, empty body (nothing is appended between alloc and send).
 silkroad::net::Packet BuildModuleVersionListRequest();
-// 0x7104, two single-byte stores: ModulePatch.dll (first wire byte, from uStack_4) and
-// (second wire byte, from param_1). Both are one-byte writes; the 0x40ec4 store is the
-// byte the 0xb104 handler compares with record +6 and is not proven to be the first wire byte.
-// Unconfirmed: meaning from (call site) / (0xb104 compares record +6 with +0x40ec4), not a capture
-// (first byte: module key, second byte: menu choice)
-silkroad::net::Packet BuildPreparePatchRequest(uint8_t first_byte_module_key, uint8_t second_byte_menu_choice);
+// 0x7104 prepare patch: [u8 module id][u8 content id]. ModulePatch.dll FUN_10002fc0 (0x10003063 to 0x100030e9): the first byte
+// is the module node's id (the 0xb104 handler compares it with record +6), the second is the content id the log prints; the
+// GlobalManager runs `select * from _ModuleVersion where nModuleID = <first> and nContentID = <second>`.
+silkroad::net::Packet BuildPreparePatchRequest(uint8_t module_id, uint8_t content_id);
 // 0xa004, one status byte (written by FUN_1000fa30 over a 1-byte local).
 silkroad::net::Packet BuildPatchFileAck(uint8_t status);
 
