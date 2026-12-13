@@ -196,29 +196,36 @@ std::string Date16Text(const std::array<uint8_t, 16> &d) {
     return buf;
 }
 
-int RunUserList(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+// kind: 1 = search by user id, 2 = blocked users, 3 = users whose block expired.
+int RunUserList(Link &link, const std::vector<std::string> &args, std::ostream &out, uint8_t kind) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const std::string usage = "sr-user-punishment list <query> [flag-u8]   (searches the user list; 128-byte limit; flag is the 0x7405 byte, default 0)";
+    const char *verb = kind == kUserListSearch ? "list" : (kind == kUserListBlocked ? "blocked" : "expired");
+    const std::string usage = kind == kUserListSearch
+        ? "sr-user-punishment list <user-id>   (searches the user list; at most 128 bytes)"
+        : std::string("sr-user-punishment ") + verb + "   (no argument)";
     std::string query;
-    uint8_t flag = 0;
-    if (!PickText(a, 0, usage, query, out)) return 2;
-    if (a.size() > 1 && !PickU8(a, 1, usage, flag, out)) return 2;
-    if (query.empty()) {
-        out << "error: pleaze type query string\n";
-        return 1;
+    if (kind == kUserListSearch) {
+        if (!PickText(a, 0, usage, query, out)) return 2;
+        if (query.empty()) {
+            out << "error: pleaze type query string\n";
+            return 1;
+        }
+        if (query.size() > kMaxUserIdBytes) {
+            out << "error: user id is under 128 bytes\n";
+            return 1;
+        }
+    } else if (!a.empty()) {
+        out << "error: this verb takes no argument\nusage: " << usage << "\n";
+        return 2;
     }
-    if (query.size() > kMaxUserIdBytes) {
-        out << "error: user id is under 128 bytes\n";
-        return 1;
-    }
-    const silkroad::net::Packet req = BuildUserListQuery(flag, query);
+    const silkroad::net::Packet req = BuildUserListQuery(kind, query);
     if (req.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "the query does not fit its u16 length prefix", 2);
     }
     silkroad::net::Packet answer;
     const ExchangeResult r = Exchange(link, req, kOpUserListPage, false, answer);
-    if (ExplainFailure(r, kOpUserListPage, json, "list", out)) return 1;
+    if (ExplainFailure(r, kOpUserListPage, json, verb, out)) return 1;
     PunishmentUserListResult res;
     std::string why;
     if (!ParseUserListPage(answer, res, why)) {
@@ -228,10 +235,10 @@ int RunUserList(Link &link, const std::vector<std::string> &args, std::ostream &
         out << UserListJson(res) << "\n";
     } else {
         out << res.rows.size() << " user(s)\n";
+        // The console shows a non-zero block type as "expired" after the expired query and as "blocked" otherwise.
+        const char *state = kind == kUserListExpired ? "expired" : "blocked";
         for (const UserListRow &row : res.rows) {
-            // The block state column: 0 = normal, anything else blocked/expired.
-            out << "  " << SafeText(row.user_id) << '\t'
-                << (row.block_state == 0 ? "normal" : "blocked") << '\n';
+            out << "  " << SafeText(row.user_id) << '\t' << (row.block_state == 0 ? "normal" : state) << '\n';
         }
     }
     return 0;
@@ -477,7 +484,15 @@ std::string UserListJson(const PunishmentUserListResult &res) {
 }
 
 void RegisterSrUserPunishmentVerbs() {
-    RegisterVerb(Make("list", false, RunUserList));
+    RegisterVerb(Make("list", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        return RunUserList(link, args, out, kUserListSearch);
+    }));
+    RegisterVerb(Make("blocked", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        return RunUserList(link, args, out, kUserListBlocked);
+    }));
+    RegisterVerb(Make("expired", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        return RunUserList(link, args, out, kUserListExpired);
+    }));
     RegisterVerb(Make("punishments", false, RunPunishments));
     RegisterVerb(Make("register", true, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
         return RunPunishmentChange(link, args, out, 0);

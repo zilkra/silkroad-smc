@@ -143,12 +143,12 @@ silkroad::net::Packet BuildPunishmentQuery(const std::string &user_id) {
     return p;
 }
 
-// SR_UserPunishment.dll -- 0x7405: one byte then the [u16 len] query.
+// SR_UserPunishment.dll -- 0x7405: one byte, and the [u16 len] query only for flag 1.
 silkroad::net::Packet BuildUserListQuery(uint8_t flag, const std::string &query) {
     silkroad::net::Packet p;
     p.opcode = kOpUserListQuery;
     PutU8(p.body, flag);
-    if (!PutStr(p.body, query)) return silkroad::net::Packet{};
+    if (flag == kUserListSearch && !PutStr(p.body, query)) return silkroad::net::Packet{};
     return p;
 }
 

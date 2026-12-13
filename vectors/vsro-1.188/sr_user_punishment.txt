@@ -10,7 +10,10 @@
 #                       date1..date4 (16 bytes each), result (ok | refused), body. A string over
 #                       65535 bytes gives no message.
 # kind = query          direction = c2s, opcode_u16, user_id, result, body.
-# kind = user_list_query direction = c2s, opcode_u16, flag_u8, query, result, body.
+# kind = user_list_query direction = c2s, opcode_u16, flag_u8, query, result, body. Flag 01 (search) is
+#                       followed by [u16 len]query; flags 02 (blocked users) and 03 (expired blocks), and any
+#                       other flag, are the single byte. The three flags are the three send sites of
+#                       SR_UserPunishment.dll (0x1000a300, 0x1000a824, 0x1000a8b4); bodies written by hand.
 # kind = massive        direction = c2s, inner_opcode_u16, inner_body (bytes) or fill_u8 + size,
 #                       frames (decimal), and per frame N: fN_opcode_u16, fN_body. An inner body
 #                       is cut into 4090-byte data frames after the announce.
@@ -158,31 +161,51 @@ user_id = repeat:a:65536
 result = refused
 end
 
-case list_query_ab
+case list_query_search
+kind = user_list_query
+direction = c2s
+opcode_u16 = 7405
+flag_u8 = 01
+query = ab
+result = ok
+body = 0102006162
+end
+
+case list_query_blocked_ignores_text
+kind = user_list_query
+direction = c2s
+opcode_u16 = 7405
+flag_u8 = 02
+query = ab
+result = ok
+body = 02
+end
+
+case list_query_expired
 kind = user_list_query
 direction = c2s
 opcode_u16 = 7405
 flag_u8 = 03
-query = ab
-result = ok
-body = 0302006162
-end
-
-case list_query_empty
-kind = user_list_query
-direction = c2s
-opcode_u16 = 7405
-flag_u8 = 00
 query = -
 result = ok
-body = 000000
+body = 03
 end
 
-case list_query_too_long
+case list_query_search_empty
 kind = user_list_query
 direction = c2s
 opcode_u16 = 7405
-flag_u8 = 00
+flag_u8 = 01
+query = -
+result = ok
+body = 010000
+end
+
+case list_query_search_too_long
+kind = user_list_query
+direction = c2s
+opcode_u16 = 7405
+flag_u8 = 01
 query = repeat:a:65536
 result = refused
 end
