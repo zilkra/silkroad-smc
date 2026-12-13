@@ -69,7 +69,7 @@ with no answer there is not proof that the layout is wrong; it is not proof that
 | SR_UserLog | siege log | `0x7203` inner `0x400E`, answer `0x800E` | `sr-user-log siege` | accepted by retail server (2026-12-12) |
 | SR_UserLog | console action log | `0x7404`, `0xB404` | `sr-user-log smlog` | accepted by retail server (2026-12-12) |
 | SR_UserLog | cash log | `0x7203` inner `0x400B`, answer `0x800B` | `sr-user-log cash` | unconfirmed |
-| SR_UserPunishment | search the user list | `0x7405`, `0xB406` | `sr-user-punishment list`, `blocked`, `expired` | accepted by retail server (2026-12-12) for `list`; `blocked` and `expired` added in v0.7.1, not run live |
+| SR_UserPunishment | search the user list | `0x7405`, `0xB406` | `sr-user-punishment list`, `blocked`, `expired` | accepted by retail server (2026-12-12) for `list`; its request flag was corrected in v0.7.1, not re-run live; `blocked` and `expired` added in v0.7.1, not run live |
 | SR_UserPunishment | punishments of one user | `0x7407`, `0xB407` | `sr-user-punishment punishments` | accepted by retail server (2026-12-12) |
 | SR_UserPunishment | register a punishment | `0x600D` inner `0x7408`, answer `0xB408` | `sr-user-punishment register` (write) | accepted by retail server (2026-12-12) |
 | SR_UserPunishment | update a punishment | `0x600D` inner `0x7408`, answer `0xB408` | `sr-user-punishment update` (write) | accepted by retail server (2026-12-12) |
