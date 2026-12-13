@@ -27,6 +27,15 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
         /// <summary>The user-list query request.</summary>
         public const ushort OpUserListQuery = 0x7405;
 
+        /// <summary>The 0x7405 flag of a search by user id.</summary>
+        public const byte UserListSearch = 1;
+
+        /// <summary>The 0x7405 flag of the blocked-users list.</summary>
+        public const byte UserListBlocked = 2;
+
+        /// <summary>The 0x7405 flag of the expired-blocks list.</summary>
+        public const byte UserListExpired = 3;
+
         /// <summary>The punishment list answer.</summary>
         public const ushort OpPunishmentList = 0xb407;
 
@@ -137,8 +146,10 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
         }
 
         /// <summary>
-        /// The 0x7405 user-list query: <c>[u8 flag][u16 len]query</c>. Unconfirmed: the leading byte's meaning and
-        /// value are not visible in the export. A query over 65535 bytes gives an empty packet.
+        /// The 0x7405 user-list query. The console has three send sites (SR_UserPunishment.dll 0x1000A300, 0x1000A824, 0x1000A8B4):
+        /// flag 1 searches by user id and is followed by <c>[u16 len]query</c>; flag 2 (blocked users) and flag 3 (expired blocks) are the
+        /// single byte, the query is ignored. The GlobalManager reads the string only for flag 1. The console never sends 0. A search
+        /// query over 65535 bytes gives an empty packet.
         /// </summary>
         public static Packet BuildUserListQuery(byte flag, string query, Encoding? encoding = null)
         {
@@ -152,12 +163,15 @@ namespace Silkroad.Smc.Plugins.SrUserPunishment
         /// <summary>The user-list query with the query as raw bytes.</summary>
         public static Packet BuildUserListQuery(byte flag, ReadOnlySpan<byte> query)
         {
-            if (query.Length > 0xffff)
-            {
-                return new Packet();
-            }
             BodyWriter writer = new BodyWriter().U8(flag);
-            writer.String(query);
+            if (flag == UserListSearch)
+            {
+                if (query.Length > 0xffff)
+                {
+                    return new Packet();
+                }
+                writer.String(query);
+            }
             return new Packet { Opcode = OpUserListQuery, Body = writer.ToArray() };
         }
 

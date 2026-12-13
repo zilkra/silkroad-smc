@@ -1,21 +1,23 @@
+using System.Collections.Generic;
+
 namespace Silkroad.Smc.Plugins.SrScheduler
 {
     /// <summary>
-    /// The 0x801A answer to the 0x401A request. Only the two leading bytes are interpreted: the rest of the body is
-    /// not confirmed against a server, so it is not read and any trailing bytes are ignored.
+    /// The 0x801A answer to the 0x401A request: <c>[u8 result][u8 more]</c>, then while more is not zero one 0x913-byte
+    /// schedule record and <c>[u8 more]</c> (SR_Scheduler.dll FUN_10003F50). The console reads the result byte and does not compare it.
     /// </summary>
     public sealed class ScheduleListResult
     {
-        internal ScheduleListResult(byte field1, byte field2)
+        internal ScheduleListResult(byte result, IReadOnlyList<ScheduleRecord> rows)
         {
-            Field1 = field1;
-            Field2 = field2;
+            Result = result;
+            Rows = rows;
         }
 
-        /// <summary>The first byte of the answer.</summary>
-        public byte Field1 { get; }
+        /// <summary>The result byte; the server writes 1.</summary>
+        public byte Result { get; }
 
-        /// <summary>The second byte of the answer.</summary>
-        public byte Field2 { get; }
+        /// <summary>The schedules, in wire order.</summary>
+        public IReadOnlyList<ScheduleRecord> Rows { get; }
     }
 }

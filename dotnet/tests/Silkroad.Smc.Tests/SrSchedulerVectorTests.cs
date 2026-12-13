@@ -17,7 +17,7 @@ namespace Silkroad.Smc.Tests
         [Fact]
         public void TheFileHoldsAllItsCases()
         {
-            Assert.True(VectorFile.Load(File).Count >= 67);
+            Assert.True(VectorFile.Load(File).Count >= 96);
         }
 
         [Theory]
@@ -27,24 +27,16 @@ namespace Silkroad.Smc.Tests
             VectorCase c = VectorFile.Find(File, name);
             switch (c.Raw("kind"))
             {
-                case "create":
-                    VectorChecks.AssertBuilt(c, SrSchedulerCodec.BuildScheduleCreate(new ScheduleCreateRequest
-                    {
-                        Field1 = c.Num("field1_u32"),
-                        DefineIndex = c.Num("define_index_u32"),
-                        Field3 = c.Num("field3_u32"),
-                        Field4 = c.Num("field4_u32")
-                    }));
+                case "define_list_request":
+                    VectorChecks.AssertBuilt(c, SrSchedulerCodec.BuildScheduleDefineList());
                     break;
 
-                case "update":
-                    VectorChecks.AssertBuilt(c, SrSchedulerCodec.BuildScheduleUpdate(new ScheduleUpdateRequest
-                    {
-                        Field1 = (byte)c.Num("field1_u8"),
-                        Field2 = c.Num("field2_u32"),
-                        ScheduleIndex = c.Num("schedule_index_u32"),
-                        Field4 = c.Num("field4_u32")
-                    }));
+                case "create":
+                    VectorChecks.AssertBuilt(c, SrSchedulerCodec.BuildScheduleCreate(c.Num("argument_define_index_u32"), RecordOf(c, "")));
+                    break;
+
+                case "delete":
+                    VectorChecks.AssertBuilt(c, SrSchedulerCodec.BuildScheduleDelete(c.Num("define_index_u32"), c.Num("schedule_index_u32")));
                     break;
 
                 case "list":
@@ -61,7 +53,7 @@ namespace Silkroad.Smc.Tests
                     {
                         Assert.Null(defineError);
                         Assert.Equal(c.Num("result_u8"), (uint)defines!.Result);
-                        Assert.Equal(c.Num("count_u32"), defines.Count);
+                        Assert.Equal(c.Num("server_time_u32"), defines.ServerTime);
                         Assert.Equal(c.Dec("rows"), defines.Rows.Count);
                         for (int i = 0; i < defines.Rows.Count; i++)
                         {
@@ -82,12 +74,33 @@ namespace Silkroad.Smc.Tests
                     if (VectorChecks.AssertDecoded(c, listOk))
                     {
                         Assert.Null(listError);
-                        Assert.Equal(c.Num("field1_u8"), (uint)list!.Field1);
-                        Assert.Equal(c.Num("field2_u8"), (uint)list.Field2);
+                        Assert.Equal(c.Num("result_u8"), (uint)list!.Result);
+                        Assert.Equal(c.Dec("rows"), list.Rows.Count);
+                        for (int i = 0; i < list.Rows.Count; i++)
+                        {
+                            AssertRecord(c, "r" + i + "_", list.Rows[i]);
+                        }
                     }
                     else
                     {
                         Assert.NotNull(listError);
+                    }
+                    break;
+
+                case "action_answer":
+                    bool answerOk = SrSchedulerCodec.TryParseActionAnswer(VectorChecks.PacketOf(c), out ActionAnswer? answer, out string? answerError);
+                    if (VectorChecks.AssertDecoded(c, answerOk))
+                    {
+                        Assert.Null(answerError);
+                        Assert.Equal(c.Num("result_u8"), (uint)answer!.Result);
+                        Assert.Equal(c.Num("action_u8"), (uint)answer.Action);
+                        Assert.Equal(c.Num("define_index_u32"), answer.DefineIndex);
+                        Assert.Equal(c.Num("schedule_index_u32"), answer.ScheduleIndex);
+                        AssertRecord(c, "rec_", answer.Record);
+                    }
+                    else
+                    {
+                        Assert.NotNull(answerError);
                     }
                     break;
 
@@ -122,6 +135,10 @@ namespace Silkroad.Smc.Tests
                             Assert.Equal(c.Num(p + "schedule_index_u32"), row.ScheduleIndex);
                             Assert.Equal(c.Bytes(p + "occurrence_type"), row.OccurrenceType);
                             Assert.Equal(c.Bytes(p + "occurrence_time"), row.OccurrenceTime);
+                            if (c.Has(p + "occurrence_text"))
+                            {
+                                Assert.Equal(c.Raw(p + "occurrence_text"), ScheduleTime.FromBytes(row.OccurrenceTime)!.ToString());
+                            }
                         }
                     }
                     else
@@ -153,13 +170,85 @@ namespace Silkroad.Smc.Tests
             }
         }
 
+
+        // "Y-M-D h:m:s" of a vector field, zero reserved bytes.
+        private static ScheduleTime TimeOf(VectorCase c, string key)
+        {
+            string[] parts = c.Raw(key).Split('-', ' ', ':');
+            Assert.Equal(6, parts.Length);
+            return new ScheduleTime
+            {
+                Year = ushort.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture),
+                Month = ushort.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture),
+                Day = ushort.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture),
+                Hour = ushort.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture),
+                Minute = ushort.Parse(parts[4], System.Globalization.CultureInfo.InvariantCulture),
+                Second = ushort.Parse(parts[5], System.Globalization.CultureInfo.InvariantCulture)
+            };
+        }
+
+        // The record described by the fields of a case with the given prefix (see the header of sr_scheduler.txt).
+        private static ScheduleRecord RecordOf(VectorCase c, string p)
+        {
+            ScheduleRecord r = new ScheduleRecord
+            {
+                ScheduleIndex = c.Num(p + "schedule_index_u32"),
+                DefineIndex = c.Num(p + "define_index_u32"),
+                Start = TimeOf(c, p + "start"),
+                End = TimeOf(c, p + "end"),
+                Type = c.Num(p + "type_u32"),
+                TypeData = c.Num(p + "type_data_u32"),
+                DayOfWeek = (byte)c.Num(p + "day_of_week_u8"),
+                Day = (byte)c.Num(p + "day_u8"),
+                Week = (byte)c.Num(p + "week_u8"),
+                Month = (byte)c.Num(p + "month_u8"),
+                StartHour = (byte)c.Num(p + "start_hour_u8"),
+                StartMinute = (byte)c.Num(p + "start_minute_u8"),
+                StartSecond = (byte)c.Num(p + "start_second_u8"),
+                DurationSeconds = c.Num(p + "duration_u32"),
+                RepeatMinutes = c.Num(p + "repeat_u32"),
+                ActiveMinutes = c.Num(p + "active_u32")
+            };
+            Assert.True(r.SetParam(c.Str(p + "param")));
+            Assert.True(r.SetDescription(c.Str(p + "description")));
+            return r;
+        }
+
+        private static void AssertRecord(VectorCase c, string p, ScheduleRecord got)
+        {
+            ScheduleRecord want = RecordOf(c, p);
+            Assert.Equal(want.ScheduleIndex, got.ScheduleIndex);
+            Assert.Equal(want.DefineIndex, got.DefineIndex);
+            Assert.Equal(want.Start.ToString(), got.Start.ToString());
+            Assert.Equal(0u, got.Start.Reserved);
+            Assert.Equal(want.End.ToString(), got.End.ToString());
+            Assert.Equal(0u, got.End.Reserved);
+            Assert.Equal(want.Type, got.Type);
+            Assert.Equal(want.TypeData, got.TypeData);
+            Assert.Equal(want.DayOfWeek, got.DayOfWeek);
+            Assert.Equal(want.Day, got.Day);
+            Assert.Equal(want.Week, got.Week);
+            Assert.Equal(want.Month, got.Month);
+            Assert.Equal(want.StartHour, got.StartHour);
+            Assert.Equal(want.StartMinute, got.StartMinute);
+            Assert.Equal(want.StartSecond, got.StartSecond);
+            Assert.Equal(want.DurationSeconds, got.DurationSeconds);
+            Assert.Equal(want.RepeatMinutes, got.RepeatMinutes);
+            Assert.Equal(want.ActiveMinutes, got.ActiveMinutes);
+            Assert.Equal(want.ParamBytesUpToNul(), got.ParamBytesUpToNul());
+            Assert.Equal(want.DescriptionBytesUpToNul(), got.DescriptionBytesUpToNul());
+        }
+
         private static uint Constant(string name)
         {
             switch (name)
             {
-                case "op_schedule_create": return SrSchedulerCodec.OpScheduleCreate;
+                case "op_define_list": return SrSchedulerCodec.OpDefineList;
                 case "op_schedule_list": return SrSchedulerCodec.OpScheduleList;
-                case "op_schedule_update": return SrSchedulerCodec.OpScheduleUpdate;
+                case "op_schedule_action": return SrSchedulerCodec.OpScheduleAction;
+                case "schedule_record_bytes": return (uint)SrSchedulerCodec.ScheduleRecordBytes;
+                case "action_create": return SrSchedulerCodec.ActionCreate;
+                case "action_delete": return SrSchedulerCodec.ActionDelete;
                 case "op_schedule_log": return SrSchedulerCodec.OpScheduleLog;
                 case "op_define_list_result": return SrSchedulerCodec.OpDefineListResult;
                 case "op_schedule_list_result": return SrSchedulerCodec.OpScheduleListResult;

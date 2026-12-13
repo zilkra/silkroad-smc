@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -65,21 +66,6 @@ std::vector<std::string> Positional(const std::vector<std::string> &args) {
     return out;
 }
 
-std::string Hex(const std::vector<uint8_t> &b) {
-    static const char *digits = "0123456789abcdef";
-    std::string s;
-    for (size_t i = 0; i < b.size(); ++i) {
-        if (i) s.push_back(' ');
-        s.push_back(digits[b[i] >> 4]);
-        s.push_back(digits[b[i] & 0xf]);
-    }
-    return s;
-}
-
-std::string Hex(const std::array<uint8_t, kOccurrenceTimeBytes> &b) {
-    return Hex(std::vector<uint8_t>(b.begin(), b.end()));
-}
-
 std::string OpcodeText(uint16_t op) {
     static const char *digits = "0123456789abcdef";
     std::string s = "0x";
@@ -107,13 +93,6 @@ bool PickU64(const std::vector<std::string> &args, size_t i, uint64_t max, const
         }
     }
     out = v;
-    return true;
-}
-
-bool PickU8(const std::vector<std::string> &args, size_t i, const char *usage, uint8_t &out, std::ostream &os) {
-    uint64_t v = 0;
-    if (!PickU64(args, i, 0xff, usage, v, os)) return false;
-    out = static_cast<uint8_t>(v);
     return true;
 }
 
@@ -172,19 +151,6 @@ int RelayFailed(std::ostream &out, bool json, const char *verb, const silkroad::
                 Cat("the GlobalManager could not relay ", OpcodeText(f.opcode), " to body ", f.body_id), 1);
 }
 
-// Prints a raw answer, plain or JSON.
-void PrintRaw(std::ostream &out, bool json, const char *verb, const silkroad::net::Packet &pkt) {
-    if (json) {
-        out << "{\"plugin\":\"sr-scheduler\",\"verb\":\"" << verb << "\",\"ok\":true,\"opcode\":\""
-            << OpcodeText(pkt.opcode) << "\",\"bytes\":" << pkt.body.size() << ",\"body\":\"" << Hex(pkt.body)
-            << "\"}\n";
-    } else {
-        out << "sr-scheduler " << verb << ": " << pkt.body.size() << " byte(s) from " << OpcodeText(pkt.opcode)
-            << "\n";
-        if (!pkt.body.empty()) out << "  body: " << Hex(pkt.body) << "\n";
-    }
-}
-
 // Sends one relayed inner request and returns the answer (or handles the relay failure / the timeout).
 // `sent` is false when the session is closed.
 enum class Wait { kGot, kRelayFailed, kTimeout, kClosed, kBadRequest };
@@ -211,6 +177,28 @@ int HandleFailure(Link &link, std::ostream &out, bool json, const char *verb, Wa
     return 0;
 }
 
+// "2026-12-11 01:06:12" of a shard clock (seconds since 1970, UTC).
+std::string ClockText(uint32_t seconds) {
+    const int64_t days = seconds / 86400;
+    const int64_t rest = seconds % 86400;
+    // civil date from days since 1970-01-01
+    int64_t z = days + 719468;
+    const int64_t era = z / 146097;
+    const int64_t doe = z - era * 146097;
+    const int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    int64_t y = yoe + era * 400;
+    const int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const int64_t mp = (5 * doy + 2) / 153;
+    const int64_t d = doy - (153 * mp + 2) / 5 + 1;
+    const int64_t m = mp + (mp < 10 ? 3 : -9);
+    y += m <= 2;
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d %02d:%02d:%02d", static_cast<int>(y), static_cast<int>(m),
+                  static_cast<int>(d), static_cast<int>(rest / 3600), static_cast<int>(rest % 3600 / 60),
+                  static_cast<int>(rest % 60));
+    return buf;
+}
+
 // 0x8019 -- the schedule-definition list of one shard.
 int PrintDefineList(std::ostream &out, bool json, const char *verb, const silkroad::net::Packet &pkt) {
     DefineListResult res;
@@ -220,7 +208,7 @@ int PrintDefineList(std::ostream &out, bool json, const char *verb, const silkro
     }
     if (json) {
         out << "{\"plugin\":\"sr-scheduler\",\"verb\":\"" << verb << "\",\"ok\":true,\"result\":" << unsigned(res.result)
-            << ",\"count\":" << res.count << ",\"definitions\":[";
+            << ",\"server_time\":" << res.server_time << ",\"definitions\":[";
         for (size_t i = 0; i < res.rows.size(); ++i) {
             if (i) out << ",";
             out << "{\"index\":" << res.rows[i].index << ",\"name\":" << JsonString(res.rows[i].name)
@@ -229,8 +217,8 @@ int PrintDefineList(std::ostream &out, bool json, const char *verb, const silkro
         out << "]}\n";
         return 0;
     }
-    out << "sr-scheduler " << verb << ": " << res.rows.size() << " definition(s), server count " << res.count
-        << "\n";
+    out << "sr-scheduler " << verb << ": " << res.rows.size() << " definition(s), shard time "
+        << ClockText(res.server_time) << " UTC\n";
     for (const DefineRow &row : res.rows) {
         out << "  [" << row.index << "] " << SafeText(row.name);
         if (!row.description.empty()) out << " -- " << SafeText(row.description);
@@ -242,61 +230,77 @@ int PrintDefineList(std::ostream &out, bool json, const char *verb, const silkro
 int RunDefines(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const char *usage = "sr-scheduler defines <body-id> [f1] [define-index] [f3] [f4]   (0x4019 meaning not confirmed: "
-                        "answered by the 0x8019 definition list; sends an unconfirmed 0x4019 to a live shard, so "
-                        "it requires --yes; the four payload fields default to 0 and are not confirmed)";
+    const char *usage = "sr-scheduler defines <body-id>   (reads the schedule definitions of the shard; 0x4019 has no payload)";
     uint16_t body_id = 0;
     if (!PickU16(a, 0, usage, body_id, out)) return 2;
-    ScheduleCreateRequest req;
-    if (a.size() > 1 && !PickU32(a, 1, usage, req.field1, out)) return 2;
-    if (a.size() > 2 && !PickU32(a, 2, usage, req.define_index, out)) return 2;
-    if (a.size() > 3 && !PickU32(a, 3, usage, req.field3, out)) return 2;
-    if (a.size() > 4 && !PickU32(a, 4, usage, req.field4, out)) return 2;
-    if (a.size() > 5) {
-        out << "error: this verb takes at most four payload fields\nusage: " << usage << "\n";
+    if (a.size() > 1) {
+        out << "error: this verb takes only the body id\nusage: " << usage << "\n";
         return 2;
     }
-    if (!json) out << "note: 0x4019's meaning and payload widths are not confirmed\n";
     silkroad::net::Packet answer;
-    const Wait w = SendAndWait(link, body_id, BuildScheduleCreate(req), kOpDefineListResult, answer);
+    const Wait w = SendAndWait(link, body_id, BuildScheduleDefineList(), kOpDefineListResult, answer);
     if (w == Wait::kRelayFailed) return RelayFailed(out, json, "defines", answer);
     if (const int rc = HandleFailure(link, out, json, "defines", w, kOpDefineListResult)) return rc;
     return PrintDefineList(out, json, "defines", answer);
 }
 
-int RunUpdate(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+// Deletes one schedule. The retail console asks for a confirmation first; the console verb needs --yes.
+int RunDelete(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const char *usage = "sr-scheduler update <body-id> <f1-u8> <f2-u32> <schedule-index-u32> <f4-u32>   (0x401b; the "
-                        "field widths are not confirmed)";
+    const char *usage = "sr-scheduler delete <body-id> <define-index-u32> <schedule-index-u32>   (deletes that schedule "
+                        "on the shard; needs --yes)";
     uint16_t body_id = 0;
+    uint32_t define_index = 0, schedule_index = 0;
     if (!PickU16(a, 0, usage, body_id, out)) return 2;
-    ScheduleUpdateRequest req;
-    if (!PickU8(a, 1, usage, req.field1, out)) return 2;
-    if (!PickU32(a, 2, usage, req.field2, out)) return 2;
-    if (!PickU32(a, 3, usage, req.schedule_index, out)) return 2;
-    if (!PickU32(a, 4, usage, req.field4, out)) return 2;
-    if (a.size() > 5) {
-        out << "error: this verb takes exactly four payload fields\nusage: " << usage << "\n";
+    if (!PickU32(a, 1, usage, define_index, out)) return 2;
+    if (!PickU32(a, 2, usage, schedule_index, out)) return 2;
+    if (a.size() > 3) {
+        out << "error: this verb takes three arguments\nusage: " << usage << "\n";
         return 2;
     }
     silkroad::net::Packet answer;
-    const Wait w = SendAndWait(link, body_id, BuildScheduleUpdate(req), kOpActionResult, answer);
-    if (w == Wait::kRelayFailed) return RelayFailed(out, json, "update", answer);
-    if (const int rc = HandleFailure(link, out, json, "update", w, kOpActionResult)) return rc;
-    RawResult raw;
+    const Wait w = SendAndWait(link, body_id, BuildScheduleDelete(define_index, schedule_index), kOpActionResult, answer);
+    if (w == Wait::kRelayFailed) return RelayFailed(out, json, "delete", answer);
+    if (const int rc = HandleFailure(link, out, json, "delete", w, kOpActionResult)) return rc;
+    ActionAnswer res;
     std::string why;
-    if (!ParseActionResult(answer, raw, why)) {
+    if (!ParseActionAnswer(answer, res, why)) {
         return Fail(out, json, nullptr, nullptr, Cat("malformed 0x801b answer: ", why), 1);
     }
-    PrintRaw(out, json, "update", answer);
+    if (res.result != 1) {
+        return Fail(out, json, "sr-scheduler", "delete",
+                    Cat("the shard did not delete schedule ", schedule_index, " (answer result ", unsigned(res.result), ")"), 1);
+    }
+    if (json) {
+        out << "{\"plugin\":\"sr-scheduler\",\"verb\":\"delete\",\"ok\":true,\"define_index\":" << define_index
+            << ",\"schedule_index\":" << schedule_index << "}\n";
+    } else {
+        out << "sr-scheduler delete: schedule " << schedule_index << " of definition " << define_index << " deleted\n";
+    }
     return 0;
+}
+
+const char *TypeName(uint32_t type) {
+    switch (type) {
+    case 1: return "every day";
+    case 2: return "every N days on a day of the month";
+    case 3: return "every week";
+    case 4: return "every N weeks";
+    case 5: return "every month, weekday of a week";
+    case 6: return "every month, day";
+    case 7: return "every N months, weekday of a week";
+    case 8: return "every N months, day";
+    case 9: return "every N minutes, active M minutes";
+    case 10: return "at once";
+    default: return "unknown";
+    }
 }
 
 int RunSchedules(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const char *usage = "sr-scheduler schedules <body-id> <define-index-u32>";
+    const char *usage = "sr-scheduler schedules <body-id> <define-index-u32>   (the index of a row of 'defines')";
     uint16_t body_id = 0;
     uint32_t define_index = 0;
     if (!PickU16(a, 0, usage, body_id, out)) return 2;
@@ -311,11 +315,36 @@ int RunSchedules(Link &link, const std::vector<std::string> &args, std::ostream 
         return Fail(out, json, nullptr, nullptr, Cat("malformed 0x801a answer: ", why), 1);
     }
     if (json) {
-        out << "{\"plugin\":\"sr-scheduler\",\"verb\":\"schedules\",\"ok\":true,\"field1\":" << unsigned(res.field1)
-            << ",\"field2\":" << unsigned(res.field2) << "}\n";
-    } else {
-        out << "sr-scheduler schedules: field1 " << unsigned(res.field1) << ", field2 " << unsigned(res.field2)
-            << "   (only these two values are known)\n";
+        out << "{\"plugin\":\"sr-scheduler\",\"verb\":\"schedules\",\"ok\":true,\"result\":" << unsigned(res.result)
+            << ",\"schedules\":[";
+        for (size_t i = 0; i < res.rows.size(); ++i) {
+            const ScheduleRecord &r = res.rows[i];
+            if (i) out << ",";
+            out << "{\"schedule_index\":" << r.schedule_index << ",\"define_index\":" << r.define_index
+                << ",\"start\":\"" << FormatScheduleTime(r.start) << "\",\"end\":\"" << FormatScheduleTime(r.end)
+                << "\",\"type\":" << r.type << ",\"type_data\":" << r.type_data
+                << ",\"day_of_week\":" << unsigned(r.day_of_week) << ",\"day\":" << unsigned(r.day)
+                << ",\"week\":" << unsigned(r.week) << ",\"month\":" << unsigned(r.month) << ",\"start_time\":\""
+                << unsigned(r.start_hour) << ":" << unsigned(r.start_minute) << ":" << unsigned(r.start_second)
+                << "\",\"duration_seconds\":" << r.duration_seconds << ",\"repeat_minutes\":" << r.repeat_minutes
+                << ",\"active_minutes\":" << r.active_minutes << ",\"param\":" << JsonString(ParamText(r))
+                << ",\"description\":" << JsonString(DescriptionText(r)) << "}";
+        }
+        out << "]}\n";
+        return 0;
+    }
+    out << "sr-scheduler schedules: " << res.rows.size() << " schedule(s) of definition " << define_index << "\n";
+    for (const ScheduleRecord &r : res.rows) {
+        out << "  [" << r.schedule_index << "] type " << r.type << " (" << TypeName(r.type) << ") from "
+            << FormatScheduleTime(r.start) << " to " << FormatScheduleTime(r.end) << ", start "
+            << unsigned(r.start_hour) << ":" << unsigned(r.start_minute) << ":" << unsigned(r.start_second)
+            << ", duration " << r.duration_seconds << " s, type data " << r.type_data << ", weekday "
+            << unsigned(r.day_of_week) << " day " << unsigned(r.day) << " week " << unsigned(r.week) << " month "
+            << unsigned(r.month) << ", repeat " << r.repeat_minutes << " min, active " << r.active_minutes << " min";
+        const std::string param = ParamText(r), desc = DescriptionText(r);
+        if (!param.empty()) out << ", param " << SafeText(param);
+        if (!desc.empty()) out << " -- " << SafeText(desc);
+        out << "\n";
     }
     return 0;
 }
@@ -323,7 +352,7 @@ int RunSchedules(Link &link, const std::vector<std::string> &args, std::ostream 
 int RunLog(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const char *usage = "sr-scheduler log <body-id> <begin \"YYYY..\"> <end>";
+    const char *usage = "sr-scheduler log <body-id> <begin \"YYYY-MM-DD hh:mm:ss\"> <end>";
     uint16_t body_id = 0;
     std::string begin, end;
     if (!PickU16(a, 0, usage, body_id, out)) return 2;
@@ -352,7 +381,7 @@ int RunLog(Link &link, const std::vector<std::string> &args, std::ostream &out) 
                 << ",\"server_body_id\":" << r.server_body_id << ",\"define_name\":" << JsonString(r.define_name)
                 << ",\"schedule_index\":" << r.schedule_index
                 << ",\"occurrence_type\":" << JsonString(r.occurrence_type) << ",\"occurrence_time\":\""
-                << Hex(r.occurrence_time) << "\"}";
+                << FormatScheduleTime(ScheduleTimeFromBytes(r.occurrence_time)) << "\"}";
         }
         out << "]}\n";
     } else {
@@ -361,7 +390,7 @@ int RunLog(Link &link, const std::vector<std::string> &args, std::ostream &out) 
         for (const LogRow &r : res.rows) {
             out << "  log " << r.log_index << " " << SafeText(r.server_type) << " body " << r.server_body_id
                 << " define \"" << SafeText(r.define_name) << "\" schedule " << r.schedule_index << " "
-                << SafeText(r.occurrence_type) << " at " << Hex(r.occurrence_time) << "\n";
+                << SafeText(r.occurrence_type) << " at " << FormatScheduleTime(ScheduleTimeFromBytes(r.occurrence_time)) << "\n";
         }
     }
     return res.result == 1 ? 0 : 1;
@@ -370,10 +399,10 @@ int RunLog(Link &link, const std::vector<std::string> &args, std::ostream &out) 
 }  // namespace
 
 void RegisterSrSchedulerVerbs() {
-    RegisterVerb(Make("defines", true, RunDefines));
+    RegisterVerb(Make("defines", false, RunDefines));
     RegisterVerb(Make("schedules", false, RunSchedules));
+    RegisterVerb(Make("delete", true, RunDelete));
     RegisterVerb(Make("log", false, RunLog));
-    RegisterVerb(Make("update", true, RunUpdate));
 }
 
 }  // namespace sr_scheduler

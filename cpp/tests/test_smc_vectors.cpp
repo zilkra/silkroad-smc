@@ -371,13 +371,19 @@ void UserControlCase(const Case &c) {
             for (size_t i = 0; i < page.rows.size() && i < v.Dec("rows"); ++i) {
                 const std::string r = "r" + std::to_string(i) + "_";
                 const silkroad::smc::user_control::UserRow &row = page.rows[i];
-                v.SameNum((r + "account_u32").c_str(), row.account_id, v.Num(r + "account_u32"));
-                v.SameNum((r + "char_u32").c_str(), row.char_id, v.Num(r + "char_u32"));
+                v.SameNum((r + "client_ip_u32").c_str(), row.client_ip, v.Num(r + "client_ip_u32"));
+                v.SameNum((r + "jid_u32").c_str(), row.jid, v.Num(r + "jid_u32"));
                 v.SameNum((r + "grade_u8").c_str(), row.grade, v.Num(r + "grade_u8"));
-                v.SameBytes((r + "text").c_str(), Bytes(row.text.begin(), row.text.end()), v.Hex(r + "text"));
-                v.SameNum((r + "class_u8").c_str(), row.class_byte, v.Num(r + "class_u8"));
-                v.SameNum((r + "tariff_u16").c_str(), row.tariff, v.Num(r + "tariff_u16"));
-                v.SameBytes((r + "ip").c_str(), Bytes(row.ip.begin(), row.ip.end()), v.Hex(r + "ip"));
+                v.SameBytes((r + "user_id").c_str(), Bytes(row.user_id.begin(), row.user_id.end()), v.Hex(r + "user_id"));
+                v.SameNum((r + "content_u8").c_str(), row.content_id, v.Num(r + "content_u8"));
+                v.SameNum((r + "shard_u16").c_str(), row.shard_id, v.Num(r + "shard_u16"));
+                v.SameBytes((r + "login_time").c_str(), Bytes(row.login_time.begin(), row.login_time.end()), v.Hex(r + "login_time"));
+                if (v.Has(r + "client_ip_text")) {
+                    v.Same((r + "client_ip_text").c_str(), silkroad::smc::user_control::Ipv4Text(row.client_ip), v.Raw(r + "client_ip_text"));
+                }
+                if (v.Has(r + "login_time_text")) {
+                    v.Same((r + "login_time_text").c_str(), silkroad::smc::user_control::LoginTimeText(row), v.Raw(r + "login_time_text"));
+                }
             }
         }
     } else if (kind == "ban_result") {
@@ -541,24 +547,24 @@ void CasCase(const Case &c) {
             op.text = v.Str("text");
             CheckBuilt(v, cs::BuildChatSessionOp(op));
         } else if (m == "chat_log") {
-            CheckBuilt(v, cs::BuildChatLogRequest(v.Num("key_u32"), static_cast<uint16_t>(v.Num("field_u16")),
-                                                  v.Str("account"), v.Str("char")));
+            CheckBuilt(v, cs::BuildChatLogRequest(v.Num("serial_u32"), static_cast<uint16_t>(v.Num("shard_u16")),
+                                                  v.Str("character"), v.Str("conversation")));
         } else if (m == "search") {
             cs::SearchRequest req;
-            req.text1 = v.Str("text1");
-            req.text2 = v.Str("text2");
-            req.flag1 = static_cast<uint8_t>(v.Num("flag1_u8"));
-            req.flag2 = static_cast<uint8_t>(v.Num("flag2_u8"));
-            req.value1 = v.Num("value1_u32");
-            req.value2 = v.Num("value2_u32");
-            req.text3 = v.Str("text3");
-            req.text4 = v.Str("text4");
-            req.text5 = v.Str("text5");
+            req.begin = v.Str("begin");
+            req.end = v.Str("end");
+            req.category = static_cast<uint8_t>(v.Num("category_u8"));
+            req.finish_type = static_cast<uint8_t>(v.Num("finish_type_u8"));
+            req.shard_id = static_cast<uint16_t>(v.Num("shard_u16"));
+            req.serial = v.Num("serial_u32");
+            req.report_user = v.Str("report_user");
+            req.report_char = v.Str("report_char");
+            req.target_char = v.Str("target_char");
             CheckBuilt(v, cs::BuildSearch(req));
         } else if (m == "search_query") {
-            CheckBuilt(v, cs::BuildSearchQuery(static_cast<uint16_t>(v.Num("category_u16")),
-                                               static_cast<uint8_t>(v.Num("flag_u8")), v.Str("str1"), v.Str("str2"),
-                                               v.Str("query")));
+            CheckBuilt(v, cs::BuildSearchQuery(static_cast<uint16_t>(v.Num("shard_u16")),
+                                               static_cast<uint8_t>(v.Num("query_by_u8")), v.Str("query"), v.Str("begin"),
+                                               v.Str("end")));
         } else if (m == "item_action") {
             cs::ItemAction a;
             a.action = static_cast<uint8_t>(v.Num("action_u8"));
@@ -595,15 +601,29 @@ void CasCase(const Case &c) {
             v.Same("has_text", a.has_text ? "1" : "0", v.Raw("has_text"));
             v.SameBytes("text", Bytes(a.text.begin(), a.text.end()), v.Hex("text"));
         }
-    } else if (kind == "item_event") {
-        cs::ItemEvent a;
-        const bool ok = cs::ParseItemEvent(Pkt(v), a, why);
+    } else if (kind == "gm_call_event") {
+        cs::GmCallEvent a;
+        const bool ok = cs::ParseGmCallEvent(Pkt(v), a, why);
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
         if (ok && v.Raw("result") == "ok") {
             v.SameNum("event_u8", a.event, v.Num("event_u8"));
             v.SameNum("gmcall_id_u32", a.gmcall_id, v.Num("gmcall_id_u32"));
             v.Same("has_text", a.has_text ? "1" : "0", v.Raw("has_text"));
             v.SameBytes("text", Bytes(a.text.begin(), a.text.end()), v.Hex("text"));
+        }
+    } else if (kind == "item_update") {
+        cs::ItemUpdate a;
+        const bool ok = cs::ParseItemUpdate(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("code_u8", a.code, v.Num("code_u8"));
+            v.SameNum("flag_u8", a.flag, v.Num("flag_u8"));
+            v.Same("failed", a.failed ? "1" : "0", v.Raw("failed"));
+            v.SameNum("cas_index_u32", a.cas_index, v.Num("cas_index_u32"));
+            v.SameNum("category_u8", a.category, v.Num("category_u8"));
+            v.Same("text1", a.text1, v.Str("text1"));
+            v.Same("text2", a.text2, v.Str("text2"));
+            v.SameBytes("row", a.row, v.Hex("row"));
         }
     } else if (kind == "raw_result") {
         const std::string m = v.Raw("message");
@@ -614,7 +634,6 @@ void CasCase(const Case &c) {
         else if (m == "chat_log") ok = cs::ParseChatLogResult(Pkt(v), a, why);
         else if (m == "search") ok = cs::ParseSearchResult(Pkt(v), a, why);
         else if (m == "query_search") ok = cs::ParseQuerySearchResult(Pkt(v), a, why);
-        else if (m == "item_list") ok = cs::ParseItemList(Pkt(v), a, why);
         else if (m == "char_lookup") ok = cs::ParseCharLookup(Pkt(v), a, why);
         else if (m == "char_lookup_flagged") ok = cs::ParseCharLookupFlagged(Pkt(v), a, why);
         else { Fail(v.Where(), "unknown message '" + m + "'"); return; }
@@ -1773,25 +1792,87 @@ void SrStatisticsCase(const Case &c) {
     }
 }
 
+// "Y-M-D h:m:s" (no zero padding) of a vector field -> a ScheduleTime with zero reserved bytes.
+silkroad::smc::sr_scheduler::ScheduleTime SchedTime(const View &v, const std::string &key) {
+    silkroad::smc::sr_scheduler::ScheduleTime t;
+    unsigned y = 0, mo = 0, d = 0, h = 0, mi = 0, se = 0;
+    if (std::sscanf(v.Raw(key).c_str(), "%u-%u-%u %u:%u:%u", &y, &mo, &d, &h, &mi, &se) != 6) {
+        Fail(v.Where(), "'" + key + "' is not Y-M-D h:m:s");
+        return t;
+    }
+    t.year = static_cast<uint16_t>(y);
+    t.month = static_cast<uint16_t>(mo);
+    t.day = static_cast<uint16_t>(d);
+    t.hour = static_cast<uint16_t>(h);
+    t.minute = static_cast<uint16_t>(mi);
+    t.second = static_cast<uint16_t>(se);
+    return t;
+}
+
+// The record described by the fields with the given prefix (see the header of sr_scheduler.txt).
+silkroad::smc::sr_scheduler::ScheduleRecord SchedRecord(const View &v, const std::string &p) {
+    namespace ss = silkroad::smc::sr_scheduler;
+    ss::ScheduleRecord r;
+    r.schedule_index = v.Num(p + "schedule_index_u32");
+    r.define_index = v.Num(p + "define_index_u32");
+    r.start = SchedTime(v, p + "start");
+    r.end = SchedTime(v, p + "end");
+    r.type = v.Num(p + "type_u32");
+    r.type_data = v.Num(p + "type_data_u32");
+    r.day_of_week = static_cast<uint8_t>(v.Num(p + "day_of_week_u8"));
+    r.day = static_cast<uint8_t>(v.Num(p + "day_u8"));
+    r.week = static_cast<uint8_t>(v.Num(p + "week_u8"));
+    r.month = static_cast<uint8_t>(v.Num(p + "month_u8"));
+    r.start_hour = static_cast<uint8_t>(v.Num(p + "start_hour_u8"));
+    r.start_minute = static_cast<uint8_t>(v.Num(p + "start_minute_u8"));
+    r.start_second = static_cast<uint8_t>(v.Num(p + "start_second_u8"));
+    r.duration_seconds = v.Num(p + "duration_u32");
+    r.repeat_minutes = v.Num(p + "repeat_u32");
+    r.active_minutes = v.Num(p + "active_u32");
+    ss::SetParamText(r, v.Str(p + "param"));
+    ss::SetDescriptionText(r, v.Str(p + "description"));
+    return r;
+}
+
+// Compares a decoded record with the fields of the case, field by field.
+void SameSchedRecord(const View &v, const std::string &p, const silkroad::smc::sr_scheduler::ScheduleRecord &got) {
+    namespace ss = silkroad::smc::sr_scheduler;
+    const ss::ScheduleRecord want = SchedRecord(v, p);
+    const auto t = [&](const char *what, const ss::ScheduleTime &g, const ss::ScheduleTime &w) {
+        v.Same((p + what).c_str(), ss::FormatScheduleTime(g), ss::FormatScheduleTime(w));
+        v.SameNum((p + what + std::string("_reserved")).c_str(), g.reserved, 0);
+    };
+    v.SameNum((p + "schedule_index").c_str(), got.schedule_index, want.schedule_index);
+    v.SameNum((p + "define_index").c_str(), got.define_index, want.define_index);
+    t("start", got.start, want.start);
+    t("end", got.end, want.end);
+    v.SameNum((p + "type").c_str(), got.type, want.type);
+    v.SameNum((p + "type_data").c_str(), got.type_data, want.type_data);
+    v.SameNum((p + "day_of_week").c_str(), got.day_of_week, want.day_of_week);
+    v.SameNum((p + "day").c_str(), got.day, want.day);
+    v.SameNum((p + "week").c_str(), got.week, want.week);
+    v.SameNum((p + "month").c_str(), got.month, want.month);
+    v.SameNum((p + "start_hour").c_str(), got.start_hour, want.start_hour);
+    v.SameNum((p + "start_minute").c_str(), got.start_minute, want.start_minute);
+    v.SameNum((p + "start_second").c_str(), got.start_second, want.start_second);
+    v.SameNum((p + "duration").c_str(), got.duration_seconds, want.duration_seconds);
+    v.SameNum((p + "repeat").c_str(), got.repeat_minutes, want.repeat_minutes);
+    v.SameNum((p + "active").c_str(), got.active_minutes, want.active_minutes);
+    v.Same((p + "param").c_str(), ss::ParamText(got), ss::ParamText(want));
+    v.Same((p + "description").c_str(), ss::DescriptionText(got), ss::DescriptionText(want));
+}
+
 // SR_Scheduler: the four inner requests, the four answers, the per-kind record layouts and the relay failure.
 void SrSchedulerCase(const Case &c) {
     const View v(c);
     const std::string kind = v.Raw("kind");
     std::string why;
-    if (kind == "create") {
-        silkroad::smc::sr_scheduler::ScheduleCreateRequest r;
-        r.field1 = v.Num("field1_u32");
-        r.define_index = v.Num("define_index_u32");
-        r.field3 = v.Num("field3_u32");
-        r.field4 = v.Num("field4_u32");
-        CheckBuilt(v, silkroad::smc::sr_scheduler::BuildScheduleCreate(r));
-    } else if (kind == "update") {
-        silkroad::smc::sr_scheduler::ScheduleUpdateRequest r;
-        r.field1 = static_cast<uint8_t>(v.Num("field1_u8"));
-        r.field2 = v.Num("field2_u32");
-        r.schedule_index = v.Num("schedule_index_u32");
-        r.field4 = v.Num("field4_u32");
-        CheckBuilt(v, silkroad::smc::sr_scheduler::BuildScheduleUpdate(r));
+    if (kind == "define_list_request") {
+        CheckBuilt(v, silkroad::smc::sr_scheduler::BuildScheduleDefineList());
+    } else if (kind == "create") {
+        CheckBuilt(v, silkroad::smc::sr_scheduler::BuildScheduleCreate(v.Num("argument_define_index_u32"), SchedRecord(v, "")));
+    } else if (kind == "delete") {
+        CheckBuilt(v, silkroad::smc::sr_scheduler::BuildScheduleDelete(v.Num("define_index_u32"), v.Num("schedule_index_u32")));
     } else if (kind == "list") {
         CheckBuilt(v, silkroad::smc::sr_scheduler::BuildScheduleList(v.Num("define_index_u32")));
     } else if (kind == "log_request") {
@@ -1802,7 +1883,7 @@ void SrSchedulerCase(const Case &c) {
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
         if (ok && v.Raw("result") == "ok") {
             v.SameNum("result_u8", r.result, v.Num("result_u8"));
-            v.SameNum("count_u32", r.count, v.Num("count_u32"));
+            v.SameNum("server_time_u32", r.server_time, v.Num("server_time_u32"));
             v.SameNum("rows", static_cast<unsigned>(r.rows.size()), v.Dec("rows"));
             for (size_t i = 0; i < r.rows.size() && i < v.Dec("rows"); ++i) {
                 const std::string p = "r" + std::to_string(i) + "_";
@@ -1817,8 +1898,22 @@ void SrSchedulerCase(const Case &c) {
         const bool ok = silkroad::smc::sr_scheduler::ParseScheduleList(Pkt(v), r, why);
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
         if (ok && v.Raw("result") == "ok") {
-            v.SameNum("field1_u8", r.field1, v.Num("field1_u8"));
-            v.SameNum("field2_u8", r.field2, v.Num("field2_u8"));
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("rows", static_cast<unsigned>(r.rows.size()), v.Dec("rows"));
+            for (size_t i = 0; i < r.rows.size() && i < v.Dec("rows"); ++i) {
+                SameSchedRecord(v, "r" + std::to_string(i) + "_", r.rows[i]);
+            }
+        }
+    } else if (kind == "action_answer") {
+        silkroad::smc::sr_scheduler::ActionAnswer r;
+        const bool ok = silkroad::smc::sr_scheduler::ParseActionAnswer(Pkt(v), r, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("result_u8", r.result, v.Num("result_u8"));
+            v.SameNum("action_u8", r.action, v.Num("action_u8"));
+            v.SameNum("define_index_u32", r.define_index, v.Num("define_index_u32"));
+            v.SameNum("schedule_index_u32", r.schedule_index, v.Num("schedule_index_u32"));
+            SameSchedRecord(v, "rec_", r.record);
         }
     } else if (kind == "action_result") {
         silkroad::smc::sr_scheduler::RawResult r;
@@ -1846,6 +1941,12 @@ void SrSchedulerCase(const Case &c) {
                             v.Hex(p + "occurrence_type"));
                 v.SameBytes((p + "occurrence_time").c_str(), Bytes(row.occurrence_time.begin(), row.occurrence_time.end()),
                             v.Hex(p + "occurrence_time"));
+                if (v.Has(p + "occurrence_text")) {
+                    v.Same((p + "occurrence_text").c_str(),
+                           silkroad::smc::sr_scheduler::FormatScheduleTime(
+                               silkroad::smc::sr_scheduler::ScheduleTimeFromBytes(row.occurrence_time)),
+                           v.Raw(p + "occurrence_text"));
+                }
             }
         }
     } else if (kind == "relay_error") {
@@ -1859,9 +1960,12 @@ void SrSchedulerCase(const Case &c) {
     } else if (kind == "constant") {
         const std::string name = v.Raw("name");
         unsigned value = 0;
-        if (name == "op_schedule_create") value = silkroad::smc::sr_scheduler::kOpScheduleCreate;
+        if (name == "op_define_list") value = silkroad::smc::sr_scheduler::kOpDefineList;
         else if (name == "op_schedule_list") value = silkroad::smc::sr_scheduler::kOpScheduleList;
-        else if (name == "op_schedule_update") value = silkroad::smc::sr_scheduler::kOpScheduleUpdate;
+        else if (name == "op_schedule_action") value = silkroad::smc::sr_scheduler::kOpScheduleAction;
+        else if (name == "schedule_record_bytes") value = static_cast<unsigned>(silkroad::smc::sr_scheduler::kScheduleRecordBytes);
+        else if (name == "action_create") value = silkroad::smc::sr_scheduler::kActionCreate;
+        else if (name == "action_delete") value = silkroad::smc::sr_scheduler::kActionDelete;
         else if (name == "op_schedule_log") value = silkroad::smc::sr_scheduler::kOpScheduleLog;
         else if (name == "op_define_list_result") value = silkroad::smc::sr_scheduler::kOpDefineListResult;
         else if (name == "op_schedule_list_result") value = silkroad::smc::sr_scheduler::kOpScheduleListResult;

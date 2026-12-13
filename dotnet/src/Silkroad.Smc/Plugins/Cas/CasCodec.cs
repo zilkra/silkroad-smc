@@ -51,11 +51,11 @@ namespace Silkroad.Smc.Plugins.Cas
         /// <summary>The flagged character lookup answer.</summary>
         public const ushort OpCharLookupFlaggedResult = 0x800a;
 
-        /// <summary>The item event push.</summary>
-        public const ushort OpItemEvent = 0x3415;
+        /// <summary>The item update push, the answer or broadcast of the 0x3414 item action (CAS.dll FUN_1000D260).</summary>
+        public const ushort OpItemUpdate = 0x3415;
 
-        /// <summary>The item list answer.</summary>
-        public const ushort OpItemList = 0x3417;
+        /// <summary>The GM-call chat session event push (CAS.dll FUN_10005F00).</summary>
+        public const ushort OpGmCallEvent = 0x3417;
 
         /// <summary>The relay failure answer.</summary>
         public const ushort OpRelayError = 0xb203;
@@ -86,6 +86,12 @@ namespace Silkroad.Smc.Plugins.Cas
 
         /// <summary>The longest chat line the console's edit accepts, in bytes.</summary>
         public const int MaxChatChars = 100;
+
+        /// <summary>The longest query string the console accepts in the 0x741B search, in bytes.</summary>
+        public const int MaxQueryChars = 20;
+
+        /// <summary>The longest conversation text of the 0x7418 upload, in bytes (the console stops adding lines at 0xFA0).</summary>
+        public const int MaxChatLogBytes = 4000;
 
         /// <summary>The tail string count of the three-string item action shape.</summary>
         public const int ItemThreeStringShape = 3;
@@ -164,33 +170,35 @@ namespace Silkroad.Smc.Plugins.Cas
         }
 
         /// <summary>
-        /// The chat log request: <c>[u32 key][u16 field][u16 len]account[u16 len]char</c>. It is an inner message;
-        /// retail sends it as 0x600D framing, so the caller sends it with <see cref="SmcSession.RequestMassiveAsync"/>.
-        /// The server puts the account and character names into a database command, so a caller that sends them from
-        /// another person must refuse a <c>'</c> in them. Text outside ASCII needs <paramref name="encoding"/>.
+        /// The chat log upload: <c>[u32 serial][u16 shard id][u16 len]character name[u16 len]conversation</c> (CAS.dll FUN_10005680).
+        /// The console sends it when it closes a chat session: serial and shard id come from the session, the conversation is the
+        /// chat lines joined, at most 4000 bytes. There is no account string. It WRITES on the server. It is an inner message;
+        /// retail sends it as 0x600D framing, so the caller sends it with <see cref="SmcSession.RequestMassiveAsync"/>. A conversation
+        /// over 4000 bytes gives an empty packet. Text outside ASCII needs <paramref name="encoding"/>.
         /// </summary>
-        public static Packet BuildChatLogRequest(uint key, ushort field, string account, string charName, Encoding? encoding = null)
+        public static Packet BuildChatLogRequest(uint serial, ushort shardId, string characterName, string conversation, Encoding? encoding = null)
         {
-            if (account == null)
+            if (characterName == null)
             {
-                throw new ArgumentNullException(nameof(account));
+                throw new ArgumentNullException(nameof(characterName));
             }
-            if (charName == null)
+            if (conversation == null)
             {
-                throw new ArgumentNullException(nameof(charName));
+                throw new ArgumentNullException(nameof(conversation));
             }
-            return BuildChatLogRequest(
-                key,
-                field,
-                WireText.Encode(account, encoding, nameof(account)),
-                WireText.Encode(charName, encoding, nameof(charName)));
+            return BuildChatLogRequest(serial, shardId, WireText.Encode(characterName, encoding, nameof(characterName)),
+                WireText.Encode(conversation, encoding, nameof(conversation)));
         }
 
-        /// <summary>The chat log request with the account and character names as raw bytes.</summary>
-        public static Packet BuildChatLogRequest(uint key, ushort field, ReadOnlySpan<byte> account, ReadOnlySpan<byte> charName)
+        /// <summary>The chat log upload with the character name and the conversation as raw bytes.</summary>
+        public static Packet BuildChatLogRequest(uint serial, ushort shardId, ReadOnlySpan<byte> characterName, ReadOnlySpan<byte> conversation)
         {
-            BodyWriter writer = new BodyWriter().U32(key).U16(field);
-            if (!TryString(writer, account) || !TryString(writer, charName))
+            if (conversation.Length > MaxChatLogBytes)
+            {
+                return new Packet();
+            }
+            BodyWriter writer = new BodyWriter().U32(serial).U16(shardId);
+            if (!TryString(writer, characterName) || !TryString(writer, conversation))
             {
                 return new Packet();
             }
@@ -198,10 +206,10 @@ namespace Silkroad.Smc.Plugins.Cas
         }
 
         /// <summary>
-        /// The search request: five <c>[u16 len]</c> strings, with <c>[u8][u8][u32][u32]</c> between the second and the
-        /// third. Which dialog field feeds which string slot, and the meaning of the two flags, are not confirmed
-        /// against a server. The server puts the strings into a database command, so a caller that sends text from
-        /// another person must refuse a <c>'</c> in it.
+        /// The search request (CAS.dll FUN_10010700): <c>[str begin][str end][u8 category][u8 finish type][u16 shard id][u32 serial]
+        /// [str report user][str report char][str target char]</c>. The dates are written like the console does,
+        /// <c>%d-%d-%d %02d:%02d:%02d</c> (month and day not zero padded). 0xFF, 0xFF, 0xFFFF are "any". The server puts the
+        /// strings into a database command, so a caller that sends text from another person must refuse a <c>'</c> in it.
         /// </summary>
         public static Packet BuildSearch(SearchRequest request)
         {
@@ -210,12 +218,12 @@ namespace Silkroad.Smc.Plugins.Cas
                 throw new ArgumentNullException(nameof(request));
             }
             BodyWriter writer = new BodyWriter();
-            if (!TryString(writer, request.Text1) || !TryString(writer, request.Text2))
+            if (!TryString(writer, request.Begin) || !TryString(writer, request.End))
             {
                 return new Packet();
             }
-            writer.U8(request.Flag1).U8(request.Flag2).U32(request.Value1).U32(request.Value2);
-            if (!TryString(writer, request.Text3) || !TryString(writer, request.Text4) || !TryString(writer, request.Text5))
+            writer.U8(request.Category).U8(request.FinishType).U16(request.ShardId).U32(request.Serial);
+            if (!TryString(writer, request.ReportUser) || !TryString(writer, request.ReportChar) || !TryString(writer, request.TargetChar))
             {
                 return new Packet();
             }
@@ -223,38 +231,34 @@ namespace Silkroad.Smc.Plugins.Cas
         }
 
         /// <summary>
-        /// The free-text search: <c>[u16 category][u8 flag][u16 len]str1, str2, query</c>. The meaning of the category
-        /// and the flag is not confirmed against a server. The server puts the strings into a database command, so a
-        /// caller that sends text from another person must refuse a <c>'</c> in it. Text outside ASCII needs
+        /// The query search (CAS.dll FUN_10007F10): <c>[u16 shard id][u8 query by][str query][str begin][str end]</c>. The query is at most
+        /// 20 bytes in the console; the dates are written like in <see cref="BuildSearch"/>. The server puts the strings into a database
+        /// command, so a caller that sends text from another person must refuse a <c>'</c> in it. Text outside ASCII needs
         /// <paramref name="encoding"/>.
         /// </summary>
-        public static Packet BuildSearchQuery(ushort category, byte flag, string str1, string str2, string query, Encoding? encoding = null)
+        public static Packet BuildSearchQuery(ushort shardId, byte queryBy, string query, string begin, string end, Encoding? encoding = null)
         {
-            if (str1 == null)
-            {
-                throw new ArgumentNullException(nameof(str1));
-            }
-            if (str2 == null)
-            {
-                throw new ArgumentNullException(nameof(str2));
-            }
             if (query == null)
             {
                 throw new ArgumentNullException(nameof(query));
             }
-            return BuildSearchQuery(
-                category,
-                flag,
-                WireText.Encode(str1, encoding, nameof(str1)),
-                WireText.Encode(str2, encoding, nameof(str2)),
-                WireText.Encode(query, encoding, nameof(query)));
+            if (begin == null)
+            {
+                throw new ArgumentNullException(nameof(begin));
+            }
+            if (end == null)
+            {
+                throw new ArgumentNullException(nameof(end));
+            }
+            return BuildSearchQuery(shardId, queryBy, WireText.Encode(query, encoding, nameof(query)),
+                WireText.Encode(begin, encoding, nameof(begin)), WireText.Encode(end, encoding, nameof(end)));
         }
 
-        /// <summary>The free-text search with the three strings as raw bytes.</summary>
-        public static Packet BuildSearchQuery(ushort category, byte flag, ReadOnlySpan<byte> str1, ReadOnlySpan<byte> str2, ReadOnlySpan<byte> query)
+        /// <summary>The query search with the three strings as raw bytes.</summary>
+        public static Packet BuildSearchQuery(ushort shardId, byte queryBy, ReadOnlySpan<byte> query, ReadOnlySpan<byte> begin, ReadOnlySpan<byte> end)
         {
-            BodyWriter writer = new BodyWriter().U16(category).U8(flag);
-            if (!TryString(writer, str1) || !TryString(writer, str2) || !TryString(writer, query))
+            BodyWriter writer = new BodyWriter().U16(shardId).U8(queryBy);
+            if (!TryString(writer, query) || !TryString(writer, begin) || !TryString(writer, end))
             {
                 return new Packet();
             }
@@ -434,18 +438,18 @@ namespace Silkroad.Smc.Plugins.Cas
         }
 
         /// <summary>
-        /// Reads the item event push: <c>[u8 event][u32 gmcall id]</c> and, for event 3 only, a <c>[u16 len]</c> text
-        /// whose over-long length is clamped to the bytes left. Event 0 is accepted, 1 denied, 2 closed by the user
+        /// Reads the GM-call event push 0x3417 (CAS.dll FUN_10005F00): <c>[u8 event][u32 gmcall id]</c> and, for event 3 only, a
+        /// <c>[u16 len]</c> text whose over-long length is clamped to the bytes left. Event 0 is accepted, 1 denied, 2 closed by the user
         /// and 3 opens the chat window. Trailing bytes are ignored.
         /// </summary>
-        public static bool TryParseItemEvent(Packet packet, [NotNullWhen(true)] out ItemEvent? result, [NotNullWhen(false)] out string? error)
+        public static bool TryParseGmCallEvent(Packet packet, [NotNullWhen(true)] out GmCallEvent? result, [NotNullWhen(false)] out string? error)
         {
             if (packet == null)
             {
                 throw new ArgumentNullException(nameof(packet));
             }
             result = null;
-            if (packet.Opcode != OpItemEvent)
+            if (packet.Opcode != OpGmCallEvent)
             {
                 error = "wrong opcode";
                 return false;
@@ -453,7 +457,7 @@ namespace Silkroad.Smc.Plugins.Cas
             BodyReader reader = new BodyReader(packet.Body);
             if (!reader.TryU8(out byte eventId) || !reader.TryU32(out uint gmcallId))
             {
-                error = "truncated 0x3415 body";
+                error = "truncated 0x3417 body";
                 return false;
             }
             bool hasText = false;
@@ -462,12 +466,85 @@ namespace Silkroad.Smc.Plugins.Cas
             {
                 if (!TryClampedString(reader, out text))
                 {
-                    error = "0x3415 event 3 has no readable [u16 len] chat text";
+                    error = "0x3417 event 3 has no readable [u16 len] chat text";
                     return false;
                 }
                 hasText = true;
             }
-            result = new ItemEvent(eventId, gmcallId, hasText, text);
+            result = new GmCallEvent(eventId, gmcallId, hasText, text);
+            error = null;
+            return true;
+        }
+
+        /// <summary>
+        /// Reads the item update push 0x3415, the answer or broadcast of the item action (CAS.dll FUN_1000D260): <c>[u8 code][u8 flag]</c>.
+        /// Flag 2 is a failure and nothing more is read. Otherwise by code: 0 a new item, the rest of the body is the item row;
+        /// 1 <c>[u32 cas index][u8 category]</c>; 2, 3, 4 <c>[u32 cas index][str][str]</c>; 5 <c>[u32 cas index]</c>; another code reads nothing more.
+        /// Trailing bytes are ignored.
+        /// </summary>
+        public static bool TryParseItemUpdate(Packet packet, [NotNullWhen(true)] out ItemUpdate? result, [NotNullWhen(false)] out string? error)
+        {
+            if (packet == null)
+            {
+                throw new ArgumentNullException(nameof(packet));
+            }
+            result = null;
+            if (packet.Opcode != OpItemUpdate)
+            {
+                error = "wrong opcode";
+                return false;
+            }
+            BodyReader reader = new BodyReader(packet.Body);
+            if (!reader.TryU8(out byte code) || !reader.TryU8(out byte flag))
+            {
+                error = "truncated 0x3415 body (code, flag)";
+                return false;
+            }
+            uint casIndex = 0;
+            byte category = 0;
+            byte[] text1 = Array.Empty<byte>();
+            byte[] text2 = Array.Empty<byte>();
+            byte[] row = Array.Empty<byte>();
+            if (flag != 2)
+            {
+                switch (code)
+                {
+                    case 0:
+                        reader.TryBytes(reader.Remaining, out row);
+                        if (row.Length == 0)
+                        {
+                            error = "0x3415 code 0 has no item row";
+                            return false;
+                        }
+                        break;
+                    case 1:
+                        if (!reader.TryU32(out casIndex) || !reader.TryU8(out category))
+                        {
+                            error = "truncated 0x3415 code 1 body (cas index, category)";
+                            return false;
+                        }
+                        break;
+                    case 2:
+                    case 3:
+                    case 4:
+                        if (!reader.TryU32(out casIndex) || !reader.TryString(out text1) || !reader.TryString(out text2))
+                        {
+                            error = "truncated 0x3415 body (cas index, two strings)";
+                            return false;
+                        }
+                        break;
+                    case 5:
+                        if (!reader.TryU32(out casIndex))
+                        {
+                            error = "truncated 0x3415 code 5 body (cas index)";
+                            return false;
+                        }
+                        break;
+                    default:
+                        break;
+                }
+            }
+            result = new ItemUpdate(code, flag, casIndex, category, text1, text2, row);
             error = null;
             return true;
         }
@@ -491,10 +568,6 @@ namespace Silkroad.Smc.Plugins.Cas
         /// <summary>Reads the free-text search answer; the body is kept verbatim and any length is accepted.</summary>
         public static bool TryParseQuerySearchResult(Packet packet, [NotNullWhen(true)] out RawResult? result, [NotNullWhen(false)] out string? error) =>
             TryParseRaw(packet, OpQuerySearchResult, out result, out error);
-
-        /// <summary>Reads the item list answer; the body is kept verbatim and any length is accepted.</summary>
-        public static bool TryParseItemList(Packet packet, [NotNullWhen(true)] out RawResult? result, [NotNullWhen(false)] out string? error) =>
-            TryParseRaw(packet, OpItemList, out result, out error);
 
         /// <summary>Reads the character lookup answer; the body is kept verbatim and any length is accepted.</summary>
         public static bool TryParseCharLookup(Packet packet, [NotNullWhen(true)] out RawResult? result, [NotNullWhen(false)] out string? error) =>

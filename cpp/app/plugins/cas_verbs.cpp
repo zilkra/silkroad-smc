@@ -166,6 +166,40 @@ std::string EventText(uint8_t event) {
     }
 }
 
+// The name the console gives an item update code ("Failed To Update [%s]", CAS.dll FUN_1000d260).
+const char *UpdateName(uint8_t code) {
+    switch (code) {
+    case 0: return "Add Item";
+    case 1: return "Category";
+    case 2: return "Take Charge";
+    case 3: return "Drop Charge";
+    case 4: return "Unable";
+    case 5: return "Processed";
+    default: return "unknown";
+    }
+}
+
+void PrintItemUpdate(std::ostream &out, bool json, const char *verb, const ItemUpdate &u) {
+    if (json) {
+        out << "{\"plugin\":\"cas\",\"verb\":\"" << verb << "\",\"ok\":" << (u.failed ? "false" : "true") << ",\"code\":"
+            << unsigned(u.code) << ",\"update\":\"" << UpdateName(u.code) << "\",\"flag\":" << unsigned(u.flag);
+        if (!u.failed && u.code >= 1 && u.code <= 5) out << ",\"cas_index\":" << u.cas_index;
+        if (!u.failed && u.code == 1) out << ",\"category\":" << unsigned(u.category);
+        if (!u.failed && u.code >= 2 && u.code <= 4) {
+            out << ",\"text1\":" << JsonString(u.text1) << ",\"text2\":" << JsonString(u.text2);
+        }
+        if (!u.failed && u.code == 0) out << ",\"row\":\"" << Hex(u.row) << "\"";
+        out << "}\n";
+        return;
+    }
+    out << "cas " << verb << ": " << UpdateName(u.code) << (u.failed ? " FAILED" : "");
+    if (!u.failed && u.code >= 1 && u.code <= 5) out << " CAS item " << u.cas_index;
+    if (!u.failed && u.code == 1) out << " category " << unsigned(u.category);
+    if (!u.failed && u.code >= 2 && u.code <= 4) out << " \"" << SafeText(u.text1) << "\" \"" << SafeText(u.text2) << "\"";
+    if (!u.failed && u.code == 0) out << " (" << u.row.size() << " byte(s) of item row)";
+    out << "\n";
+}
+
 std::string OperationText(uint8_t op) {
     switch (op) {
     case 0: return "invite";
@@ -220,7 +254,10 @@ int RunRelayVerb(Link &link, const std::vector<std::string> &args, std::ostream 
                  uint16_t want_result) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const std::string usage = std::string("cas ") + verb + " <body-id> ...";
+    const std::string usage = std::string(verb) == "char"
+        ? "cas char <body-id> <character-name>"
+        : "cas char-flag <body-id> <flag-u8: 1 lookup for a CAS item, 2 lookup to invite the player> <character-name>   "
+          "(the console sends only 1 and 2; the answer's last u32 is the character id, 0xffffffff = not found or offline)";
     uint16_t body_id = 0;
     if (!PickU16(a, 0, usage.c_str(), body_id, out)) return 2;
     silkroad::net::Packet inner;
@@ -248,47 +285,27 @@ int RunRelayVerb(Link &link, const std::vector<std::string> &args, std::ostream 
     return 0;
 }
 
-int RunChatLog(Link &link, const std::vector<std::string> &args, std::ostream &out) {
-    const bool json = HasFlag(args, "--json");
-    const std::vector<std::string> a = Positional(args);
-    const char *usage = "cas chat-log <key-u32> <field-u16> <account> <character>";
-    uint32_t key = 0;
-    uint16_t field = 0;
-    std::string account, character;
-    if (!PickU32(a, 0, usage, key, out)) return 2;
-    if (!PickU16(a, 1, usage, field, out)) return 2;
-    if (!PickText(a, 2, kMaxAccountChars, "account", usage, account, out)) return 2;
-    if (!PickText(a, 3, kMaxNameChars, "character name", usage, character, out)) return 2;
-    const silkroad::net::Packet req = BuildChatLogRequest(key, field, account, character);
-    if (req.opcode == 0) {
-        return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 2);
-    }
-    if (!SendMassive(link, req)) {
-        out << (MassiveFrames(req).empty() ? "error: request too large to send\n" : "error: the session is closed\n");
-        return 1;
-    }
-    const auto answer = WaitFor(link, {kOpChatLogResult}, kAnswerTimeoutMs);
-    if (!answer->got) return NoAnswer(link, out, json, "chat-log", kOpChatLogResult);
-    PrintRaw(out, json, "chat-log", answer->pkt);
-    return 0;
-}
-
 int RunSearch(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
     const char *usage =
-        "cas search <text1> <text2> <flag1-u8> <flag2-u8> <value1-u32> <value2-u32> [text3] [text4] [text5]"
-        " (the five string slots of 0x7419; their meanings are not confirmed)";
+        "cas search <begin> <end> <category-u8> <finish-type-u8> <shard-u16> <serial-u32> [report-user] [report-char] [target-char]"
+        "   (begin and end as 'Y-M-D h:m:s' without zero padding of month and day, e.g. '2026-1-2 03:04:05'; "
+        "255 / 255 / 65535 / 0 = any category, finish type, shard, serial)";
     SearchRequest req;
-    if (!PickText(a, 0, 0xffff, "text1", usage, req.text1, out)) return 2;
-    if (!PickText(a, 1, 0xffff, "text2", usage, req.text2, out)) return 2;
-    if (!PickU8(a, 2, usage, req.flag1, out)) return 2;
-    if (!PickU8(a, 3, usage, req.flag2, out)) return 2;
-    if (!PickU32(a, 4, usage, req.value1, out)) return 2;
-    if (!PickU32(a, 5, usage, req.value2, out)) return 2;
-    if (a.size() > 6 && !PickText(a, 6, 0xffff, "text3", usage, req.text3, out)) return 2;
-    if (a.size() > 7 && !PickText(a, 7, 0xffff, "text4", usage, req.text4, out)) return 2;
-    if (a.size() > 8 && !PickText(a, 8, 0xffff, "text5", usage, req.text5, out)) return 2;
+    if (!PickText(a, 0, 0xffff, "begin", usage, req.begin, out)) return 2;
+    if (!PickText(a, 1, 0xffff, "end", usage, req.end, out)) return 2;
+    if (!PickU8(a, 2, usage, req.category, out)) return 2;
+    if (!PickU8(a, 3, usage, req.finish_type, out)) return 2;
+    if (!PickU16(a, 4, usage, req.shard_id, out)) return 2;
+    if (!PickU32(a, 5, usage, req.serial, out)) return 2;
+    if (a.size() > 6 && !PickText(a, 6, kMaxAccountChars, "report user", usage, req.report_user, out)) return 2;
+    if (a.size() > 7 && !PickText(a, 7, kMaxNameChars, "report character", usage, req.report_char, out)) return 2;
+    if (a.size() > 8 && !PickText(a, 8, kMaxNameChars, "target character", usage, req.target_char, out)) return 2;
+    if (a.size() > 9) {
+        out << "error: too many arguments\nusage: " << usage << "\n";
+        return 2;
+    }
     const silkroad::net::Packet pkt = BuildSearch(req);
     if (pkt.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 2);
@@ -305,16 +322,18 @@ int RunSearch(Link &link, const std::vector<std::string> &args, std::ostream &ou
 int RunQuery(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const char *usage = "cas query <category-u16> <flag-u8> <string1> <string2> <query>";
-    uint16_t category = 0;
-    uint8_t flag = 0;
-    std::string s1, s2, query;
-    if (!PickU16(a, 0, usage, category, out)) return 2;
-    if (!PickU8(a, 1, usage, flag, out)) return 2;
-    if (!PickText(a, 2, 0xffff, "string1", usage, s1, out)) return 2;
-    if (!PickText(a, 3, 0xffff, "string2", usage, s2, out)) return 2;
-    if (!PickText(a, 4, 0xffff, "query", usage, query, out)) return 2;
-    const silkroad::net::Packet pkt = BuildSearchQuery(category, flag, s1, s2, query);
+    const char *usage =
+        "cas query <shard-u16> <query-by-u8> <query> <begin> <end>   (query at most 20 bytes; begin and end as "
+        "'Y-M-D h:m:s' without zero padding of month and day, e.g. '2026-1-2 03:04:05')";
+    uint16_t shard = 0;
+    uint8_t query_by = 0;
+    std::string query, begin, end;
+    if (!PickU16(a, 0, usage, shard, out)) return 2;
+    if (!PickU8(a, 1, usage, query_by, out)) return 2;
+    if (!PickText(a, 2, kMaxQueryChars, "query", usage, query, out)) return 2;
+    if (!PickText(a, 3, 0xffff, "begin", usage, begin, out)) return 2;
+    if (!PickText(a, 4, 0xffff, "end", usage, end, out)) return 2;
+    const silkroad::net::Packet pkt = BuildSearchQuery(shard, query_by, query, begin, end);
     if (pkt.opcode == 0) {
         return Fail(out, json, nullptr, nullptr, "request does not fit its field widths", 2);
     }
@@ -330,7 +349,7 @@ int RunQuery(Link &link, const std::vector<std::string> &args, std::ostream &out
 int RunStats(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const char *usage = "cas stats <category-u8> <begin> <end>";
+    const char *usage = "cas stats <category-u8: 2 hour, 3 shard, 4 category, 5 GM, 6 GM process> <begin> <end>   (dates as 'Y-M-D h:m:s' without zero padding, e.g. '2026-1-2 03:04:05')";
     uint8_t category = 0;
     std::string begin, end;
     if (!PickU8(a, 0, usage, category, out)) return 2;
@@ -363,7 +382,7 @@ int RunList(Link &link, const std::vector<std::string> &args, std::ostream &out)
 int RunChat(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const char *usage = "cas chat <op-u8: 0 invite | 1 close | 2 chat line> <gmcall-id-u32> [text]";
+    const char *usage = "cas chat <op-u8: 0 invite | 1 close | 2 chat line> <id-u32> [text]   (id: the character id of a 'char-flag 2' answer for op 0, the session id of the 0xb416 answer for 1 and 2)";
     ChatSessionOp op;
     if (!PickU8(a, 0, usage, op.op, out)) return 2;
     if (op.op > 2) {
@@ -468,25 +487,15 @@ int RunAction(Link &link, const std::vector<std::string> &args, std::ostream &ou
         out << (MassiveFrames(pkt).empty() ? "error: request too large to send\n" : "error: the session is closed\n");
         return 1;
     }
-    const auto answer = WaitFor(link, {kOpItemList, kOpItemEvent}, kAnswerTimeoutMs);
-    if (!answer->got) return NoAnswer(link, out, json, verb, kOpItemList);
-    if (answer->pkt.opcode == kOpItemEvent) {
-        ItemEvent ev;
-        std::string why;
-        if (!ParseItemEvent(answer->pkt, ev, why)) {
-            return Fail(out, json, nullptr, nullptr, Cat("malformed 0x3415 answer: ", why), 1);
-        }
-        if (json) {
-            out << "{\"plugin\":\"cas\",\"verb\":\"" << verb << "\",\"ok\":true,\"event\":" << unsigned(ev.event)
-                << ",\"gmcall_id\":" << ev.gmcall_id << "}\n";
-        } else {
-            out << "cas " << verb << ": event " << unsigned(ev.event) << " (" << EventText(ev.event)
-                << ") GMCall[" << ev.gmcall_id << "]\n";
-        }
-        return 0;
+    const auto answer = WaitFor(link, {kOpItemUpdate}, kAnswerTimeoutMs);
+    if (!answer->got) return NoAnswer(link, out, json, verb, kOpItemUpdate);
+    ItemUpdate up;
+    std::string why;
+    if (!ParseItemUpdate(answer->pkt, up, why)) {
+        return Fail(out, json, nullptr, nullptr, Cat("malformed 0x3415 answer: ", why), 1);
     }
-    PrintRaw(out, json, verb, answer->pkt);
-    return 0;
+    PrintItemUpdate(out, json, verb, up);
+    return up.failed ? 1 : 0;
 }
 
 // The handlers capture only this shared state, so a handler still registered after the verb returns
@@ -501,20 +510,20 @@ struct EventsState {
 int RunEvents(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const std::vector<std::string> a = Positional(args);
-    const char *usage = "cas events <seconds>";
+    const char *usage = "cas events <seconds>   (prints the GM-call events 0x3417 and the item updates 0x3415 that arrive)";
     uint64_t seconds = 0;
     if (!PickU64(a, 0, 86400, usage, seconds, out)) return 2;
     auto st = std::make_shared<EventsState>();
     st->out = &out;
     st->json = json;
-    link.On(kOpItemEvent, [st](const silkroad::net::Packet &p) {
+    link.On(kOpGmCallEvent, [st](const silkroad::net::Packet &p) {
         if (!st->active) return;
         std::ostream &o = *st->out;
-        ItemEvent ev;
+        GmCallEvent ev;
         std::string why;
         ++st->events;
-        if (!ParseItemEvent(p, ev, why)) {
-            o << "cas events: malformed 0x3415 push: " << why << "\n";
+        if (!ParseGmCallEvent(p, ev, why)) {
+            o << "cas events: malformed 0x3417 push: " << why << "\n";
             return;
         }
         if (st->json) {
@@ -525,10 +534,16 @@ int RunEvents(Link &link, const std::vector<std::string> &args, std::ostream &ou
               << ev.gmcall_id << "]" << (ev.has_text ? " \"" + SafeText(ev.text) + "\"" : "") << "\n";
         }
     });
-    link.On(kOpItemList, [st](const silkroad::net::Packet &p) {
+    link.On(kOpItemUpdate, [st](const silkroad::net::Packet &p) {
         if (!st->active) return;
         ++st->events;
-        PrintRaw(*st->out, st->json, "events", p);
+        ItemUpdate up;
+        std::string why;
+        if (!ParseItemUpdate(p, up, why)) {
+            *st->out << "cas events: malformed 0x3415 push: " << why << "\n";
+            return;
+        }
+        PrintItemUpdate(*st->out, st->json, "events", up);
     });
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
     while (link.connected() && std::chrono::steady_clock::now() < deadline) link.Pump(50);
@@ -547,7 +562,6 @@ void RegisterCasVerbs() {
     RegisterVerb(Make("char-flag", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
         return RunRelayVerb(link, args, out, "char-flag", kOpCharLookupFlaggedResult);
     }));
-    RegisterVerb(Make("chat-log", false, RunChatLog));
     RegisterVerb(Make("search", false, RunSearch));
     RegisterVerb(Make("query", false, RunQuery));
     RegisterVerb(Make("stats", false, RunStats));

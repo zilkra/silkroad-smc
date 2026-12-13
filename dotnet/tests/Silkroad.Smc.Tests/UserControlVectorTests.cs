@@ -52,13 +52,21 @@ namespace Silkroad.Smc.Tests
                         {
                             string r = "r" + i + "_";
                             UserRow row = list.Rows[i];
-                            Assert.Equal(c.Num(r + "account_u32"), row.AccountId);
-                            Assert.Equal(c.Num(r + "char_u32"), row.CharId);
+                            Assert.Equal(c.Num(r + "client_ip_u32"), row.ClientIp);
+                            Assert.Equal(c.Num(r + "jid_u32"), row.Jid);
                             Assert.Equal(c.Num(r + "grade_u8"), (uint)row.Grade);
-                            Assert.Equal(c.Bytes(r + "text"), row.Text);
-                            Assert.Equal(c.Num(r + "class_u8"), (uint)row.ClassByte);
-                            Assert.Equal(c.Num(r + "tariff_u16"), (uint)row.Tariff);
-                            Assert.Equal(c.Bytes(r + "ip"), row.Ip);
+                            Assert.Equal(c.Bytes(r + "user_id"), row.UserId);
+                            Assert.Equal(c.Num(r + "content_u8"), (uint)row.ContentId);
+                            Assert.Equal(c.Num(r + "shard_u16"), (uint)row.ShardId);
+                            Assert.Equal(c.Bytes(r + "login_time"), row.LoginTime);
+                            if (c.Has(r + "client_ip_text"))
+                            {
+                                Assert.Equal(c.Raw(r + "client_ip_text"), row.ClientIpText);
+                            }
+                            if (c.Has(r + "login_time_text"))
+                            {
+                                Assert.Equal(c.Raw(r + "login_time_text"), row.LoginTimeText);
+                            }
                         }
                     }
                     else

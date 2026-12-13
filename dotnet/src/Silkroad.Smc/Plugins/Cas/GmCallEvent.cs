@@ -1,11 +1,9 @@
-using System;
-
 namespace Silkroad.Smc.Plugins.Cas
 {
-    /// <summary>The decoded 0x3415 item event push.</summary>
-    public sealed class ItemEvent
+    /// <summary>The decoded 0x3417 GM-call chat session event push.</summary>
+    public sealed class GmCallEvent
     {
-        internal ItemEvent(byte eventId, uint gmcallId, bool hasText, byte[] text)
+        internal GmCallEvent(byte eventId, uint gmcallId, bool hasText, byte[] text)
         {
             Event = eventId;
             GmcallId = gmcallId;

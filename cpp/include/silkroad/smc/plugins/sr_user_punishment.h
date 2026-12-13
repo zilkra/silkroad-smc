@@ -77,9 +77,15 @@ std::vector<silkroad::net::Packet> MassiveFrames(const silkroad::net::Packet &in
 // 0x7407, the punishments of one user id: one [u16 len][bytes] string.
 silkroad::net::Packet BuildPunishmentQuery(const std::string &user_id);
 
-// 0x7405, the user list for a search string: one byte then the [u16 len][bytes] query.
-// Unconfirmed: the leading byte's meaning and value -- it is addressed as a byte slot but the value
-// stored into it earlier in FUN_1000a200 is not visible in the export (open question 3).
+// 0x7405, the user list. The first byte says which list; the console has three send sites (SR_UserPunishment.dll 0x1000a300,
+// 0x1000a824, 0x1000a8b4): 1 = search by user id, followed by [u16 len][bytes] (button "Query"); 2 = the blocked users (button
+// "Query Blocked User") and 3 = the users whose block expired (button "Query Block Expired User"), both with NO string. The
+// GlobalManager reads the string only for 1 (it runs `exec _ViewContentUser <flag>,''` for the others). The console never sends 0.
+// This builder writes the string for flag 1 only; `query` is ignored for every other flag. What the stored procedure returns for 0
+// is not known.
+constexpr uint8_t kUserListSearch = 1;
+constexpr uint8_t kUserListBlocked = 2;
+constexpr uint8_t kUserListExpired = 3;
 silkroad::net::Packet BuildUserListQuery(uint8_t flag, const std::string &query);
 
 // ---- answers -------------------------------------------------------------------------------------

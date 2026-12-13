@@ -116,12 +116,16 @@ void test_sr_user_punishment_build_query_golden() {
     check::is_true(Same(p.body, want), "sr_user_punishment query body");
 }
 
-// SR_UserPunishment.dll -- 0x7405: one byte then the [u16 len] query.
+// SR_UserPunishment.dll 0x1000a300 / 0x1000a824 / 0x1000a8b4 -- 0x7405: flag 1 carries the [u16 len] query,
+// flags 2 and 3 are one byte only.
 void test_sr_user_punishment_build_user_list_golden() {
-    const silkroad::net::Packet p = silkroad::smc::sr_user_punishment::BuildUserListQuery(3, "ab");
-    const std::vector<uint8_t> want = {0x03, 0x02, 0x00, 'a', 'b'};
+    namespace sp = silkroad::smc::sr_user_punishment;
+    const silkroad::net::Packet p = sp::BuildUserListQuery(1, "ab");
+    const std::vector<uint8_t> want = {0x01, 0x02, 0x00, 'a', 'b'};
     check::eq_u(p.opcode, 0x7405, "sr_user_punishment list opcode");
     check::is_true(Same(p.body, want), "sr_user_punishment list body");
+    check::is_true(Same(sp::BuildUserListQuery(2, "ignored").body, std::vector<uint8_t>{0x02}), "sr_user_punishment blocked list body");
+    check::is_true(Same(sp::BuildUserListQuery(3, "").body, std::vector<uint8_t>{0x03}), "sr_user_punishment expired list body");
 }
 
 // ---- 0xb407 punishment list ---------------------------------------------------------------------

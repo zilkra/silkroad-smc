@@ -17,7 +17,7 @@ namespace Silkroad.Smc.Tests
         [Fact]
         public void TheFileHoldsAllItsCases()
         {
-            Assert.True(VectorFile.Load(File).Count >= 80);
+            Assert.True(VectorFile.Load(File).Count >= 97);
         }
 
         [Theory]
@@ -64,19 +64,39 @@ namespace Silkroad.Smc.Tests
                     }
                     break;
 
-                case "item_event":
-                    bool eventOk = CasCodec.TryParseItemEvent(VectorChecks.PacketOf(c), out ItemEvent? itemEvent, out string? eventError);
+                case "gm_call_event":
+                    bool eventOk = CasCodec.TryParseGmCallEvent(VectorChecks.PacketOf(c), out GmCallEvent? gmEvent, out string? eventError);
                     if (VectorChecks.AssertDecoded(c, eventOk))
                     {
                         Assert.Null(eventError);
-                        Assert.Equal(c.Num("event_u8"), (uint)itemEvent!.Event);
-                        Assert.Equal(c.Num("gmcall_id_u32"), itemEvent.GmcallId);
-                        Assert.Equal(c.Flag("has_text"), itemEvent.HasText);
-                        Assert.Equal(c.Bytes("text"), itemEvent.Text);
+                        Assert.Equal(c.Num("event_u8"), (uint)gmEvent!.Event);
+                        Assert.Equal(c.Num("gmcall_id_u32"), gmEvent.GmcallId);
+                        Assert.Equal(c.Flag("has_text"), gmEvent.HasText);
+                        Assert.Equal(c.Bytes("text"), gmEvent.Text);
                     }
                     else
                     {
                         Assert.NotNull(eventError);
+                    }
+                    break;
+
+                case "item_update":
+                    bool updateOk = CasCodec.TryParseItemUpdate(VectorChecks.PacketOf(c), out ItemUpdate? update, out string? updateError);
+                    if (VectorChecks.AssertDecoded(c, updateOk))
+                    {
+                        Assert.Null(updateError);
+                        Assert.Equal(c.Num("code_u8"), (uint)update!.Code);
+                        Assert.Equal(c.Num("flag_u8"), (uint)update.Flag);
+                        Assert.Equal(c.Flag("failed"), update.Failed);
+                        Assert.Equal(c.Num("cas_index_u32"), update.CasIndex);
+                        Assert.Equal(c.Num("category_u8"), (uint)update.Category);
+                        Assert.Equal(Text(c, "text1"), update.Text1);
+                        Assert.Equal(Text(c, "text2"), update.Text2);
+                        Assert.Equal(c.Bytes("row"), update.Row);
+                    }
+                    else
+                    {
+                        Assert.NotNull(updateError);
                     }
                     break;
 
@@ -100,9 +120,6 @@ namespace Silkroad.Smc.Tests
                             break;
                         case "query_search":
                             rawOk = CasCodec.TryParseQuerySearchResult(VectorChecks.PacketOf(c), out raw, out rawError);
-                            break;
-                        case "item_list":
-                            rawOk = CasCodec.TryParseItemList(VectorChecks.PacketOf(c), out raw, out rawError);
                             break;
                         case "char_lookup":
                             rawOk = CasCodec.TryParseCharLookup(VectorChecks.PacketOf(c), out raw, out rawError);
@@ -145,22 +162,22 @@ namespace Silkroad.Smc.Tests
                         Text = Text(c, "text")
                     });
                 case "chat_log":
-                    return CasCodec.BuildChatLogRequest(c.Num("key_u32"), (ushort)c.Num("field_u16"), c.Str("account"), c.Str("char"));
+                    return CasCodec.BuildChatLogRequest(c.Num("serial_u32"), (ushort)c.Num("shard_u16"), c.Str("character"), c.Str("conversation"));
                 case "search":
                     return CasCodec.BuildSearch(new SearchRequest
                     {
-                        Text1 = Text(c, "text1"),
-                        Text2 = Text(c, "text2"),
-                        Flag1 = (byte)c.Num("flag1_u8"),
-                        Flag2 = (byte)c.Num("flag2_u8"),
-                        Value1 = c.Num("value1_u32"),
-                        Value2 = c.Num("value2_u32"),
-                        Text3 = Text(c, "text3"),
-                        Text4 = Text(c, "text4"),
-                        Text5 = Text(c, "text5")
+                        Begin = Text(c, "begin"),
+                        End = Text(c, "end"),
+                        Category = (byte)c.Num("category_u8"),
+                        FinishType = (byte)c.Num("finish_type_u8"),
+                        ShardId = (ushort)c.Num("shard_u16"),
+                        Serial = c.Num("serial_u32"),
+                        ReportUser = Text(c, "report_user"),
+                        ReportChar = Text(c, "report_char"),
+                        TargetChar = Text(c, "target_char")
                     });
                 case "search_query":
-                    return CasCodec.BuildSearchQuery((ushort)c.Num("category_u16"), (byte)c.Num("flag_u8"), c.Str("str1"), c.Str("str2"), c.Str("query"));
+                    return CasCodec.BuildSearchQuery((ushort)c.Num("shard_u16"), (byte)c.Num("query_by_u8"), c.Str("query"), c.Str("begin"), c.Str("end"));
                 case "item_action":
                     return CasCodec.BuildItemAction(new ItemAction
                     {

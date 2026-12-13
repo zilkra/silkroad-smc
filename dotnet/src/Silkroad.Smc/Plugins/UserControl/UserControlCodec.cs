@@ -80,8 +80,8 @@ namespace Silkroad.Smc.Plugins.UserControl
 
         /// <summary>
         /// Reads the user list answer. The first byte is the result; a result other than 1 is followed by one more byte
-        /// and no rows. For 1 the rest is <c>[u8 more] { row [u8 more] }</c> until a zero flag; a row is account u32, char u32,
-        /// grade u8, [u16 len]text, class u8, tariff u16 and a 16 byte address. Bytes after the final zero flag are ignored.
+        /// and no rows. For 1 the rest is <c>[u8 more] { row [u8 more] }</c> until a zero flag; a row is client ip u32, jid u32,
+        /// grade u8, [u16 len]user id, content u8, shard u16 and a 16 byte login time (SYSTEMTIME). Bytes after the final zero flag are ignored.
         /// </summary>
         public static bool TryParseUserList(Packet packet, [NotNullWhen(true)] out UserListResult? result, [NotNullWhen(false)] out string? error)
         {
@@ -120,14 +120,14 @@ namespace Silkroad.Smc.Plugins.UserControl
             List<UserRow> rows = new List<UserRow>();
             while (more != 0)
             {
-                if (!reader.TryU32(out uint accountId) || !reader.TryU32(out uint charId) || !reader.TryU8(out byte grade) ||
-                    !reader.TryString(out byte[] text) || !reader.TryU8(out byte classByte) || !reader.TryU16(out ushort tariff) ||
-                    !reader.TryBytes(IpWidth, out byte[] ip))
+                if (!reader.TryU32(out uint clientIp) || !reader.TryU32(out uint jid) || !reader.TryU8(out byte grade) ||
+                    !reader.TryString(out byte[] userId) || !reader.TryU8(out byte contentId) || !reader.TryU16(out ushort shardId) ||
+                    !reader.TryBytes(IpWidth, out byte[] loginTime))
                 {
                     error = reader.Error ?? "truncated: incomplete user row";
                     return false;
                 }
-                rows.Add(new UserRow(accountId, charId, grade, text, classByte, tariff, ip));
+                rows.Add(new UserRow(clientIp, jid, grade, userId, contentId, shardId, loginTime));
                 if (!reader.TryU8(out more))
                 {
                     error = "truncated: missing the row continuation byte";

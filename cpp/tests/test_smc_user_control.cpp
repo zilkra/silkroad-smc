@@ -5,6 +5,7 @@
 #include "silkroad/smc/plugins/user_control.h"
 #include "text_safe.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -53,14 +54,13 @@ int run_smc_user_control_tests() {
         CHECK(page.page() && page.result == 1 && page.rows.size() == 1);
         if (page.rows.size() == 1) {
             const silkroad::smc::user_control::UserRow &r = page.rows[0];
-            check::eq_u(r.account_id, 0x01020304u, "smc_user_control: row account id");
-            check::eq_u(r.char_id, 0x05060708u, "smc_user_control: row char id");
+            check::eq_u(r.client_ip, 0x01020304u, "smc_user_control: row client ip");
+            check::eq(silkroad::smc::user_control::Ipv4Text(r.client_ip), "4.3.2.1", "smc_user_control: ip text is memory order");
+            check::eq_u(r.jid, 0x05060708u, "smc_user_control: row jid");
             check::eq_u(r.grade, 7u, "smc_user_control: row grade byte");
-            check::eq(r.text, "gm", "smc_user_control: row string");
-            check::eq_u(r.class_byte, 9u, "smc_user_control: row class byte");
-            check::eq_u(r.tariff, 0x1234u, "smc_user_control: row u16");
-            check::eq_u(static_cast<unsigned>(r.ip.size()), 16u, "smc_user_control: row ip width");
-            check::eq(r.ip.substr(0, 8), "10.0.0.7", "smc_user_control: row ip text");
+            check::eq(r.user_id, "gm", "smc_user_control: row string");
+            check::eq_u(r.content_id, 9u, "smc_user_control: row content id");
+            check::eq_u(r.shard_id, 0x1234u, "smc_user_control: row shard id");
         }
         // an empty page
         CHECK(silkroad::smc::user_control::ParseUserList(Pkt(0xb200, {0x01, 0x00}), page, why) && page.rows.empty());
@@ -123,8 +123,8 @@ int run_smc_user_control_tests() {
         empty_text.push_back(0x00);                     // final flag
         CHECK(silkroad::smc::user_control::ParseUserList(Pkt(0xb200, empty_text), page, why) && page.rows.size() == 1);
         if (page.rows.size() == 1) {
-            check::is_true(page.rows[0].text.empty(), "smc_user_control: empty row string");
-            check::eq_u(page.rows[0].tariff, 0x0007u, "smc_user_control: row u16 after an empty string");
+            check::is_true(page.rows[0].user_id.empty(), "smc_user_control: empty row string");
+            check::eq_u(page.rows[0].shard_id, 0x0007u, "smc_user_control: row u16 after an empty string");
         }
     }
     done("test_smc_user_control_parse_string_edge");
@@ -152,12 +152,22 @@ int run_smc_user_control_tests() {
     }
     done("test_smc_user_control_parse_ban_result");
 
+    // The 16 bytes are a SYSTEMTIME (year, month, day of week, day, hour, minute, second, ms), not an address text.
+    {
+        silkroad::smc::user_control::UserRow row;
+        const uint8_t t[16] = {0xea, 0x07, 0x0c, 0x00, 0x05, 0x00, 0x0d, 0x00, 0x0a, 0x00, 0x1e, 0x00, 0x2d, 0x00, 0x00, 0x00};
+        std::copy(t, t + 16, row.login_time.begin());
+        check::eq(silkroad::smc::user_control::LoginTimeText(row), "2026-12-13 10:30:45", "smc_user_control: login time text");
+        check::eq_u(silkroad::smc::user_control::LoginTimeOf(row).day_of_week, 5u, "smc_user_control: login time day of week");
+        check::eq(silkroad::smc::user_control::GradeText(3), "franchised (pcbang)", "smc_user_control: grade text");
+    }
+    done("test_smc_user_control_login_time");
+
     // Server-provided row text is neutralised for the console.
     {
         silkroad::smc::user_control::UserRow row;
-        row.text = "\x1b[31m";
-        row.ip = "10.0.0.7";
-        check::eq(silkroad::smc::SafeText(row.text), "\\x1b[31m", "smc_user_control: safe text");
+        row.user_id = "\x1b[31m";
+        check::eq(silkroad::smc::SafeText(row.user_id), "\\x1b[31m", "smc_user_control: safe text");
     }
     done("test_smc_user_control_safe_text");
 

@@ -45,7 +45,7 @@ Direction `recv` = opcode registered in the window's handler table.
 
 | Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Function | Confidence |
 |---|---|---|---|---|---|
-| recv | `0xB200` | logged-in user list page | `result: u8` (`1` = a page follows, anything else → one more byte is read and the handler returns); then `more: u8` and per row: `accountId: u32`, `charId: u32`, `byte at +0x28`, `text: [u16 len]bytes` (`FUN_10003cb0` reads a u16 length and that many bytes / into the row's `std::string` at `+0xc`, whose buffer/length/capacity the row allocation initialises //), `byte at +0x24`, `u16 at +0x26`, `16 bytes (client IP string)` at `+0x2a`, `more: u8`; the row buffer itself is `0x3c` bytes, log `"^4%d users found"` | handler: the table slot `0xb21c` points at `&LAB_100013d0`; the parser that matches it is `FUN_100022b0` | HIGH on the widths and on the field order (every size is a literal argument of `FUN_100147b0`, the string's length is read by `FUN_10003cb0`); unconfirmed on the meaning of the three small fields (the export stores them into row slots `+0x24`, `+0x26`, `+0x28` without naming them) and on the table→function binding (see open question 1) |
+| recv | `0xB200` | logged-in user list page | `result: u8` (`1` = a page follows, anything else: one more byte is read and the handler returns); then `more: u8` and per row: `clientIp: u32`, `jid: u32`, `grade: u8`, `userId: [u16 len]bytes`, `contentId: u8`, `shardId: u16`, `loginTime: 16 bytes`, `more: u8`; the log is `"^4%d users found"` | table slot `0xb21c` = `LAB_100013d0` -> `FUN_100022b0`; the list code at 0x10004a3f to 0x10004ae1 and the GlobalManager writer (`FUN_004024c0`) | HIGH on widths and order (literal arguments of `FUN_100147b0`). Meanings from the columns: `clientIp` = column "IP", printed as `%d.%d.%d.%d` from its four bytes in memory order; `jid` = column "Index[jid]" (the ban relay sends the same number); `grade` = column "UserGrade": 0 invalid, 1 official, 2 charged, 3 franchised (pcbang), 4 gratis (free), else unknown; `userId` = column "UserID"; `contentId` = column "Content" (the console maps the id to a name with its own table, vtbl+0x28 at 0x100049e6); `shardId` = column "Shard"; `loginTime` = column "LoginTime", a Windows SYSTEMTIME (wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds): the list code formats words +0x2a, +0x2c, +0x30, +0x32, +0x34, +0x36 and skips the day of week. The meanings come from the client code and the GlobalManager writer, not from a captured row. Earlier versions called these fields account id, character id, text, class byte, tariff and ip, and read the last 16 bytes as an address text; that was wrong |
 | recv | `0xB201` | ban result | `result: u8`; `result == 2` → `reason: u8` with `1` = `"content user ban failed : ^2cannot find user"` and `2` = `"content user ban failed : ^2relay failed"`; any other result prints `"successfully user banned !!"` | handler: the table slot `0xb21d` points at `&LAB_100013e0`; the parser that matches it is `FUN_10002550` | HIGH on the result/reason bytes and the two reason values; unconfirmed on the table→function binding (open question 1) |
 
 ## Request → answer pairing and result codes
@@ -54,6 +54,12 @@ Direction `recv` = opcode registered in the window's handler table.
 |---|---|---|
 | `0xB200` | `0x7200` | the push at image `0x10001fe5` |
 | `0xB201` | `0x7201` | the push at image `0x1000216d` |
+
+## Console verb
+
+`user-control query <text>` prints each user as: user id, jid, dotted client address, grade with its text, content id, shard id and the login time.
+JSON keys are `user_id`, `jid`, `client_ip`, `grade`, `content_id`, `shard_id`, `login_time`. `user-control ban <user id>` needs the exact,
+case-sensitive user id that the list shows (GlobalManager `FUN_00402340` compares with `CompareStringA`), not the jid and not a character name.
 
 Result / error codes the export does fix:
 
@@ -78,8 +84,7 @@ Result / error codes the export does fix:
    string's length from the wire (4+4+1 + 2+len + 1+2+16); the remaining slots are local state, so the wire row is
    `31 + len` bytes plus the trailing flag. **Correction:** an earlier revision said "28 bytes
    (4+4+1+1+2+16)" — it missed the `[u16 len]bytes` string that `FUN_10003cb0` reads (see the body layout).
-4. **The two small row fields.** `+0x24` and `+0x28` are single bytes and `+0x26` is a `u16`; the UI hints that one is
-   the user grade and one the tariff class, but the export does not map them to the column labels.
+4. **The three small row fields.** RESOLVED: grade (u8 before the user id), content id (u8 after it) and shard id (u16), see the `0xB200` row.
 5. **No window-side search request.** The `"Query"` button is created but no request for it is built here, so a
    search must reuse `0xB200`'s push (i.e. the server pushes a filtered page) or be host-side.
 6. **`DAT_10081dd8`.** Taken from slot `+0x2c` of the net interface and used only for the multi-part read path; its full slot set was not enumerated.

@@ -1,12 +1,16 @@
 // CAS plugin codec: golden bytes for every builder and layout/truncation cases
-// for every parser. Golden bodies are written out by hand from the retail export CAS.dll lines cited at each test,
+// for every parser. Golden bodies are written out by hand from the retail CAS.dll layouts cited at each test,
 // never from CAS.md or the builder's own output. Layouts: CAS.dll (cited on each builder/parser in cas.cpp).
 #include "check.h"
+#include "cli.h"
+#include "plugins/cas_verbs.h"
 #include "silkroad/smc/plugins/cas.h"
 #include "text_safe.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -36,6 +40,23 @@ std::vector<uint8_t> Str(const char *s) {
     std::vector<uint8_t> out = {static_cast<uint8_t>(std::strlen(s)), 0x00};
     out.insert(out.end(), s, s + std::strlen(s));
     return out;
+}
+
+// Runs the console with an opener that only counts the connections (the verb body never runs).
+int RunConsole(const std::vector<std::string> &words, int &connects) {
+    silkroad::smc::SetSessionOpener([&connects](const std::string &, unsigned, const std::string &, const std::string &,
+                                                std::ostream &, const std::function<int(silkroad::smc::Link &)> &) {
+        ++connects;
+        return 0;
+    });
+    std::vector<std::string> store = {"smc", "--gm", "127.0.0.1:15779", "--user", "op", "--pass-env", "SMC_CAS_TEST_PASS"};
+    store.insert(store.end(), words.begin(), words.end());
+    std::vector<char *> argv;
+    for (auto &w : store) argv.push_back(w.data());
+    std::ostringstream out;
+    const int rc = silkroad::smc::RunCli(static_cast<int>(argv.size()), argv.data(), out);
+    silkroad::smc::SetSessionOpener(nullptr);
+    return rc;
 }
 
 }  // namespace
@@ -78,12 +99,12 @@ int run_smc_cas_tests() {
     }
     done("test_smc_cas_build_chat_session");
 
-    // 0x7418 / CAS.dll: [u32 key][u16 field][u16 len]account[u16 len]char, built as a CMassiveMsg
-    // (FUN_1001c390 / FUN_1001c790(0x7418) / FUN_1001c600) => 0x600d framing.
+    // 0x7418 / CAS.dll FUN_10005680: [u32 serial][u16 shard id][u16 len]character name[u16 len]conversation, built as a
+    // CMassiveMsg (FUN_1001c390 / FUN_1001c790(0x7418) / FUN_1001c600) => 0x600d framing.
     {
-        const silkroad::net::Packet inner = silkroad::smc::cas::BuildChatLogRequest(0x01020304u, 5, "acc", "Ch");
-        const std::vector<uint8_t> body = {0x04, 0x03, 0x02, 0x01, 0x05, 0x00, 0x03, 0x00, 'a', 'c', 'c',
-                                           0x02, 0x00, 'C', 'h'};
+        const silkroad::net::Packet inner = silkroad::smc::cas::BuildChatLogRequest(0x01020304u, 5, "Ch", "hi");
+        const std::vector<uint8_t> body = {0x04, 0x03, 0x02, 0x01, 0x05, 0x00, 0x02, 0x00, 'C', 'h',
+                                           0x02, 0x00, 'h', 'i'};
         CHECK(Bytes(inner, 0x7418, body));
         const auto frames = silkroad::smc::cas::MassiveFrames(inner);
         check::eq_u(static_cast<unsigned>(frames.size()), 2u, "smc_cas: 0x7418 massive frame count");
@@ -106,82 +127,42 @@ int run_smc_cas_tests() {
             check::eq_u(static_cast<unsigned>(bf[2].body.size()), 11u, "smc_cas: massive second chunk size");
         }
     }
+    // the conversation text is at most 4000 bytes (the console stops adding lines at 0xfa0)
+    CHECK(silkroad::smc::cas::BuildChatLogRequest(1, 1, "Ch", std::string(4000, 'a')).opcode == 0x7418);
+    CHECK(silkroad::smc::cas::BuildChatLogRequest(1, 1, "Ch", std::string(4001, 'a')).opcode == 0);
     done("test_smc_cas_build_chat_log");
 
-    // 0x7419 / CAS.dll FUN_10002dd0: FUN_10002dd0 x2, FUN_10002390 x4, FUN_10002dd0 x3 => FIVE strings:
-    // str, str, u8, u8, u32, u32, str, str, str.
+    // 0x7419 / CAS.dll FUN_10010700: str begin, str end, u8 category, u8 finish type, u16 shard, u32 serial,
+    // str report user, str report char, str target char (the u16 is the third number, `edi = 2` at 0x1001099a).
     {
         silkroad::smc::cas::SearchRequest req;
-        req.text1 = "acc";
-        req.text2 = "A";
-        req.flag1 = 1;
-        req.flag2 = 2;
-        req.value1 = 0x01020304u;
-        req.value2 = 0x05060708u;
-        req.text3 = "x";
-        req.text4 = "y";
-        req.text5 = "z";
+        req.begin = "2026-1-2 03:04:05";
+        req.end = "E";
+        req.category = 1;
+        req.finish_type = 2;
+        req.shard_id = 0x0304;
+        req.serial = 0x05060708u;
+        req.report_user = "x";
+        req.report_char = "y";
+        req.target_char = "z";
         CHECK(Bytes(silkroad::smc::cas::BuildSearch(req), 0x7419,
-                    Cat({Str("acc"), Str("A"),
-                         {0x01, 0x02, 0x04, 0x03, 0x02, 0x01, 0x08, 0x07, 0x06, 0x05},
+                    Cat({Str("2026-1-2 03:04:05"), Str("E"),
+                         {0x01, 0x02, 0x04, 0x03, 0x08, 0x07, 0x06, 0x05},
                          Str("x"), Str("y"), Str("z")})));
+        // the defaults mean "any": 0xff, 0xff, 0xffff, serial 0
         silkroad::smc::cas::SearchRequest bare;
-        bare.text1 = "a";
-        bare.text2 = "b";
+        bare.begin = "a";
+        bare.end = "b";
         CHECK(Bytes(silkroad::smc::cas::BuildSearch(bare), 0x7419,
-                    Cat({Str("a"), Str("b"), {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, Str(""), Str(""), Str("")})));
+                    Cat({Str("a"), Str("b"), {0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0}, Str(""), Str(""), Str("")})));
     }
     done("test_smc_cas_build_search");
 
-    // 0x741b / CAS.dll: [u16 category][u8 flag][u16 len]str1, str2, query.
-    CHECK(Bytes(silkroad::smc::cas::BuildSearchQuery(0x1234, 9, "a", "b", "q1"), 0x741b,
-                {0x34, 0x12, 0x09, 0x01, 0x00, 'a', 0x01, 0x00, 'b', 0x02, 0x00, 'q', '1'}));
+    // 0x741b / CAS.dll FUN_10007f10: [u16 shard id][u8 query by][u16 len]query, begin, end.
+    CHECK(Bytes(silkroad::smc::cas::BuildSearchQuery(0x1234, 9, "q1", "a", "b"), 0x741b,
+                {0x34, 0x12, 0x09, 0x02, 0x00, 'q', '1', 0x01, 0x00, 'a', 0x01, 0x00, 'b'}));
     done("test_smc_cas_build_search_query");
 
-    // 0x3414: [u8 action][u32 casIndex] + the retail tail per site.
-    {
-        // literal action 2, then the u32, no tail.
-        silkroad::smc::cas::ItemAction none;
-        none.action = 2;
-        none.cas_index = 42;
-        CHECK(Bytes(silkroad::smc::cas::BuildItemAction(none), 0x3414, {0x02, 0x2a, 0x00, 0x00, 0x00}));
-        // u8, u32, u8 flag.
-        silkroad::smc::cas::ItemAction flagged;
-        flagged.action = 4;
-        flagged.cas_index = 1;
-        flagged.has_flag = true;
-        flagged.flag = 5;
-        CHECK(Bytes(silkroad::smc::cas::BuildItemAction(flagged), 0x3414, {0x04, 0x01, 0x00, 0x00, 0x00, 0x05}));
-        // three-string shape -- u8, u32, then THREE [u16 len] strings.
-        silkroad::smc::cas::ItemAction a0;
-        a0.action = 0;
-        a0.cas_index = 1;
-        a0.strings = {"yes", "no", "z"};
-        CHECK(Bytes(silkroad::smc::cas::BuildItemAction(a0), 0x3414,
-                    Cat({{0x00, 0x01, 0x00, 0x00, 0x00}, Str("yes"), Str("no"), Str("z")})));
-        // and two-string shape -- u8, u32, then TWO strings.
-        silkroad::smc::cas::ItemAction a1;
-        a1.action = 1;
-        a1.cas_index = 2;
-        a1.strings = {"p", "q"};
-        CHECK(Bytes(silkroad::smc::cas::BuildItemAction(a1), 0x3414,
-                    Cat({{0x01, 0x02, 0x00, 0x00, 0x00}, Str("p"), Str("q")})));
-        silkroad::smc::cas::ItemAction a2 = a1;
-        a2.action = 2;
-        CHECK(Bytes(silkroad::smc::cas::BuildItemAction(a2), 0x3414,
-                    Cat({{0x02, 0x02, 0x00, 0x00, 0x00}, Str("p"), Str("q")})));
-        // the action byte is a free input: the tail shape does not depend on its value
-        silkroad::smc::cas::ItemAction free3 = a0;
-        free3.action = 0x7f;
-        CHECK(Bytes(silkroad::smc::cas::BuildItemAction(free3), 0x3414,
-                    Cat({{0x7f, 0x01, 0x00, 0x00, 0x00}, Str("yes"), Str("no"), Str("z")})));
-    }
-    done("test_smc_cas_build_item_action");
-
-    // 0x741a / CAS.dll 0x100122e4 (push 0x741a at image 0x100122e4): [u8 category][u16 len]begin[u16 len]end.
-    CHECK(Bytes(silkroad::smc::cas::BuildStatistics(7, "20260101", "20260131"), 0x741a,
-                Cat({std::vector<uint8_t>{0x07}, Str("20260101"), Str("20260131")})));
-    done("test_smc_cas_build_statistics");
 
     // 0x7413 (push 0x7413 at image 0x1000b72a): one zero byte.
     CHECK(Bytes(silkroad::smc::cas::BuildListRequest(), 0x7413, {0x00}));
@@ -193,7 +174,7 @@ int run_smc_cas_tests() {
         CHECK(silkroad::smc::cas::BuildCharLookup(huge).opcode == 0);
         CHECK(silkroad::smc::cas::BuildCharLookup(huge).body.empty());
         silkroad::smc::cas::SearchRequest req;
-        req.text5 = huge;
+        req.target_char = huge;
         CHECK(silkroad::smc::cas::BuildSearch(req).opcode == 0);
     }
     done("test_smc_cas_build_overlong_string");
@@ -231,19 +212,69 @@ int run_smc_cas_tests() {
     }
     done("test_smc_cas_parse_chat_session");
 
-    // 0x3415 / CAS.dll: [u8 event][u32 gmcallId], plus [u16 len]text for event 3.
+    // 0x3417 / CAS.dll FUN_10005f00: [u8 event][u32 gmcallId], plus [u16 len]text for event 3.
     {
-        silkroad::smc::cas::ItemEvent ev;
-        CHECK(silkroad::smc::cas::ParseItemEvent(Pkt(0x3415, {0x00, 0x07, 0x00, 0x00, 0x00}), ev, why));
-        check::eq_u(ev.event, 0u, "smc_cas: 0x3415 event");
-        check::eq_u(ev.gmcall_id, 7u, "smc_cas: 0x3415 id");
-        check::is_true(!ev.has_text, "smc_cas: 0x3415 event 0 has no text");
-        CHECK(silkroad::smc::cas::ParseItemEvent(Pkt(0x3415, {0x03, 0x07, 0x00, 0x00, 0x00, 0x03, 0x00, 'h', 'i', '!'}),
+        silkroad::smc::cas::GmCallEvent ev;
+        CHECK(silkroad::smc::cas::ParseGmCallEvent(Pkt(0x3417, {0x00, 0x07, 0x00, 0x00, 0x00}), ev, why));
+        check::eq_u(ev.event, 0u, "smc_cas: 0x3417 event");
+        check::eq_u(ev.gmcall_id, 7u, "smc_cas: 0x3417 id");
+        check::is_true(!ev.has_text, "smc_cas: 0x3417 event 0 has no text");
+        CHECK(silkroad::smc::cas::ParseGmCallEvent(Pkt(0x3417, {0x03, 0x07, 0x00, 0x00, 0x00, 0x03, 0x00, 'h', 'i', '!'}),
                                        ev, why));
-        check::eq_u(ev.event, 3u, "smc_cas: 0x3415 event 3");
-        check::is_true(ev.has_text && ev.text == "hi!", "smc_cas: 0x3415 event 3 text");
+        check::eq_u(ev.event, 3u, "smc_cas: 0x3417 event 3");
+        check::is_true(ev.has_text && ev.text == "hi!", "smc_cas: 0x3417 event 3 text");
+        // 0x3415 is the item update, not a GM-call event
+        CHECK(!silkroad::smc::cas::ParseGmCallEvent(Pkt(0x3415, {0x00, 0x07, 0x00, 0x00, 0x00}), ev, why));
     }
-    done("test_smc_cas_parse_item_event");
+    done("test_smc_cas_parse_gm_call_event");
+
+    // 0x3415 / CAS.dll FUN_1000d260: [u8 code][u8 flag], flag 2 = failure, else by code.
+    {
+        silkroad::smc::cas::ItemUpdate up;
+        CHECK(silkroad::smc::cas::ParseItemUpdate(Pkt(0x3415, {0x01, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x07}), up, why));
+        check::eq_u(up.code, 1u, "smc_cas: 0x3415 code");
+        check::eq_u(up.cas_index, 42u, "smc_cas: 0x3415 cas index");
+        check::eq_u(up.category, 7u, "smc_cas: 0x3415 category");
+        CHECK(silkroad::smc::cas::ParseItemUpdate(
+            Pkt(0x3415, {0x03, 0x00, 0x2b, 0x00, 0x00, 0x00, 0x02, 0x00, 'g', 'm', 0x01, 0x00, 'm'}), up, why));
+        check::is_true(up.cas_index == 43 && up.text1 == "gm" && up.text2 == "m", "smc_cas: 0x3415 drop charge strings");
+        CHECK(silkroad::smc::cas::ParseItemUpdate(Pkt(0x3415, {0x05, 0x00, 0x2c, 0x00, 0x00, 0x00}), up, why));
+        check::eq_u(up.cas_index, 44u, "smc_cas: 0x3415 processed");
+        CHECK(silkroad::smc::cas::ParseItemUpdate(Pkt(0x3415, {0x00, 0x00, 0x01, 0x02, 0x03}), up, why));
+        check::is_true(up.code == 0 && up.row.size() == 3, "smc_cas: 0x3415 new item keeps its row");
+        // flag 2 = failed, nothing more is read
+        CHECK(silkroad::smc::cas::ParseItemUpdate(Pkt(0x3415, {0x03, 0x02}), up, why));
+        check::is_true(up.failed && up.code == 3, "smc_cas: 0x3415 failure");
+        CHECK(!silkroad::smc::cas::ParseItemUpdate(Pkt(0x3415, {0x01, 0x00, 0x2a, 0x00, 0x00, 0x00}), up, why));
+        CHECK(!silkroad::smc::cas::ParseItemUpdate(Pkt(0x3415, {0x02, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x02, 0x00, 'g'}), up, why));
+        CHECK(!silkroad::smc::cas::ParseItemUpdate(Pkt(0x3417, {0x05, 0x00, 0x2c, 0x00, 0x00, 0x00}), up, why));
+    }
+    done("test_smc_cas_parse_item_update");
+
+    // The console verbs: the upload of a conversation is not offered as a read (there is no `chat-log` verb), the searches
+    // and the event listener read, the chat and item actions write and need --yes.
+    {
+#ifdef _WIN32
+        _putenv_s("SMC_CAS_TEST_PASS", "pw");
+#else
+        setenv("SMC_CAS_TEST_PASS", "pw", 1);
+#endif
+        silkroad::smc::cas::RegisterCasVerbs();
+        int connects = 0;
+        check::eq_u(static_cast<unsigned>(RunConsole({"cas", "chat-log", "1", "2", "acc", "Ch", "--yes"}, connects)), 2u,
+                    "smc_cas: no chat-log verb");
+        check::eq_u(static_cast<unsigned>(connects), 0u, "smc_cas: no chat-log verb, no connection");
+        check::eq_u(static_cast<unsigned>(RunConsole({"cas", "search", "a", "b", "255", "255", "65535", "0"}, connects)), 0u,
+                    "smc_cas: search is a read");
+        check::eq_u(static_cast<unsigned>(RunConsole({"cas", "query", "1", "2", "q", "a", "b"}, connects)), 0u,
+                    "smc_cas: query is a read");
+        check::eq_u(static_cast<unsigned>(connects), 2u, "smc_cas: the reads connect");
+        connects = 0;
+        check::eq_u(static_cast<unsigned>(RunConsole({"cas", "chat", "0", "5"}, connects)), 2u, "smc_cas: chat needs --yes");
+        check::eq_u(static_cast<unsigned>(RunConsole({"cas", "action", "5"}, connects)), 2u, "smc_cas: action needs --yes");
+        check::eq_u(static_cast<unsigned>(connects), 0u, "smc_cas: refused writes do not connect");
+    }
+    done("test_smc_cas_console_verbs");
 
     // 0xb203 / console-session.md c3: [u8 02][u16 body][u16 opcode].
     {
@@ -263,7 +294,6 @@ int run_smc_cas_tests() {
         CHECK(silkroad::smc::cas::ParseChatLogResult(Pkt(0xb418, body), raw, why) && raw.body == body);
         CHECK(silkroad::smc::cas::ParseSearchResult(Pkt(0xb419, body), raw, why) && raw.body == body);
         CHECK(silkroad::smc::cas::ParseQuerySearchResult(Pkt(0xb41b, body), raw, why) && raw.body == body);
-        CHECK(silkroad::smc::cas::ParseItemList(Pkt(0x3417, body), raw, why) && raw.body == body);
         CHECK(silkroad::smc::cas::ParseCharLookup(Pkt(0x8009, body), raw, why) && raw.body == body);
         CHECK(silkroad::smc::cas::ParseCharLookupFlagged(Pkt(0x800a, body), raw, why) && raw.body == body);
         // an empty body is still "the answer arrived"
@@ -277,7 +307,6 @@ int run_smc_cas_tests() {
         CHECK(!silkroad::smc::cas::ParseSearchResult(Pkt(0xb41a, body), raw, why));
         CHECK(!silkroad::smc::cas::ParseStatisticsResult(Pkt(0xb41b, body), raw, why));
         CHECK(!silkroad::smc::cas::ParseQuerySearchResult(Pkt(0xb413, body), raw, why));
-        CHECK(!silkroad::smc::cas::ParseItemList(Pkt(0x3415, body), raw, why));
         CHECK(!silkroad::smc::cas::ParseCharLookup(Pkt(0x800a, body), raw, why));
         CHECK(!silkroad::smc::cas::ParseCharLookupFlagged(Pkt(0x8009, body), raw, why));
     }
@@ -292,10 +321,10 @@ int run_smc_cas_tests() {
         CHECK(!silkroad::smc::cas::ParseChatSessionResult(Pkt(0xb416, {0x00, 0x00, 0x01, 0x00, 0x00, 0x00}), res, why));
         CHECK(!silkroad::smc::cas::ParseChatSessionResult(Pkt(0xb416, {0x01, 0x00, 0x01, 0x00}), res, why));
         CHECK(!silkroad::smc::cas::ParseChatSessionResult(Pkt(0xb416, {0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x05}), res, why));
-        silkroad::smc::cas::ItemEvent ev;
-        CHECK(!silkroad::smc::cas::ParseItemEvent(Pkt(0x3415, {}), ev, why));
-        CHECK(!silkroad::smc::cas::ParseItemEvent(Pkt(0x3415, {0x00, 0x07, 0x00}), ev, why));
-        CHECK(!silkroad::smc::cas::ParseItemEvent(Pkt(0x3415, {0x03, 0x07, 0x00, 0x00, 0x00, 0x05}), ev, why));
+        silkroad::smc::cas::GmCallEvent ev;
+        CHECK(!silkroad::smc::cas::ParseGmCallEvent(Pkt(0x3417, {}), ev, why));
+        CHECK(!silkroad::smc::cas::ParseGmCallEvent(Pkt(0x3417, {0x00, 0x07, 0x00}), ev, why));
+        CHECK(!silkroad::smc::cas::ParseGmCallEvent(Pkt(0x3417, {0x03, 0x07, 0x00, 0x00, 0x00, 0x05}), ev, why));
         silkroad::smc::cas::RelayError f;
         CHECK(!silkroad::smc::cas::ParseRelayError(Pkt(0xb203, {}), f, why));
         CHECK(!silkroad::smc::cas::ParseRelayError(Pkt(0xb203, {0x02, 0x07, 0x00, 0x02}), f, why));
@@ -307,30 +336,30 @@ int run_smc_cas_tests() {
     {
         silkroad::smc::cas::ChatSessionResult res;
         CHECK(silkroad::smc::cas::ParseChatSessionResult(Pkt(0xb416, {0x02, 0x02, 0x00}), res, why));
-        silkroad::smc::cas::ItemEvent ev;
-        CHECK(silkroad::smc::cas::ParseItemEvent(Pkt(0x3415, {0x00, 0x07, 0x00, 0x00, 0x00, 0xaa}), ev, why));
+        silkroad::smc::cas::GmCallEvent ev;
+        CHECK(silkroad::smc::cas::ParseGmCallEvent(Pkt(0x3417, {0x00, 0x07, 0x00, 0x00, 0x00, 0xaa}), ev, why));
         silkroad::smc::cas::RelayError f;
         CHECK(silkroad::smc::cas::ParseRelayError(Pkt(0xb203, {0x02, 0x07, 0x00, 0x02, 0x73, 0x00}), f, why));
     }
     done("test_smc_cas_parse_trailing");
 
-    // 0x3415 event 3's string: FUN_10007600 (CAS.dll FUN_10007600) clamps an over-long length to the bytes left.
+    // 0x3417 event 3's string: FUN_10007600 (CAS.dll FUN_10007600) clamps an over-long length to the bytes left.
     {
-        silkroad::smc::cas::ItemEvent ev;
-        CHECK(silkroad::smc::cas::ParseItemEvent(Pkt(0x3415, {0x03, 0x07, 0x00, 0x00, 0x00, 0x05, 0x00, 'h'}), ev, why));
+        silkroad::smc::cas::GmCallEvent ev;
+        CHECK(silkroad::smc::cas::ParseGmCallEvent(Pkt(0x3417, {0x03, 0x07, 0x00, 0x00, 0x00, 0x05, 0x00, 'h'}), ev, why));
         CHECK(ev.has_text && ev.text == "h");
-        CHECK(silkroad::smc::cas::ParseItemEvent(Pkt(0x3415, {0x03, 0x07, 0x00, 0x00, 0x00, 0xff, 0xff}), ev, why));
+        CHECK(silkroad::smc::cas::ParseGmCallEvent(Pkt(0x3417, {0x03, 0x07, 0x00, 0x00, 0x00, 0xff, 0xff}), ev, why));
         CHECK(ev.has_text && ev.text.empty());
-        CHECK(silkroad::smc::cas::ParseItemEvent(Pkt(0x3415, {0x03, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00}), ev, why));
-        check::is_true(ev.has_text && ev.text.empty(), "smc_cas: 0x3415 empty chat text");
+        CHECK(silkroad::smc::cas::ParseGmCallEvent(Pkt(0x3417, {0x03, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00}), ev, why));
+        check::is_true(ev.has_text && ev.text.empty(), "smc_cas: 0x3417 empty chat text");
     }
     done("test_smc_cas_parse_string_clamped");
 
-    // Server text printed in human-readable mode is neutralised: ESC[31m in a 0x3415 text -> \x1b[31m.
+    // Server text printed in human-readable mode is neutralised: ESC[31m in a 0x3417 text -> \x1b[31m.
     {
-        silkroad::smc::cas::ItemEvent ev;
-        CHECK(silkroad::smc::cas::ParseItemEvent(
-            Pkt(0x3415, {0x03, 0x07, 0x00, 0x00, 0x00, 0x06, 0x00, 0x1b, '[', '3', '1', 'm', 0x7f}), ev, why));
+        silkroad::smc::cas::GmCallEvent ev;
+        CHECK(silkroad::smc::cas::ParseGmCallEvent(
+            Pkt(0x3417, {0x03, 0x07, 0x00, 0x00, 0x00, 0x06, 0x00, 0x1b, '[', '3', '1', 'm', 0x7f}), ev, why));
         CHECK(silkroad::smc::SafeText(ev.text) == "\\x1b[31m\\x7f");
         CHECK(silkroad::smc::SafeText("plain \xc3\xa9") == "plain \xc3\xa9");
     }

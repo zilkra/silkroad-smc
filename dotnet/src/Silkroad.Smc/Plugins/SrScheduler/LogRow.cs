@@ -2,7 +2,7 @@ namespace Silkroad.Smc.Plugins.SrScheduler
 {
     /// <summary>
     /// One row of the 0x8020 schedule log. The strings are the raw bytes of their <c>[u16 len]</c> form; the
-    /// occurrence time is kept verbatim because the widths of its components are not confirmed against a server.
+    /// occurrence time is the raw 16 bytes of a <see cref="ScheduleTime"/> (<see cref="ScheduleTime.FromBytes"/> reads them).
     /// </summary>
     public sealed class LogRow
     {
@@ -37,8 +37,8 @@ namespace Silkroad.Smc.Plugins.SrScheduler
         public byte[] OccurrenceType { get; }
 
         /// <summary>
-        /// The 16-byte occurrence time, raw. The console renders it as a date-time string, but the widths of the
-        /// components inside the block are not confirmed against a server.
+        /// The 16-byte occurrence time, raw: six u16 (year, month, day, hour, minute, second) and four reserved bytes.
+        /// <see cref="ScheduleTime.FromBytes"/> reads them.
         /// </summary>
         public byte[] OccurrenceTime { get; }
     }
