@@ -31,8 +31,8 @@ constexpr uint16_t kOpSearchQuery           = 0x741b;   // CAS.dll
 
 constexpr uint16_t kOpCharLookupResult      = 0x8009;   // handler table slot 0x8025 (CAS.dll)
 constexpr uint16_t kOpCharLookupFlaggedResult = 0x800a; // handler table slot 0x8026 (CAS.dll)
-constexpr uint16_t kOpItemEvent             = 0x3415;   // parser FUN_10005f00 (CAS.dll FUN_10005f00)
-constexpr uint16_t kOpItemList              = 0x3417;   // handler table slot 0x3433 (CAS.dll)
+constexpr uint16_t kOpItemUpdate            = 0x3415;   // answer / broadcast of 0x3414: table slot 0x3431, CAS.dll FUN_1000d260
+constexpr uint16_t kOpGmCallEvent           = 0x3417;   // GM-call chat session event: table slot 0x3433, CAS.dll FUN_10005f00
 constexpr uint16_t kOpRelayError            = 0xb203;   // console-session.md c3/c4
 constexpr uint16_t kOpListResult            = 0xb413;   // handler table slot 0xb42f (CAS.dll)
 constexpr uint16_t kOpChatSessionResult     = 0xb416;   // parser FUN_10005bf0 (CAS.dll FUN_10005bf0)
@@ -45,6 +45,8 @@ constexpr uint16_t kOpQuerySearchResult     = 0xb41b;   // handler table slot 0x
 constexpr size_t kMaxAccountChars = 127;   // "The length of User Account must be less than 128" (CAS.dll)
 constexpr size_t kMaxNameChars    = 15;    // "The length of character name must be less than 16" (CAS.dll)
 constexpr size_t kMaxChatChars    = 100;   // "Chatting Message must be smaller than 100 Bytes" (CAS.dll)
+constexpr size_t kMaxQueryChars   = 20;    // "Too long query string!" above 20 bytes (CAS.dll FUN_10007f10)
+constexpr size_t kMaxChatLogBytes = 4000;  // the console stops adding chat lines at 0xfa0 bytes (CAS.dll FUN_10005680)
 
 // ---- requests -----------------------------------------------------------------------------------
 // 0x7203 inner 0x4009: [u16 len][name] (CAS.dll).
@@ -62,55 +64,57 @@ silkroad::net::Packet BuildCharLookupFlagged(uint8_t flag, const std::string &na
 // [u16 len] string FUN_10002dd0 appends. A u32 is the best-supported width.
 struct ChatSessionOp {
     uint8_t op = 0;
-    uint32_t arg = 0;            // GM-call id / record key (unconfirmed width)
+    uint32_t arg = 0;            // op 0: the character id from the 0x800a answer (flag 2); op 1 and 2: the session id of the 0xb416 answer
     std::string text;            // chat line; only sent for op 2
 };
 silkroad::net::Packet BuildChatSessionOp(const ChatSessionOp &op);
 
-// 0x7418 chat-log request: [u32 key][u16 field][u16 len][account][u16 len][char] (CAS.dll,
-// all four widths literal arguments of FUN_1001c3e0). Retail builds it as a CMassiveMsg (FUN_1001c390 /
-// FUN_1001c790(0x7418) / FUN_1001c600), so the wire form is the 0x600d multi-part framing:
-// send it with the frames MassiveFrames() returns, never as a plain 0x7418 packet.
-silkroad::net::Packet BuildChatLogRequest(uint32_t key, uint16_t field, const std::string &account,
-                                const std::string &char_name);
+// 0x7418 chat-log upload: [u32 serial][u16 shard id][u16 len]character name[u16 len]conversation text (CAS.dll FUN_10005680,
+// the widths are literal arguments of FUN_1001c3e0). The console sends it when it closes a chat session: serial and
+// shard id come from the session, the name is the player's character, and the text is the session's chat lines joined,
+// at most 4000 bytes (the loop at 0x100056fd stops adding lines before the text would pass 0xfa0). There is no account
+// string. It WRITES: it hands a conversation to the server to be stored. Returns an empty packet when the text is longer
+// than kMaxChatLogBytes or a string does not fit its prefix.
+// Retail builds it as a CMassiveMsg (FUN_1001c390 / FUN_1001c790(0x7418) / FUN_1001c600), so the wire form is the 0x600d
+// multi-part framing: send it with the frames MassiveFrames() returns, never as a plain 0x7418 packet.
+silkroad::net::Packet BuildChatLogRequest(uint32_t serial, uint16_t shard_id, const std::string &character_name,
+                                          const std::string &conversation);
 
-// 0x7419 search: [u16 len]s1, [u16 len]s2, u8, u8, u32, u32, [u16 len]s3, s4, s5 -- exactly FIVE strings
-// (CAS.dll FUN_10002dd0: FUN_10002dd0 x2, four FUN_10002390 numeric appends at
-// FUN_10002dd0 x3).
-// Unconfirmed: (a) the four numeric widths are register-borne raw appends; the two adjacent stack bytes
-// are read as 1-byte locals and the two whole slots as u32, the best-supported
-// reading; (b) which UI field feeds which string slot: the dialog has three guarded edits (user account
-// < 128, two character names < 16) plus two more text fields, but the string appends take their
-// pointers from registers, so the slots are named neutrally.
+// 0x7419 search: [u16 len]begin, [u16 len]end, u8 category, u8 finish type, u16 shard id, u32 serial, [u16 len]report user,
+// [u16 len]report character, [u16 len]target character (CAS.dll FUN_10010700; the widths are the `edi` loads at 0x1001097d
+// to 0x100109b0). Fields come from the search dialog: begin/end = the two date-time pickers ("Period"),
+// formatted "%d-%d-%d %02d:%02d:%02d" (month and day NOT zero padded: 2026-1-2 03:04:05); category = combo 0x413
+// "Category" (0xff = any); finish_type = combo 0x405 "Type of Fin" (0xff = any); shard_id = combo 0x410 "Shard" (0xffff =
+// any); serial = edit 0x3e8 "Serial"; report_user = edit 0x411 "Report User" (an account, under 128 characters);
+// report_char = edit 0x412 "Report Char" and target_char = edit 0x414 "Target Char" (names, under 16 characters).
 struct SearchRequest {
-    std::string text1;
-    std::string text2;
-    uint8_t flag1 = 0;
-    uint8_t flag2 = 0;
-    uint32_t value1 = 0;
-    uint32_t value2 = 0;
-    std::string text3;
-    std::string text4;
-    std::string text5;
+    std::string begin;
+    std::string end;
+    uint8_t category = 0xff;
+    uint8_t finish_type = 0xff;
+    uint16_t shard_id = 0xffff;
+    uint32_t serial = 0;
+    std::string report_user;
+    std::string report_char;
+    std::string target_char;
 };
 silkroad::net::Packet BuildSearch(const SearchRequest &req);
 
-// 0x741b free-text search: [u16 category][u8 flag][u16 len]str1, str2, query (CAS.dll).
-// Unconfirmed: the two leading appends are pointer expressions; the u16 is the category combo
-// (FUN_10020ca0() & 0xffff) and the u8 is the adjacent byte.
-silkroad::net::Packet BuildSearchQuery(uint16_t category, uint8_t flag, const std::string &str1,
-                             const std::string &str2, const std::string &query);
+// 0x741b query search: [u16 shard id][u8 query by][u16 len]query[u16 len]begin[u16 len]end (CAS.dll FUN_10007f10):
+// shard_id = combo 0x410 "Shard", query_by = combo 0x413 "Query By", query = edit 0x418 "QueryString" (at most 20 bytes),
+// begin/end = the two pickers, formatted like 0x7419.
+silkroad::net::Packet BuildSearchQuery(uint16_t shard_id, uint8_t query_by, const std::string &query,
+                                       const std::string &begin, const std::string &end);
 
-// 0x3414 CAS item action (sent multi-part: 0x600d, CAS.dll). Every shape starts
-// [u8 action][u32 casIndex]; the tail is chosen by SHAPE (all strings are [u16 len][bytes]: FUN_10007760
-// and FUN_1000f620 both append that form):
-//   - flag shape        (FUN_1000b760): [u8 flag]                   -> has_flag
-//   - three-string shape (: FUN_10007760, FUN_1000f620, FUN_10007760)
-//   - two-string shape
-//   - no-tail shape      (FUN_1000be90): literal u8 2, u32 only
-// The shape is selected by the UI combo index iVar2 = FUN_10020ca0(); the action
-// byte written is an unshown stack local. Unconfirmed: which action value
-// goes with which shape, and what each string means -- the action byte is a free input.
+// 0x3414 CAS item action (sent multi-part: 0x600d, CAS.dll). Every shape starts [u8 action][u32 cas index]; the tail is
+// chosen by the action (all strings are [u16 len][bytes]):
+//   1 update category (FUN_1000b760): [u8 category]            -> has_flag
+//   2 take charge (FUN_1000be90): no tail
+//   3 drop charge / back to the wait list (FUN_1000ba60): [str GM name][str memo]       -> two strings
+//   4 set unable: [str GM name][str memo]                                                -> two strings
+//   5 set completed: [str GM name][str memo][str answer]; the console refuses an empty answer -> three strings
+// The GM name is the console user's name, the memo is edit 0x40c and the answer edit 0x40d. Action 0 ("Add item") is only
+// ever a push from the server (0x3415). The builder does not check the action against the shape, the caller does.
 struct ItemAction {
     uint8_t action = 0;
     uint32_t cas_index = 0;
@@ -165,17 +169,36 @@ struct ChatSessionResult {
 };
 bool ParseChatSessionResult(const silkroad::net::Packet &pkt, ChatSessionResult &out, std::string &why);
 
-// 0x3415 GMCall event push: [u8 event][u32 gmcallId] and, for event 3 only, [u16 len]text
-// (CAS.dll FUN_10007600, then FUN_10007600). FUN_10007600 clamps an over-long length to
-// the bytes left, and throws only when the 2-byte length itself is missing. Trailing bytes are ignored.
-// 0 accepted, 1 denied, 2 closed by user, 3 open the chat window.
-struct ItemEvent {
+// 0x3417 GM-call chat session event: [u8 event][u32 gmcall id] and, for event 3 only, [u16 len]text (CAS.dll FUN_10005f00,
+// then FUN_10007600). FUN_10007600 clamps an over-long length to the bytes left, and throws only when the 2-byte length
+// itself is missing. Trailing bytes are ignored. 0 accepted, 1 denied, 2 closed by user, 3 open the chat window.
+struct GmCallEvent {
     uint8_t event = 0;
     uint32_t gmcall_id = 0;
     bool has_text = false;
     std::string text;
 };
-bool ParseItemEvent(const silkroad::net::Packet &pkt, ItemEvent &out, std::string &why);
+bool ParseGmCallEvent(const silkroad::net::Packet &pkt, GmCallEvent &out, std::string &why);
+
+// 0x3415 CAS item update, the answer / broadcast of 0x3414: [u8 code][u8 flag] (CAS.dll FUN_1000d260). flag 2 is a failure
+// and nothing more is read ("Failed To Update ..."). Otherwise by code:
+//   0 new item: one CasItem row, as in 0xb413 without its `more` byte (kept raw in `row`);
+//   1 category changed: [u32 cas index][u8 category];
+//   2, 3, 4 take charge, drop charge, unable: [u32 cas index][u16 len]text1[u16 len]text2 (the 0x3414 request of drop
+//     charge and unable carries a GM name and a memo in this order);
+//   5 processed: [u32 cas index].
+// A code above 5 reads nothing more. Trailing bytes are ignored.
+struct ItemUpdate {
+    uint8_t code = 0;
+    uint8_t flag = 0;
+    bool failed = false;          // flag == 2
+    uint32_t cas_index = 0;       // codes 1 to 5
+    uint8_t category = 0;         // code 1
+    std::string text1;            // codes 2 to 4
+    std::string text2;            // codes 2 to 4
+    std::vector<uint8_t> row;     // code 0: the rest of the body
+};
+bool ParseItemUpdate(const silkroad::net::Packet &pkt, ItemUpdate &out, std::string &why);
 
 // Answers whose handler bodies the export never decompiled (CAS.dll are LAB_ labels):
 // opcode is checked, the body is kept verbatim and must be non-truncated by definition.
@@ -187,7 +210,6 @@ bool ParseStatisticsResult(const silkroad::net::Packet &pkt, RawResult &out, std
 bool ParseChatLogResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);         // 0xb418
 bool ParseSearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);          // 0xb419
 bool ParseQuerySearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);     // 0xb41b
-bool ParseItemList(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);              // 0x3417
 bool ParseCharLookup(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);            // 0x8009
 bool ParseCharLookupFlagged(const silkroad::net::Packet &pkt, RawResult &out, std::string &why);     // 0x800a
 

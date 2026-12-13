@@ -370,13 +370,19 @@ void UserControlCase(const Case &c) {
             for (size_t i = 0; i < page.rows.size() && i < v.Dec("rows"); ++i) {
                 const std::string r = "r" + std::to_string(i) + "_";
                 const silkroad::smc::user_control::UserRow &row = page.rows[i];
-                v.SameNum((r + "account_u32").c_str(), row.account_id, v.Num(r + "account_u32"));
-                v.SameNum((r + "char_u32").c_str(), row.char_id, v.Num(r + "char_u32"));
+                v.SameNum((r + "client_ip_u32").c_str(), row.client_ip, v.Num(r + "client_ip_u32"));
+                v.SameNum((r + "jid_u32").c_str(), row.jid, v.Num(r + "jid_u32"));
                 v.SameNum((r + "grade_u8").c_str(), row.grade, v.Num(r + "grade_u8"));
-                v.SameBytes((r + "text").c_str(), Bytes(row.text.begin(), row.text.end()), v.Hex(r + "text"));
-                v.SameNum((r + "class_u8").c_str(), row.class_byte, v.Num(r + "class_u8"));
-                v.SameNum((r + "tariff_u16").c_str(), row.tariff, v.Num(r + "tariff_u16"));
-                v.SameBytes((r + "ip").c_str(), Bytes(row.ip.begin(), row.ip.end()), v.Hex(r + "ip"));
+                v.SameBytes((r + "user_id").c_str(), Bytes(row.user_id.begin(), row.user_id.end()), v.Hex(r + "user_id"));
+                v.SameNum((r + "content_u8").c_str(), row.content_id, v.Num(r + "content_u8"));
+                v.SameNum((r + "shard_u16").c_str(), row.shard_id, v.Num(r + "shard_u16"));
+                v.SameBytes((r + "login_time").c_str(), Bytes(row.login_time.begin(), row.login_time.end()), v.Hex(r + "login_time"));
+                if (v.Has(r + "client_ip_text")) {
+                    v.Same((r + "client_ip_text").c_str(), silkroad::smc::user_control::Ipv4Text(row.client_ip), v.Raw(r + "client_ip_text"));
+                }
+                if (v.Has(r + "login_time_text")) {
+                    v.Same((r + "login_time_text").c_str(), silkroad::smc::user_control::LoginTimeText(row), v.Raw(r + "login_time_text"));
+                }
             }
         }
     } else if (kind == "ban_result") {
@@ -533,24 +539,24 @@ void CasCase(const Case &c) {
             op.text = v.Str("text");
             CheckBuilt(v, cs::BuildChatSessionOp(op));
         } else if (m == "chat_log") {
-            CheckBuilt(v, cs::BuildChatLogRequest(v.Num("key_u32"), static_cast<uint16_t>(v.Num("field_u16")),
-                                                  v.Str("account"), v.Str("char")));
+            CheckBuilt(v, cs::BuildChatLogRequest(v.Num("serial_u32"), static_cast<uint16_t>(v.Num("shard_u16")),
+                                                  v.Str("character"), v.Str("conversation")));
         } else if (m == "search") {
             cs::SearchRequest req;
-            req.text1 = v.Str("text1");
-            req.text2 = v.Str("text2");
-            req.flag1 = static_cast<uint8_t>(v.Num("flag1_u8"));
-            req.flag2 = static_cast<uint8_t>(v.Num("flag2_u8"));
-            req.value1 = v.Num("value1_u32");
-            req.value2 = v.Num("value2_u32");
-            req.text3 = v.Str("text3");
-            req.text4 = v.Str("text4");
-            req.text5 = v.Str("text5");
+            req.begin = v.Str("begin");
+            req.end = v.Str("end");
+            req.category = static_cast<uint8_t>(v.Num("category_u8"));
+            req.finish_type = static_cast<uint8_t>(v.Num("finish_type_u8"));
+            req.shard_id = static_cast<uint16_t>(v.Num("shard_u16"));
+            req.serial = v.Num("serial_u32");
+            req.report_user = v.Str("report_user");
+            req.report_char = v.Str("report_char");
+            req.target_char = v.Str("target_char");
             CheckBuilt(v, cs::BuildSearch(req));
         } else if (m == "search_query") {
-            CheckBuilt(v, cs::BuildSearchQuery(static_cast<uint16_t>(v.Num("category_u16")),
-                                               static_cast<uint8_t>(v.Num("flag_u8")), v.Str("str1"), v.Str("str2"),
-                                               v.Str("query")));
+            CheckBuilt(v, cs::BuildSearchQuery(static_cast<uint16_t>(v.Num("shard_u16")),
+                                               static_cast<uint8_t>(v.Num("query_by_u8")), v.Str("query"), v.Str("begin"),
+                                               v.Str("end")));
         } else if (m == "item_action") {
             cs::ItemAction a;
             a.action = static_cast<uint8_t>(v.Num("action_u8"));
@@ -587,15 +593,29 @@ void CasCase(const Case &c) {
             v.Same("has_text", a.has_text ? "1" : "0", v.Raw("has_text"));
             v.SameBytes("text", Bytes(a.text.begin(), a.text.end()), v.Hex("text"));
         }
-    } else if (kind == "item_event") {
-        cs::ItemEvent a;
-        const bool ok = cs::ParseItemEvent(Pkt(v), a, why);
+    } else if (kind == "gm_call_event") {
+        cs::GmCallEvent a;
+        const bool ok = cs::ParseGmCallEvent(Pkt(v), a, why);
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
         if (ok && v.Raw("result") == "ok") {
             v.SameNum("event_u8", a.event, v.Num("event_u8"));
             v.SameNum("gmcall_id_u32", a.gmcall_id, v.Num("gmcall_id_u32"));
             v.Same("has_text", a.has_text ? "1" : "0", v.Raw("has_text"));
             v.SameBytes("text", Bytes(a.text.begin(), a.text.end()), v.Hex("text"));
+        }
+    } else if (kind == "item_update") {
+        cs::ItemUpdate a;
+        const bool ok = cs::ParseItemUpdate(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("code_u8", a.code, v.Num("code_u8"));
+            v.SameNum("flag_u8", a.flag, v.Num("flag_u8"));
+            v.Same("failed", a.failed ? "1" : "0", v.Raw("failed"));
+            v.SameNum("cas_index_u32", a.cas_index, v.Num("cas_index_u32"));
+            v.SameNum("category_u8", a.category, v.Num("category_u8"));
+            v.Same("text1", a.text1, v.Str("text1"));
+            v.Same("text2", a.text2, v.Str("text2"));
+            v.SameBytes("row", a.row, v.Hex("row"));
         }
     } else if (kind == "raw_result") {
         const std::string m = v.Raw("message");
@@ -606,7 +626,6 @@ void CasCase(const Case &c) {
         else if (m == "chat_log") ok = cs::ParseChatLogResult(Pkt(v), a, why);
         else if (m == "search") ok = cs::ParseSearchResult(Pkt(v), a, why);
         else if (m == "query_search") ok = cs::ParseQuerySearchResult(Pkt(v), a, why);
-        else if (m == "item_list") ok = cs::ParseItemList(Pkt(v), a, why);
         else if (m == "char_lookup") ok = cs::ParseCharLookup(Pkt(v), a, why);
         else if (m == "char_lookup_flagged") ok = cs::ParseCharLookupFlagged(Pkt(v), a, why);
         else { Fail(v.Where(), "unknown message '" + m + "'"); return; }

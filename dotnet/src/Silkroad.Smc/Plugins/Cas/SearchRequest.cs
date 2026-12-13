@@ -3,36 +3,36 @@ using System;
 namespace Silkroad.Smc.Plugins.Cas
 {
     /// <summary>
-    /// The fields of the five-string CAS search request. Which dialog field feeds which string slot, the meaning of
-    /// the two flags and the widths of the two numeric values are not confirmed against a server.
+    /// The fields of the 0x7419 search request (CAS.dll FUN_10010700). Dates are text like the console writes them:
+    /// <c>%d-%d-%d %02d:%02d:%02d</c>, month and day not zero padded, e.g. <c>2026-1-2 03:04:05</c>.
     /// </summary>
     public sealed class SearchRequest
     {
-        /// <summary>The first text field, raw bytes.</summary>
-        public byte[] Text1 { get; set; } = Array.Empty<byte>();
+        /// <summary>The start of the period, raw bytes.</summary>
+        public byte[] Begin { get; set; } = Array.Empty<byte>();
 
-        /// <summary>The second text field, raw bytes.</summary>
-        public byte[] Text2 { get; set; } = Array.Empty<byte>();
+        /// <summary>The end of the period, raw bytes.</summary>
+        public byte[] End { get; set; } = Array.Empty<byte>();
 
-        /// <summary>The first flag byte.</summary>
-        public byte Flag1 { get; set; }
+        /// <summary>The category (combo "Category"); 0xFF = any.</summary>
+        public byte Category { get; set; } = 0xff;
 
-        /// <summary>The second flag byte.</summary>
-        public byte Flag2 { get; set; }
+        /// <summary>The finish type (combo "Type of Fin"); 0xFF = any.</summary>
+        public byte FinishType { get; set; } = 0xff;
 
-        /// <summary>The first u32 value; its width is not confirmed against a server.</summary>
-        public uint Value1 { get; set; }
+        /// <summary>The shard id (combo "Shard"); 0xFFFF = any.</summary>
+        public ushort ShardId { get; set; } = 0xffff;
 
-        /// <summary>The second u32 value; its width is not confirmed against a server.</summary>
-        public uint Value2 { get; set; }
+        /// <summary>The serial (edit "Serial").</summary>
+        public uint Serial { get; set; }
 
-        /// <summary>The third text field, raw bytes.</summary>
-        public byte[] Text3 { get; set; } = Array.Empty<byte>();
+        /// <summary>The reporting user account ("Report User"), under 128 characters in the console.</summary>
+        public byte[] ReportUser { get; set; } = Array.Empty<byte>();
 
-        /// <summary>The fourth text field, raw bytes.</summary>
-        public byte[] Text4 { get; set; } = Array.Empty<byte>();
+        /// <summary>The reporting character ("Report Char"), under 16 characters in the console.</summary>
+        public byte[] ReportChar { get; set; } = Array.Empty<byte>();
 
-        /// <summary>The fifth text field, raw bytes.</summary>
-        public byte[] Text5 { get; set; } = Array.Empty<byte>();
+        /// <summary>The target character ("Target Char"), under 16 characters in the console.</summary>
+        public byte[] TargetChar { get; set; } = Array.Empty<byte>();
     }
 }

@@ -133,44 +133,45 @@ silkroad::net::Packet BuildChatSessionOp(const ChatSessionOp &op) {
     return p;
 }
 
-// CAS.dll -- [u32 key][u16 field][u16 len][account][u16 len][char].
-silkroad::net::Packet BuildChatLogRequest(uint32_t key, uint16_t field, const std::string &account,
-                                const std::string &char_name) {
+// CAS.dll FUN_10005680 -- [u32 serial][u16 shard id][u16 len]character name[u16 len]conversation.
+silkroad::net::Packet BuildChatLogRequest(uint32_t serial, uint16_t shard_id, const std::string &character_name,
+                                          const std::string &conversation) {
     silkroad::net::Packet p;
     p.opcode = kOpChatLog;
-    PutU32(p.body, key);
-    PutU16(p.body, field);
-    if (!PutStr(p.body, account)) return silkroad::net::Packet{};
-    if (!PutStr(p.body, char_name)) return silkroad::net::Packet{};
+    if (conversation.size() > kMaxChatLogBytes) return silkroad::net::Packet{};
+    PutU32(p.body, serial);
+    PutU16(p.body, shard_id);
+    if (!PutStr(p.body, character_name)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, conversation)) return silkroad::net::Packet{};
     return p;
 }
 
-// CAS.dll -- str, str, u8, u8, u32, u32, str, str, str (five strings).
+// CAS.dll FUN_10010700 -- str begin, str end, u8, u8, u16, u32, str, str, str.
 silkroad::net::Packet BuildSearch(const SearchRequest &req) {
     silkroad::net::Packet p;
     p.opcode = kOpSearch;
-    if (!PutStr(p.body, req.text1)) return silkroad::net::Packet{};
-    if (!PutStr(p.body, req.text2)) return silkroad::net::Packet{};
-    PutU8(p.body, req.flag1);
-    PutU8(p.body, req.flag2);
-    PutU32(p.body, req.value1);
-    PutU32(p.body, req.value2);
-    if (!PutStr(p.body, req.text3)) return silkroad::net::Packet{};
-    if (!PutStr(p.body, req.text4)) return silkroad::net::Packet{};
-    if (!PutStr(p.body, req.text5)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, req.begin)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, req.end)) return silkroad::net::Packet{};
+    PutU8(p.body, req.category);
+    PutU8(p.body, req.finish_type);
+    PutU16(p.body, req.shard_id);
+    PutU32(p.body, req.serial);
+    if (!PutStr(p.body, req.report_user)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, req.report_char)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, req.target_char)) return silkroad::net::Packet{};
     return p;
 }
 
-// CAS.dll -- [u16 category][u8 flag][u16 len]str1, str2, query.
-silkroad::net::Packet BuildSearchQuery(uint16_t category, uint8_t flag, const std::string &str1,
-                             const std::string &str2, const std::string &query) {
+// CAS.dll FUN_10007f10 -- [u16 shard id][u8 query by][str query][str begin][str end].
+silkroad::net::Packet BuildSearchQuery(uint16_t shard_id, uint8_t query_by, const std::string &query,
+                                       const std::string &begin, const std::string &end) {
     silkroad::net::Packet p;
     p.opcode = kOpSearchQuery;
-    PutU16(p.body, category);
-    PutU8(p.body, flag);
-    if (!PutStr(p.body, str1)) return silkroad::net::Packet{};
-    if (!PutStr(p.body, str2)) return silkroad::net::Packet{};
+    PutU16(p.body, shard_id);
+    PutU8(p.body, query_by);
     if (!PutStr(p.body, query)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, begin)) return silkroad::net::Packet{};
+    if (!PutStr(p.body, end)) return silkroad::net::Packet{};
     return p;
 }
 
@@ -295,20 +296,68 @@ bool ParseChatSessionResult(const silkroad::net::Packet &pkt, ChatSessionResult 
     return true;
 }
 
-// CAS.dll -- [u8 event][u32 gmcallId] and, for event 3, [u16 len][text].
-bool ParseItemEvent(const silkroad::net::Packet &pkt, ItemEvent &out, std::string &why) {
-    if (!ExpectOpcode(pkt, kOpItemEvent, why)) return false;
+// CAS.dll FUN_10005f00 -- [u8 event][u32 gmcallId] and, for event 3, [u16 len][text].
+bool ParseGmCallEvent(const silkroad::net::Packet &pkt, GmCallEvent &out, std::string &why) {
+    if (!ExpectOpcode(pkt, kOpGmCallEvent, why)) return false;
     Reader r(pkt.body);
+    out = GmCallEvent{};
     if (!r.U8(out.event) || !r.U32(out.gmcall_id)) {
-        why = "truncated 0x3415 body";
+        why = "truncated 0x3417 body";
         return false;
     }
     if (out.event == 3) {
         if (!r.StrClamped(out.text)) {
-            why = "0x3415 event 3 has no readable [u16 len] chat text";
+            why = "0x3417 event 3 has no readable [u16 len] chat text";
             return false;
         }
         out.has_text = true;
+    }
+    return true;
+}
+
+// CAS.dll FUN_1000d260 -- [u8 code][u8 flag], flag 2 = failure, else by code (see the header).
+bool ParseItemUpdate(const silkroad::net::Packet &pkt, ItemUpdate &out, std::string &why) {
+    if (!ExpectOpcode(pkt, kOpItemUpdate, why)) return false;
+    Reader r(pkt.body);
+    out = ItemUpdate{};
+    if (!r.U8(out.code) || !r.U8(out.flag)) {
+        why = "truncated 0x3415 body (code, flag)";
+        return false;
+    }
+    if (out.flag == 2) {
+        out.failed = true;
+        return true;
+    }
+    switch (out.code) {
+    case 0:
+        out.row.assign(pkt.body.begin() + 2, pkt.body.end());
+        if (out.row.empty()) {
+            why = "0x3415 code 0 has no item row";
+            return false;
+        }
+        break;
+    case 1:
+        if (!r.U32(out.cas_index) || !r.U8(out.category)) {
+            why = "truncated 0x3415 code 1 body (cas index, category)";
+            return false;
+        }
+        break;
+    case 2:
+    case 3:
+    case 4:
+        if (!r.U32(out.cas_index) || !r.Str(out.text1) || !r.Str(out.text2)) {
+            why = "truncated 0x3415 body (cas index, two strings)";
+            return false;
+        }
+        break;
+    case 5:
+        if (!r.U32(out.cas_index)) {
+            why = "truncated 0x3415 code 5 body (cas index)";
+            return false;
+        }
+        break;
+    default:
+        break;   // retail reads nothing further for another code
     }
     return true;
 }
@@ -334,11 +383,6 @@ bool ParseSearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::st
 // CAS.dll -- body never decompiled.
 bool ParseQuerySearchResult(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
     return ParseRaw(pkt, kOpQuerySearchResult, out, why);
-}
-
-// CAS.dll -- body never decompiled.
-bool ParseItemList(const silkroad::net::Packet &pkt, RawResult &out, std::string &why) {
-    return ParseRaw(pkt, kOpItemList, out, why);
 }
 
 // CAS.dll -- body never decompiled.
