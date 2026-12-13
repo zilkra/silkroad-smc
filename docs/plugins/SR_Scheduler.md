@@ -121,8 +121,8 @@ First the hour, minute and second of both dates are cleared. Then, in this order
 
 Type 10 then copies the start time of day (0x034 to 0x036) into the start date and sets the end to start + duration + 10 seconds.
 The console lets a time function normalise the sum; the library does calendar arithmetic without a time zone.
-The console shows the messages "Duration is wrong" (retail prints the duration, 0, in brackets after the word), "Type Term Value is wrong", "Day Value is wrong", "DayOfWeek Value is wrong",
-"Week Value is wrong", "Month Value is wrong", "Repeat Minute Value is wrong" and "Active Minute Value is wrong". The library gives the same texts.
+The console shows the messages "Duration is wrong", "Type Term Value is wrong", "Day Value is wrong", "DayOfWeek Value is wrong",
+"Week Value is wrong", "Month Value is wrong", "Repeat Minute Value is wrong" and "Active Minute Value is wrong". The library gives the same texts, except that the first one leaves out the zero that retail prints in brackets.
 
 ### 0x4020 and 0x8020
 

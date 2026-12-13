@@ -210,7 +210,7 @@ bool PrepareScheduleRecord(ScheduleRecord &rec, std::string &why) {
     rec.end.hour = rec.end.minute = rec.end.second = 0;
     const auto positive = [](uint32_t v) { return static_cast<int32_t>(v) > 0; };   // the console compares signed
     if (!positive(rec.duration_seconds)) {
-        why = "Duration( 0 ) is wrong";
+        why = "Duration is wrong";
         return false;
     }
     const char *kTerm = "Type Term Value is wrong";

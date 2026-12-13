@@ -170,7 +170,7 @@ namespace Silkroad.Smc.Plugins.SrScheduler
             error = null;
             if ((int)record.DurationSeconds <= 0)
             {
-                error = "Duration( 0 ) is wrong";
+                error = "Duration is wrong";
                 return false;
             }
             const string term = "Type Term Value is wrong";
