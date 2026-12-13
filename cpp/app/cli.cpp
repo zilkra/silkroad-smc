@@ -77,8 +77,9 @@ SessionOpener &Opener() {
 
 const char *LoginErrorText(LoginError e) {
     switch (e) {
-    case LoginError::BadCredentials: return "login refused: bad user name or password";
-    case LoginError::DbError: return "login refused: the GlobalManager reported a database error";
+    case LoginError::BadCredentials: return "login refused: invalid user info (bad user name or password)";
+    case LoginError::DbError: return "login refused: server internal error (the GlobalManager could not run the login query)";
+    case LoginError::AccessDenied: return "login refused: access denied (the account may not use the console)";
     case LoginError::Version: return "login refused: console version rejected";
     case LoginError::Timeout: return "login timed out";
     case LoginError::Transport: return "connection lost during login";

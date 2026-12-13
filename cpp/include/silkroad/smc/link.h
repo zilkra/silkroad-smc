@@ -85,8 +85,10 @@ struct UserPoll {
 bool ParseUserPoll(const silkroad::net::Packet &packet, UserPoll &out, std::string &why);
 silkroad::net::Packet BuildUserPollRequest();
 
-// How a console login ended. Refusals are the 0xB001 bodies of docs/console-session.md (b).
-enum class LoginError { None, BadCredentials, DbError, Version, Timeout, Transport };
+// How a console login ended. Refusals are the 0xB001 bodies of docs/console-session.md (b):
+// {02} and {02 01} Version, {02 02} BadCredentials ("invalid user info"), {02 03} DbError ("server internal error"),
+// {02 04} AccessDenied (the account is known but lacks the console login permission). Retail: SMC.exe FUN_00423c80.
+enum class LoginError { None, BadCredentials, DbError, Version, Timeout, Transport, AccessDenied };
 
 // Session messages as plain codecs (no link needed); the shared test vectors (session.txt of the game build folder) pin them.
 // 0x2002 keep-alive: empty body.

@@ -178,6 +178,8 @@ namespace Silkroad.Smc
                         return LoginError.Version;
                     case 0x03:
                         return LoginError.DbError;
+                    case 0x04:
+                        return LoginError.AccessDenied;
                     default:
                         return LoginError.BadCredentials;
                 }

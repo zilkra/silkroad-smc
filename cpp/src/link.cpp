@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <vector>
 
 namespace silkroad::smc {
@@ -40,6 +41,20 @@ void PutStr(std::vector<uint8_t> &b, const std::string &s) {
     b.insert(b.end(), s.begin(), s.end());
 }
 
+// Retail compares the peer name with CompareStringA and NORM_IGNORECASE (SMC.exe FUN_00423960), so "globalmanager" is accepted.
+bool NameIs(const std::string &name, const char *want) {
+    const size_t n = std::strlen(want);
+    if (name.size() != n) return false;
+    for (size_t i = 0; i < n; ++i) {
+        const unsigned char a = static_cast<unsigned char>(name[i]);
+        const unsigned char b = static_cast<unsigned char>(want[i]);
+        const unsigned char la = (a >= 'A' && a <= 'Z') ? static_cast<unsigned char>(a + 32) : a;
+        const unsigned char lb = (b >= 'A' && b <= 'Z') ? static_cast<unsigned char>(b + 32) : b;
+        if (la != lb) return false;
+    }
+    return true;
+}
+
 LoginError MapRefusal(const std::vector<uint8_t> &body) {
     if (!body.empty() && body[0] == 0x01) return LoginError::None;
     if (body.size() == 1) return LoginError::Version;         // {02}: no version field
@@ -47,7 +62,8 @@ LoginError MapRefusal(const std::vector<uint8_t> &body) {
         switch (body[1]) {
             case 0x01: return LoginError::Version;            // version u32 != 0x18; not captured from retail
             case 0x03: return LoginError::DbError;
-            default:   return LoginError::BadCredentials;     // {02 02}, {02 04} permission refused
+            case 0x04: return LoginError::AccessDenied;       // the account lacks the SMC_Login permission
+            default:   return LoginError::BadCredentials;     // {02 02} invalid user info
         }
     }
     return LoginError::BadCredentials;
@@ -235,7 +251,7 @@ void Link::DeliverPlain(const silkroad::net::Packet &packet) {
     if (logging_in_) {
         if (packet.opcode == kOpIdent && !login_sent_) {
             std::string name;
-            if (ParseIdentName(packet, name) && name == kManagerName) {
+            if (ParseIdentName(packet, name) && NameIs(name, kManagerName)) {
                 if (!SendLoginRequest()) {
                     login_done_ = true;
                     login_result_ = LoginError::Transport;

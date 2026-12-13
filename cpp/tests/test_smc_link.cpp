@@ -184,6 +184,16 @@ int run_smc_link_tests() {
     check::is_true(RunRefusal({0x02}) == silkroad::smc::LoginError::Version, "test_smc_link_login_refusals/version");
     check::is_true(RunRefusal({0x02, 0x02}) == silkroad::smc::LoginError::BadCredentials, "test_smc_link_login_refusals/credentials");
     check::is_true(RunRefusal({0x02, 0x03}) == silkroad::smc::LoginError::DbError, "test_smc_link_login_refusals/db");
+    check::is_true(RunRefusal({0x02, 0x04}) == silkroad::smc::LoginError::AccessDenied, "test_smc_link_login_refusals/access_denied");
+    {   // retail compares the peer name without case (CompareStringA, NORM_IGNORECASE)
+        FakeTransport t;
+        silkroad::smc::Link link(t, Bare());
+        std::vector<uint8_t> lower = kGmIdent;
+        for (size_t i = 2; i < lower.size(); ++i) if (lower[i] >= 'A' && lower[i] <= 'Z') lower[i] = static_cast<uint8_t>(lower[i] + 32);
+        t.Feed(Pk(0x2001, lower));
+        t.Feed(Pk(0xb001, {0x01}));
+        check::is_true(link.Login("admin", "123123123", 2000) == silkroad::smc::LoginError::None, "test_smc_link_login_refusals/peer_name_case");
+    }
     done("test_smc_link_login_refusals");
 
     // Timeout / transport / wrong peer.

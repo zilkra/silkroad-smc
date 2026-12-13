@@ -272,6 +272,7 @@ const char *ErrorName(silkroad::smc::LoginError e) {
         case silkroad::smc::LoginError::Version: return "version";
         case silkroad::smc::LoginError::BadCredentials: return "bad_credentials";
         case silkroad::smc::LoginError::DbError: return "db_error";
+        case silkroad::smc::LoginError::AccessDenied: return "access_denied";
         case silkroad::smc::LoginError::Timeout: return "timeout";
         case silkroad::smc::LoginError::Transport: return "transport";
     }
