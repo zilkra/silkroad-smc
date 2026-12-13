@@ -189,7 +189,7 @@ namespace Silkroad.Smc.Tests
                 case "versions":
                     return ModulePatchCodec.BuildModuleVersionListRequest();
                 case "prepare_patch":
-                    return ModulePatchCodec.BuildPreparePatchRequest((byte)c.Num("first_u8"), (byte)c.Num("second_u8"));
+                    return ModulePatchCodec.BuildPreparePatchRequest((byte)c.Num("module_u8"), (byte)c.Num("content_u8"));
                 case "file_ack":
                     return ModulePatchCodec.BuildPatchFileAck((byte)c.Num("status_u8"));
                 case "upload":

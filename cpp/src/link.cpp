@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <vector>
 
 namespace silkroad::smc {
@@ -40,6 +41,20 @@ void PutStr(std::vector<uint8_t> &b, const std::string &s) {
     b.insert(b.end(), s.begin(), s.end());
 }
 
+// Retail compares the peer name with CompareStringA and NORM_IGNORECASE (SMC.exe FUN_00423960), so "globalmanager" is accepted.
+bool NameIs(const std::string &name, const char *want) {
+    const size_t n = std::strlen(want);
+    if (name.size() != n) return false;
+    for (size_t i = 0; i < n; ++i) {
+        const unsigned char a = static_cast<unsigned char>(name[i]);
+        const unsigned char b = static_cast<unsigned char>(want[i]);
+        const unsigned char la = (a >= 'A' && a <= 'Z') ? static_cast<unsigned char>(a + 32) : a;
+        const unsigned char lb = (b >= 'A' && b <= 'Z') ? static_cast<unsigned char>(b + 32) : b;
+        if (la != lb) return false;
+    }
+    return true;
+}
+
 LoginError MapRefusal(const std::vector<uint8_t> &body) {
     if (!body.empty() && body[0] == 0x01) return LoginError::None;
     if (body.size() == 1) return LoginError::Version;         // {02}: no version field
@@ -47,7 +62,8 @@ LoginError MapRefusal(const std::vector<uint8_t> &body) {
         switch (body[1]) {
             case 0x01: return LoginError::Version;            // version u32 != 0x18; not captured from retail
             case 0x03: return LoginError::DbError;
-            default:   return LoginError::BadCredentials;     // {02 02}, {02 04} permission refused
+            case 0x04: return LoginError::AccessDenied;       // the account lacks the SMC_Login permission
+            default:   return LoginError::BadCredentials;     // {02 02} invalid user info
         }
     }
     return LoginError::BadCredentials;
@@ -235,7 +251,7 @@ void Link::DeliverPlain(const silkroad::net::Packet &packet) {
     if (logging_in_) {
         if (packet.opcode == kOpIdent && !login_sent_) {
             std::string name;
-            if (ParseIdentName(packet, name) && name == kManagerName) {
+            if (ParseIdentName(packet, name) && NameIs(name, kManagerName)) {
                 if (!SendLoginRequest()) {
                     login_done_ = true;
                     login_result_ = LoginError::Transport;
@@ -340,7 +356,9 @@ std::string TextAt(const std::vector<uint8_t> &rec, size_t pos, size_t size) {
 }
 }  // namespace
 
-// Process record (0x28): u16 id, u16 shard at +4, u8 program at +0xa, u16 certifier at +0xc, u16 port at +0xe, u32 state at +0x10.
+// Process record (0x28): u16 id, u16 shard at +4, u32 machine address at +6, u8 program at +0xa, u16 certifier at +0xc, u16 port at +0xe,
+// u32 state at +0x10. The machine is the 0x47 record whose u32 at +0 equals the address; its u16 at +0x45 is the MachineManager node id
+// (SMC.exe FUN_00405910 keys the machines by that address; ServerControl.dll FUN_10007dd0 reads `+0x45` of the process's machine).
 std::vector<ServerProcess> Architecture::Servers() const {
     std::vector<ServerProcess> servers;
     for (const auto &rec : lists[kArchitectureServerList]) {
@@ -348,6 +366,14 @@ std::vector<ServerProcess> Architecture::Servers() const {
         s.id = U16At(rec, 0);
         s.shard_id = U16At(rec, 4);
         s.certifier_id = U16At(rec, 0xc);
+        const uint32_t address = static_cast<uint32_t>(U16At(rec, 6)) | (static_cast<uint32_t>(U16At(rec, 8)) << 16);
+        for (const auto &machine : lists[kArchitectureMachineList]) {
+            const uint32_t key = static_cast<uint32_t>(U16At(machine, 0)) | (static_cast<uint32_t>(U16At(machine, 2)) << 16);
+            if (key == address) {
+                s.machine_manager_id = U16At(machine, 0x45);
+                break;
+            }
+        }
         s.port = U16At(rec, 0xe);
         s.state = static_cast<uint32_t>(U16At(rec, 0x10)) | (static_cast<uint32_t>(U16At(rec, 0x12)) << 16);
         for (const auto &program : lists[kArchitectureProgramList]) {

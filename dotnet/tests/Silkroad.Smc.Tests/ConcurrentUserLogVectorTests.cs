@@ -15,7 +15,7 @@ namespace Silkroad.Smc.Tests
         [Fact]
         public void TheFileHoldsAllItsCases()
         {
-            Assert.True(VectorFile.Load(File).Count >= 21);
+            Assert.True(VectorFile.Load(File).Count >= 16);
         }
 
         [Theory]
@@ -27,7 +27,7 @@ namespace Silkroad.Smc.Tests
             {
                 case "request":
                     VectorChecks.AssertBuilt(c, ConcurrentUserLogCodec.BuildGetConcurrentUserLog(
-                        (ushort)c.Num("period_u16"), (byte)c.Num("shard_u8"), c.Str("begin"), c.Str("end")));
+                        (ushort)c.Num("shard_u16"), (byte)c.Num("period_u8"), c.Str("begin"), c.Str("end")));
                     break;
 
                 case "log_result":
@@ -35,16 +35,16 @@ namespace Silkroad.Smc.Tests
                     if (VectorChecks.AssertDecoded(c, ok))
                     {
                         Assert.Null(error);
-                        Assert.Equal(c.Num("header_u16"), (uint)result!.Header);
-                        Assert.Equal(c.Dec("shards"), result.Shards.Count);
-                        Assert.Equal(c.Dec("periods"), result.Periods.Count);
-                        for (int i = 0; i < result.Shards.Count; i++)
+                        Assert.Equal(c.Num("header_u16"), (uint)result!.ShardId);
+                        Assert.Equal(c.Dec("records"), result.Records.Count);
+                        for (int i = 0; i < result.Records.Count; i++)
                         {
-                            Assert.Equal(c.Bytes("s" + i + "_raw"), result.Shards[i].Record.Raw);
-                        }
-                        for (int i = 0; i < result.Periods.Count; i++)
-                        {
-                            Assert.Equal(c.Bytes("p" + i + "_raw"), result.Periods[i].Record.Raw);
+                            string p = "r" + i + "_";
+                            LogRecord row = result.Records[i];
+                            Assert.Equal(c.Raw(p + "begin"), TimeText(row.Begin));
+                            Assert.Equal(c.Raw(p + "end"), TimeText(row.End));
+                            Assert.Equal(c.Num(p + "shard_u16"), (uint)row.ShardId);
+                            Assert.Equal(c.Num(p + "users_u32"), row.Users);
                         }
                     }
                     else
@@ -61,6 +61,9 @@ namespace Silkroad.Smc.Tests
                     throw new Xunit.Sdk.XunitException("unknown kind " + c.Raw("kind"));
             }
         }
+
+        private static string TimeText(LogTime t) =>
+            t.Year + "," + t.Month + "," + t.Day + "," + t.Hour + "," + t.Minute + "," + t.Second + "," + t.Fraction;
 
         private static uint Constant(string name)
         {

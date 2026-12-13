@@ -158,6 +158,7 @@ namespace Silkroad.Smc.Tests
         [Theory]
         [InlineData("0202", LoginError.BadCredentials)]
         [InlineData("0203", LoginError.DbError)]
+        [InlineData("0204", LoginError.AccessDenied)]
         [InlineData("0201", LoginError.Version)]
         [InlineData("02", LoginError.Version)]
         public async Task ARefusedLoginIsReturnedNotThrown(string answer, LoginError expected)
@@ -174,6 +175,22 @@ namespace Silkroad.Smc.Tests
                 Assert.Equal(expected, await login);
                 Assert.False(session.IsLoggedIn);
                 Assert.Null(server.Read(300));   // nothing is asked of a server that refused the login
+            }
+        }
+
+        [Fact]
+        public async Task ThePeerNameIsComparedWithoutCase()
+        {
+            (PipeTransport client, PipeTransport serverEnd) = PipeTransport.CreatePair();
+            ServerPeer server = new ServerPeer(serverEnd);
+            using (SmcSession session = new SmcSession(client, new SmcSessionOptions { SecurityHandshake = false }))
+            {
+                Task<LoginError> login = session.LoginAsync("operator", "pa55word");
+                server.Expect(SessionCodec.OpIdent);
+                server.Send(SessionCodec.OpIdent, Ident("globalmanager"));
+                server.Expect(SessionCodec.OpLogin);   // retail compares with NORM_IGNORECASE, so the login goes out
+                server.Send(SessionCodec.OpLoginResult, Convert.FromHexString("0204"));
+                Assert.Equal(LoginError.AccessDenied, await login);
             }
         }
 

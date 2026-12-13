@@ -92,6 +92,7 @@ namespace Silkroad.Smc.Tests
                         Assert.Null(writeError);
                         Assert.Equal(c.Flag("has_result"), write!.HasResult);
                         Assert.Equal(c.Num("result_u8"), (uint)write.Result);
+                        Assert.Equal(c.Num("result_u8") == 1 && c.Flag("has_result"), write.Ok);
                     }
                     else
                     {

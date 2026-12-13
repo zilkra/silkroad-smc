@@ -19,9 +19,10 @@
 #                         the password, [u16 len]MD5 hex of the empty text, u32 0x18. A user or
 #                         password of more than 259 characters is refused (nothing is sent).
 # kind = login_result     direction = s2c, opcode_u16, body, error: the meaning of the 0xB001
-#                         body (ok | version | bad_credentials | db_error | transport). A body that
-#                         starts with 01 is a success; transport is the answer to a packet that is
-#                         not 0xB001.
+#                         body (ok | version | bad_credentials | db_error | access_denied | transport).
+#                         A body that starts with 01 is a success; transport is the answer to a packet
+#                         that is not 0xB001. Retail (SMC.exe FUN_00423c80): 02 then 01 wrong version,
+#                         02 invalid user info, 03 server internal error, 04 access denied.
 # kind = architecture     direction = s2c, opcode_u16, body, result (ok | refused), and for ok
 #                         counts (the record count of each of the nine lists, decimal, comma
 #                         separated), shard_ids (u16 hex values of the shard list, comma separated,
@@ -219,11 +220,14 @@ body = 01
 error = ok
 end
 
+# The full success body (derived by hand from the GlobalManager writer, sub_443540 and FUN_00491b60):
+# 01, two bytes (permission class, division number), then three lists, each { 01 record }* 02 after a 00.
+# Here all three lists are empty: 00 02 00 02 00 02. The console reads only the first byte.
 case login_result_ok_with_tail
 kind = login_result
 direction = s2c
 opcode_u16 = b001
-body = 010000
+body = 010103000200020002
 error = ok
 end
 
@@ -259,12 +263,13 @@ body = 0203
 error = db_error
 end
 
+# 02 04: the GlobalManager found the account but it lacks the SMC_Login permission; retail says "access denied".
 case login_result_permission_refused
 kind = login_result
 direction = s2c
 opcode_u16 = b001
 body = 0204
-error = bad_credentials
+error = access_denied
 end
 
 case login_result_unknown_code

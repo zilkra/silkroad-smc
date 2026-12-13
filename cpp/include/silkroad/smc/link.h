@@ -30,6 +30,7 @@ constexpr size_t kArchitectureRecordSize[kArchitectureListCount] = {0x41, 0x41, 
 constexpr size_t kArchitectureShardList = 5;          // the 0x22f records are the shards
 constexpr size_t kShardUsersOffset = 0x22d;           // u16 online users inside a shard record
 constexpr size_t kArchitectureProgramList = 0;        // the first 0x41 records: u8 program id, 64-byte name
+constexpr size_t kArchitectureMachineList = 6;        // the 0x47 records are the machines: u32 address at +0, u16 MachineManager node id at +0x45
 constexpr size_t kArchitectureServerList = 7;         // the 0x28 records are the server processes
 
 // The run state of a server process. Retail offers a launch only in state 0 or 8 and calls 4 and 5 "Standby and
@@ -45,6 +46,7 @@ struct ServerProcess {
     uint16_t id = 0;
     uint16_t shard_id = 0;       // 0 for a process that serves no single shard
     uint16_t certifier_id = 0;   // the process it certifies against
+    uint16_t machine_manager_id = 0;   // node id of the MachineManager of the machine it runs on; 0 when the machine is not listed
     uint16_t port = 0;
     uint32_t state = 0;
     std::string program;         // for example "SR_ShardManager"; empty when the program list does not name it
@@ -85,8 +87,10 @@ struct UserPoll {
 bool ParseUserPoll(const silkroad::net::Packet &packet, UserPoll &out, std::string &why);
 silkroad::net::Packet BuildUserPollRequest();
 
-// How a console login ended. Refusals are the 0xB001 bodies of docs/console-session.md (b).
-enum class LoginError { None, BadCredentials, DbError, Version, Timeout, Transport };
+// How a console login ended. Refusals are the 0xB001 bodies of docs/console-session.md (b):
+// {02} and {02 01} Version, {02 02} BadCredentials ("invalid user info"), {02 03} DbError ("server internal error"),
+// {02 04} AccessDenied (the account is known but lacks the console login permission). Retail: SMC.exe FUN_00423c80.
+enum class LoginError { None, BadCredentials, DbError, Version, Timeout, Transport, AccessDenied };
 
 // Session messages as plain codecs (no link needed); the shared test vectors (session.txt of the game build folder) pin them.
 // 0x2002 keep-alive: empty body.

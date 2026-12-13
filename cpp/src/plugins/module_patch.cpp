@@ -75,13 +75,12 @@ silkroad::net::Packet BuildModuleVersionListRequest() {
     return packet;
 }
 
-silkroad::net::Packet BuildPreparePatchRequest(uint8_t first_byte_module_key, uint8_t second_byte_menu_choice) {
-    // ModulePatch.dll: two one-byte stores, (undefined1)uStack_4 then (undefined1)param_1.
-    // Unconfirmed: meaning from (call site) / (0xb104 compares record +6 with +0x40ec4), not a capture.
+silkroad::net::Packet BuildPreparePatchRequest(uint8_t module_id, uint8_t content_id) {
+    // ModulePatch.dll FUN_10002fc0: module id, then content id, one byte each.
     silkroad::net::Packet packet;
     packet.opcode = kOpPreparePatchRequest;
-    packet.body.push_back(first_byte_module_key);
-    packet.body.push_back(second_byte_menu_choice);
+    packet.body.push_back(module_id);
+    packet.body.push_back(content_id);
     return packet;
 }
 

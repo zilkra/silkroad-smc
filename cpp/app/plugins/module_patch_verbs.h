@@ -5,7 +5,7 @@
 namespace silkroad::smc {
 
 // Registered from cpp/app/main.cpp before RunCli: `module-patch versions` (read) and
-// `module-patch upload <first-byte-module-key> <second-byte-menu-choice> <file>` (write, unconfirmed argument meanings).
+// `module-patch upload` (write; refused at once: the file transfer step is not known).
 void RegisterModulePatchVerbs();
 
 } // namespace silkroad::smc

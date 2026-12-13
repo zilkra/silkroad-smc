@@ -85,8 +85,8 @@ bool ReadStr(Reader &r, std::string &out, const char *what, std::string &why) {
     return true;
 }
 
-// The id is a raw dword append; Unconfirmed: the append width is not in the
-// export, and all three slots are dwords. Add's slot is object+0x40088, edit/delete's +0x4008c.
+// The id of edit and delete is a 4-byte append (Notice.dll 0x100020bb and 0x10001d95); add's first field is the
+// one-byte content id (0x100022ab).
 void PutId(std::vector<uint8_t> &b, uint32_t id) { PutU32(b, id); }
 
 } // namespace
@@ -178,8 +178,8 @@ bool ParseNoticeList(const silkroad::net::Packet &pkt, NoticeListResult &out, st
 
 namespace {
 
-// Unconfirmed: the three write-answer bodies were not decompiled. Lenient and not a
-// retail claim: any body is accepted; body[0], when present, is reported as `result`.
+// The answer body is one byte, 1 = success. An empty body is accepted and reported without a result (retail would
+// read past the end); body[0] is the result, trailing bytes are ignored.
 bool ParseWriteResult(const silkroad::net::Packet &pkt, uint16_t opcode_a, uint16_t opcode_b, NoticeWriteResult &out,
                       std::string &why) {
     out = NoticeWriteResult();

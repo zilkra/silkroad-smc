@@ -21,6 +21,16 @@ namespace Silkroad.Smc.Tests
             Assert.True(VectorFile.Load(File).Count >= 111);
         }
 
+        [Fact]
+        public void TheServiceTypeBytesAreTheLiteralsOfTheConsoleMenu()
+        {
+            // ServerControl.dll sends 0 for Operating, 1 for Examine and 2 for Hidden.
+            Assert.Equal(0, ServerControlCodec.TypeOperating);
+            Assert.Equal(1, ServerControlCodec.TypeExamine);
+            Assert.Equal(2, ServerControlCodec.TypeHidden);
+            Assert.Equal(new byte[] { 0x07, 0x00, 0x02 }, ServerControlCodec.BuildServiceTypeChange(7, ServerControlCodec.TypeHidden).Body);
+        }
+
         [Theory]
         [MemberData(nameof(Cases))]
         public void Case(string name)
@@ -56,9 +66,6 @@ namespace Silkroad.Smc.Tests
                         case "service_type":
                             rawOk = ServerControlCodec.TryParseServiceTypeAnswer(VectorChecks.PacketOf(c), out raw, out rawError);
                             break;
-                        case "article":
-                            rawOk = ServerControlCodec.TryParseArticleAnswer(VectorChecks.PacketOf(c), out raw, out rawError);
-                            break;
                         case "forced_shutdown":
                             rawOk = ServerControlCodec.TryParseForcedShutdownAnswer(VectorChecks.PacketOf(c), out raw, out rawError);
                             break;
@@ -73,6 +80,20 @@ namespace Silkroad.Smc.Tests
                     else
                     {
                         Assert.NotNull(rawError);
+                    }
+                    break;
+
+                case "article_answer":
+                    bool articleOk = ServerControlCodec.TryParseArticleAnswer(VectorChecks.PacketOf(c), out ArticleAnswer? article, out string? articleError);
+                    if (VectorChecks.AssertDecoded(c, articleOk))
+                    {
+                        Assert.Null(articleError);
+                        Assert.Equal(c.Num("node_u16"), (uint)article!.NodeId);
+                        Assert.Equal(c.Num("result_u8"), (uint)article.Result);
+                    }
+                    else
+                    {
+                        Assert.NotNull(articleError);
                     }
                     break;
 
@@ -152,9 +173,9 @@ namespace Silkroad.Smc.Tests
                     if (VectorChecks.AssertDecoded(c, suspectOk))
                     {
                         Assert.Null(suspectError);
-                        Assert.Equal(c.Num("first_u32"), suspect!.First);
+                        Assert.Equal(c.Num("result_u32"), suspect!.Result);
                         Assert.Equal(c.Num("shard_u16"), (uint)suspect.ShardId);
-                        Assert.Equal(c.Num("status_u32"), suspect.Status);
+                        Assert.Equal(c.Num("command_u32"), suspect.Command);
                         Assert.Equal(c.Num("count_u32"), suspect.Count);
                         Assert.Equal(c.Raw("jids"), VectorChecks.Join(suspect.Jids.Select(j => j.ToString("x8", CultureInfo.InvariantCulture))));
                         Assert.Equal(c.Flag("truncated"), suspect.Truncated);

@@ -27,56 +27,35 @@ pickers (`"Begin Time"`, `"End Time"`) and the result columns (`"Total"`,
 The plugin's handler table is cleared at ConcurrentUserLog.dll (`_memset(param_1 + 0x1f, 0, 0x3fffc)`)
 and dispatched (`handler = *(code**)(param_1 + 0x7c + opcode*4)`), so
 `opcode = tableIndex - 0x1f`. Only one slot is ever filled:
-`unaff_EBX[0xb431] = (int)FUN_100016d0`, i.e. **opcode `0xb412` → `FUN_100016d0`**.
+`unaff_EBX[0xb431] = (int)FUN_100016d0`, i.e. **opcode `0xb412` -> `FUN_100016d0`**.
 
 | Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Function | Confidence |
 |---|---|---|---|---|---|
-| send | `0x7412` | get concurrent-user log | `period: 1–2 bytes` (period combo; appends), `shardIndex: u8` (shard combo, `&uStack_69`), `beginTime: [u16 len]bytes`, `endTime: [u16 len]bytes` | `FUN_10001510` @ ConcurrentUserLog.dll FUN_10006090 (send call) | unconfirmed — the width of the first field is not shown by the export: the source of the append is a stack slot the decompiler resolved to `&local_5c`, which holds `param_1`, while the two combo indices are visibly collected as `uVar2 & 0xffff` and a single byte via `CONCAT13((char)uVar3, …)`; the two strings are unambiguously `[u16 len][chars]` because they go through `FUN_10006090` |
-| recv | `0xb412` | concurrent-user log result | `header: u16`; **if `header == 0`** a per-shard block follows: `u8 more` and while `more != 0`: `record[0x26]` + `u8 more`; **then always** a per-period block: `u8 more` and while `more != 0`: `record[0x26]` + `u8 more`. Nothing else is read per row. | handler `FUN_100016d0` @ ConcurrentUserLog.dll FUN_10014c10 | HIGH on the block structure, the `u8` loop flags and the 0x26-byte row (every read is an explicit `FUN_10014c10(&x, 1|2|0x26)`); unconfirmed on the *interpretation* of the 38 bytes and on the meaning of `header` |
-| — | — | the 38-byte record | opaque 38 bytes. `FUN_10005ef0` only FORMATS `"%d-%02d-%02d %02d:%02d:%02d"` text; it reads nothing from the packet. The formatting arguments (and the `%d` user-count column) are varargs pushes the export does not show, so the begin/end date-times and the user count cannot be placed inside the 38 bytes. The decode copies eight 4-byte fields and uses three 2-byte fields, but this is only the record's use as a map key. | `FUN_100016d0` @ ConcurrentUserLog.dll FUN_10005ef0 | Unconfirmed: smc exposes the raw 38 bytes per row (hex) and does not interpret them |
+| send | `0x7412` | get concurrent-user log | `shardId: u16` (0 = "All Shards"), `period: u8` (0 per hour, 1 per day, 2 per week, 3 per month), `beginTime: [u16 len]bytes`, `endTime: [u16 len]bytes` | `FUN_10001510` | HIGH. The first value is read from the control at `[this+0x4007c]` and appended with width 2 (`mov edi, 2`, `0x100015ed`); the second comes from `[this+0x40080]` as one byte and is appended with width 1 (`0x10001603`). The window init (`0x100012a0` to `0x10001444`) fills the first control with "All Shards" (data 0) and every shard of the console's list with the shard's u16 id, and the second with "Per Hour", "Per Day", "Per Week", "Per Month". The GlobalManager runs `_GetConcurrentUserLog <shard>, <period>, '<begin>', '<end>'` in that order. The strings are formatted `"%d-%d-%d %02d:%02d:%02d"` (no zero padding of month and day) |
+| recv | `0xb412` | concurrent-user log result | `shardId: u16` (the request's shard id echoed, 0 = all shards), then ONE block: `{ u8 01, record[0x26] }* u8 00` | handler `FUN_100016d0` | HIGH. The function reads the header, then either the all-shards loop (header 0) or the single-shard loop (flag, record, flag); each path ends the function. There is no second block |
+| - | - | the 38-byte record | `begin: 16 bytes` (i16 year, u16 month, u16 day, u16 hour, u16 minute, u16 second, u32 fraction), `end: 16 bytes` (same), `shardId: u16` (+0x20), `users: u32` (+0x22) | `FUN_10005ef0`, `FUN_100016d0` | HIGH. `FUN_10005ef0` formats `"%d-%02d-%02d %02d:%02d:%02d"` from the words at +0, +2, +4, +6, +8, +0xa; the single-shard path prints +0 as "Begin Time", +0x10 as "End Time" and the rest as "UserCount"; the all-shards path looks the shard up with the u16 at +0x20 and stores it with the u32 at +0x22 |
 
-Earlier revisions of this document and of the codec modelled each row as record + 16-byte date-time(s) +
-`u32` count. That was wrong: no read of those extra bytes exists in the handler.
-
-## Request → answer pairing and result codes
+## Request -> answer pairing and result codes
 
 | Request | Answer | Notes |
 |---|---|---|
 | `0x7412` | `0xb412` | one request / one answer; `0x7412 + 0x4000 = 0xb412` and `0xb412` is the only registered handler |
 
-The handler checks **no result/error code at all**. `FUN_100016d0` starts by emptying the list view
-(`0x1009` LVM_DELETEALLITEMS, `0x101c` LVM_DELETEITEM in the loop), then reads the body
-straight into rows; there is no error branch, no message box and no status string anywhere in it. The only "counts" it honours are the `u8` continuation flags described above, so a
-failure is expressed by the server sending an empty log rather than by a result byte.
+The handler checks **no result/error code at all**: it empties the list view, then reads the body straight into rows. A failure is an empty log.
 
 ## Live check on the retail test server (2026-12-11)
 
 Label: accepted by retail server (our `0x7412` request, retail GlobalManager on the test server).
 
-
 | Request | Answer | Finding |
 |---|---|---|
-| period 0, shard 0, a full year | `0xb412`, 683283 bytes in 168 massive chunks | header `0`, then the per-shard block (17520 rows of 38 bytes) and **nothing after it**: the answer ends with the per-shard `more = 0` byte. There is no per-period flag. `ParseGetConcurrentUserLog` used to fail this with "truncated per-period flag"; it now reads a missing per-period block as empty when the header is 0. |
-| period 1, 2, 3, shard 0 or 1 or 3 | `0xb412` | header echoes the period (1, 2, 3), no per-shard block, then the per-period flag. This also supports a `u16` period in the request (open question 1): a `u8` period would have shifted the shard byte into the header. |
+| shard 0 (all), period 0, a full year | `0xb412`, 683283 bytes in 168 massive chunks | header 0, then 17520 rows of 38 bytes and the final 0 flag. Nothing follows the block |
+| shard 1 / 3, period 1 / 2 / 3 | `0xb412` | the header echoes the shard id of the request. The first rows decode as 2026-01-01 00:00:00 to 01:00:00, shard 3, 0 users |
+
+The earlier notes called the first request field the period and read the echoed header as the period; the machine code shows it is
+the shard id, so a request typed as "period 1, shard 3" asked for shard 1, period 3.
 
 ## Open questions
 
-1. **First send field.** (Live check: the answers fit a `u16` period, see above.) `FUN_10001510` collects two combo indices (`uVar2 & 0xffff`, one byte)
-   but appends a stack slot (`&local_5c`) whose width the export does not show. Whether the
-   period is sent as `u8` or `u16` — and whether the appended slot is the period at all — needs a capture
-   or a better decompile of `FUN_10005060`'s `EDI` at that call site.
-2. **`header` u16 semantics**. The whole first block is skipped when it is non-zero
-   (`if ((short)local_ec == 0)`), which is consistent with "0 = grouped per-shard data present"
-   but the export never compares it to anything else, so the encoding (flag? count? mode?) is not fixed.
-3. **Record field meaning.** The 38 bytes are decoded as eight `u32` + three `u16`
-   but the plugin only ever uses the record as a map key (a serialised "shard+period" identity, compared by
-   `FUN_10004fb0`) and the trailing date-time fields are formatted from values the export
-   does not attribute. Mapping each field to a column is not possible from this export.
-4. **Where the date-times and the user count live inside the record.** `FUN_10005fe0("%d-%02d-%02d %02d:%02d:%02d")`
-    consumes six arguments that are not shown in the export (`FUN_10005ef0` has no parameters),
-   and the same holds for the `%d` user-count column. They are derived from the 38-byte record, not
-   read separately. Needs a capture.
-5. **No second message.** Only one send site and one handler exist in this DLL, so the two messages
-   listed for this plugin are exactly this request/answer pair; there is no startup
-   "get list" message — the shard list it fills the combo from comes from the console's own server-list
-   object (`(**(code **)(*DAT_10081c8c + 0x40))()`), not from the wire.
+1. The three-way meaning of the fraction word of the two timestamps (the console never shows it).
+2. The shard list the console fills its combo from comes from its own server list, not from the wire.

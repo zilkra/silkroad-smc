@@ -105,16 +105,19 @@ int RunWrite(Link &link, uint16_t answer_opcode, uint16_t alt_opcode, const silk
     if (!parse(answer, result, why)) {
         return Fail(out, HasFlag(args, "--json"), nullptr, nullptr, Cat("unreadable answer: ", why), 1);
     }
+    // Retail: one byte, 1 = success (Notice.dll 0x10001730 and the two handlers after it); anything else is a failure.
     if (HasFlag(args, "--json")) {
-        out << "{\"opcode\":\"0x" << std::hex << answer.opcode << std::dec << "\"";
+        out << "{\"opcode\":\"0x" << std::hex << answer.opcode << std::dec << "\",\"ok\":" << (result.ok() ? "true" : "false");
         if (result.has_result) out << ",\"result\":" << static_cast<unsigned>(result.result);
         out << "}\n";
+    } else if (result.ok()) {
+        out << verb << ": success\n";
     } else if (result.has_result) {
-        out << verb << ": result " << static_cast<unsigned>(result.result) << " (assumed layout)\n";
+        out << verb << ": failed (result " << static_cast<unsigned>(result.result) << ")\n";
     } else {
-        out << verb << ": answered (empty body)\n";
+        out << verb << ": failed (empty answer)\n";
     }
-    return 0;
+    return result.ok() ? 0 : 1;
 }
 
 } // namespace

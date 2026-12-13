@@ -272,6 +272,7 @@ const char *ErrorName(silkroad::smc::LoginError e) {
         case silkroad::smc::LoginError::Version: return "version";
         case silkroad::smc::LoginError::BadCredentials: return "bad_credentials";
         case silkroad::smc::LoginError::DbError: return "db_error";
+        case silkroad::smc::LoginError::AccessDenied: return "access_denied";
         case silkroad::smc::LoginError::Timeout: return "timeout";
         case silkroad::smc::LoginError::Transport: return "transport";
     }
@@ -445,11 +446,18 @@ void ServerControlCase(const Case &c) {
         else if (m == "shutdown") ok = sc::ParseShutdownAnswer(Pkt(v), a, why);
         else if (m == "perf") ok = sc::ParsePerfAnswer(Pkt(v), a, why);
         else if (m == "service_type") ok = sc::ParseServiceTypeAnswer(Pkt(v), a, why);
-        else if (m == "article") ok = sc::ParseArticleAnswer(Pkt(v), a, why);
         else if (m == "forced_shutdown") ok = sc::ParseForcedShutdownAnswer(Pkt(v), a, why);
         else { Fail(v.Where(), "unknown message '" + m + "'"); return; }
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
         if (ok && v.Raw("result") == "ok") v.SameBytes("body", a.body, v.Hex("body"));
+    } else if (kind == "article_answer") {
+        sc::ArticleAnswer a;
+        const bool ok = sc::ParseArticleAnswer(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("node_u16", a.node_id, v.Num("node_u16"));
+            v.SameNum("result_u8", a.result, v.Num("result_u8"));
+        }
     } else if (kind == "service_answer") {
         sc::ServiceAnswer a;
         const bool ok = sc::ParseServiceAnswer(Pkt(v), a, why);
@@ -501,9 +509,9 @@ void ServerControlCase(const Case &c) {
         const bool ok = sc::ParseSuspectUserAnswer(Pkt(v), a, why);
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
         if (ok && v.Raw("result") == "ok") {
-            v.SameNum("first_u32", a.first, v.Num("first_u32"));
+            v.SameNum("result_u32", a.result, v.Num("result_u32"));
             v.SameNum("shard_u16", a.shard_id, v.Num("shard_u16"));
-            v.SameNum("status_u32", a.status, v.Num("status_u32"));
+            v.SameNum("command_u32", a.command, v.Num("command_u32"));
             v.SameNum("count_u32", a.count, v.Num("count_u32"));
             std::vector<std::string> jids;
             for (uint32_t jid : a.jids) jids.push_back(Hex8(jid));
@@ -626,8 +634,8 @@ void ModulePatchCase(const Case &c) {
         if (m == "versions") {
             CheckBuilt(v, mp::BuildModuleVersionListRequest());
         } else if (m == "prepare_patch") {
-            CheckBuilt(v, mp::BuildPreparePatchRequest(static_cast<uint8_t>(v.Num("first_u8")),
-                                                       static_cast<uint8_t>(v.Num("second_u8"))));
+            CheckBuilt(v, mp::BuildPreparePatchRequest(static_cast<uint8_t>(v.Num("module_u8")),
+                                                       static_cast<uint8_t>(v.Num("content_u8"))));
         } else if (m == "file_ack") {
             CheckBuilt(v, mp::BuildPatchFileAck(static_cast<uint8_t>(v.Num("status_u8"))));
         } else if (m == "upload") {
@@ -859,12 +867,17 @@ void NoticeCase(const Case &c) {
     }
 }
 
+std::string LogTimeText(const silkroad::smc::concurrent_user_log::LogTime &t) {
+    return std::to_string(t.year) + "," + std::to_string(t.month) + "," + std::to_string(t.day) + "," + std::to_string(t.hour) +
+           "," + std::to_string(t.minute) + "," + std::to_string(t.second) + "," + std::to_string(t.fraction);
+}
+
 void ConcurrentUserLogCase(const Case &c) {
     const View v(c);
     const std::string kind = v.Raw("kind");
     if (kind == "request") {
-        CheckBuilt(v, silkroad::smc::concurrent_user_log::BuildGetConcurrentUserLog(static_cast<uint16_t>(v.Num("period_u16")),
-                                                                          static_cast<uint8_t>(v.Num("shard_u8")),
+        CheckBuilt(v, silkroad::smc::concurrent_user_log::BuildGetConcurrentUserLog(static_cast<uint16_t>(v.Num("shard_u16")),
+                                                                          static_cast<uint8_t>(v.Num("period_u8")),
                                                                           v.Str("begin"), v.Str("end")));
     } else if (kind == "log_result") {
         silkroad::smc::concurrent_user_log::GetConcurrentUserLogResult r;
@@ -872,18 +885,14 @@ void ConcurrentUserLogCase(const Case &c) {
         const bool ok = silkroad::smc::concurrent_user_log::ParseGetConcurrentUserLog(Pkt(v), r, why);
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
         if (ok && v.Raw("result") == "ok") {
-            v.SameNum("header_u16", r.header, v.Num("header_u16"));
-            v.SameNum("shards", static_cast<unsigned>(r.shards.size()), v.Dec("shards"));
-            v.SameNum("periods", static_cast<unsigned>(r.periods.size()), v.Dec("periods"));
-            for (size_t i = 0; i < r.shards.size() && i < v.Dec("shards"); ++i) {
-                const std::string p = "s" + std::to_string(i) + "_raw";
-                v.SameBytes(p.c_str(), Bytes(r.shards[i].record.raw, r.shards[i].record.raw + sizeof(r.shards[i].record.raw)),
-                            v.Hex(p));
-            }
-            for (size_t i = 0; i < r.periods.size() && i < v.Dec("periods"); ++i) {
-                const std::string p = "p" + std::to_string(i) + "_raw";
-                v.SameBytes(p.c_str(), Bytes(r.periods[i].record.raw, r.periods[i].record.raw + sizeof(r.periods[i].record.raw)),
-                            v.Hex(p));
+            v.SameNum("header_u16", r.shard_id, v.Num("header_u16"));
+            v.SameNum("records", static_cast<unsigned>(r.records.size()), v.Dec("records"));
+            for (size_t i = 0; i < r.records.size() && i < v.Dec("records"); ++i) {
+                const std::string p = "r" + std::to_string(i) + "_";
+                v.Same((p + "begin").c_str(), LogTimeText(r.records[i].begin), v.Raw(p + "begin"));
+                v.Same((p + "end").c_str(), LogTimeText(r.records[i].end), v.Raw(p + "end"));
+                v.SameNum((p + "shard_u16").c_str(), r.records[i].shard_id, v.Num(p + "shard_u16"));
+                v.SameNum((p + "users_u32").c_str(), r.records[i].users, v.Num(p + "users_u32"));
             }
         }
     } else if (kind == "constant") {
@@ -2057,7 +2066,7 @@ int run_smc_vectors_tests() {
     RunFile("server_control.txt", 111, ServerControlCase);
     RunFile("sr_notice.txt", 21, SrNoticeCase);
     RunFile("notice.txt", 49, NoticeCase);
-    RunFile("concurrent_user_log.txt", 21, ConcurrentUserLogCase);
+    RunFile("concurrent_user_log.txt", 16, ConcurrentUserLogCase);
     RunFile("sr_user_punishment.txt", 84, SrUserPunishmentCase);
     RunFile("sr_user_edit.txt", 48, SrUserEditCase);
     RunFile("sr_statistics.txt", 111, SrStatisticsCase);

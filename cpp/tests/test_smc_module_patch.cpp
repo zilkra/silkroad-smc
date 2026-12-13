@@ -483,88 +483,21 @@ void test_smc_module_patch_verbs_versions() {
     silkroad::smc::SetSessionOpener(nullptr);
 }
 
-void test_smc_module_patch_verb_upload_serves_file() {
-    silkroad::smc::RegisterModulePatchVerbs();
-    InstallOpener();
-    SetEnv("SMC_PATCH_TEST_PASS", "pw");
-
-    const std::string path = TempPath("upload");
-    std::vector<uint8_t> content(4500);
-    for (size_t i = 0; i < content.size(); ++i) content[i] = static_cast<uint8_t>('A' + (i % 26));
-    {
-        std::ofstream out(path.c_str(), std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char *>(content.data()),
-                  static_cast<std::streamsize>(content.size()));
-    }
-
-    g_transport.Reset();
-    silkroad::net::Packet prepared;
-    prepared.opcode = 0xb104;
-    prepared.body = Bytes({0x01, 0x00, 0x00});
-    silkroad::net::Packet pull;
-    pull.opcode = 0x6004;
-    pull.body = Bytes({0xd2, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});   // file 1234, offset 0
-    silkroad::net::Packet terminal;
-    terminal.opcode = 0x3102;
-    terminal.body = Bytes({0x01});
-    g_transport.Feed(prepared);
-    g_transport.Feed(pull);
-    g_transport.Feed(terminal);
-
-    std::string text;
-    CHECK_EQ(Run(Cmd({"module-patch", "upload", "22", "9", path, "--yes"}), text), 0);
-    CHECK(text.find("prepare patch: 0 module version(s), 0 file(s)") != std::string::npos);
-    CHECK(text.find("served 4500 byte(s)") != std::string::npos);
-    CHECK(text.find("patch upload complete") != std::string::npos);
-
-    const std::vector<silkroad::net::Packet> frames = Frames(g_transport.sent);
-    CHECK_EQ(static_cast<long>(frames.size()), 4);   // 0x7104, two 0x1001 chunks, 0xa004
-    if (frames.size() == 4) {
-        ExpectPacket(frames[0], 0x7104, Bytes({22, 9}), "upload sends 0x7104");
-        check::eq_u(frames[1].opcode, 0x1001, "first file-data frame");
-        check::eq_u(static_cast<unsigned>(frames[1].body.size()), 4090u, "first chunk is a full frame");
-        check::eq_u(frames[2].opcode, 0x1001, "second file-data frame");
-        check::eq_u(static_cast<unsigned>(frames[2].body.size()), 410u, "second chunk is the tail");
-        ExpectPacket(frames[3], 0xa004, Bytes({0x01}), "upload acks the served file");
-        std::vector<uint8_t> served = frames[1].body;
-        served.insert(served.end(), frames[2].body.begin(), frames[2].body.end());
-        CHECK(served == content);
-    }
-
-    // --json reports the same result as one object.
-    g_transport.Reset();
-    g_transport.Feed(prepared);
-    g_transport.Feed(pull);
-    g_transport.Feed(terminal);
-    CHECK_EQ(Run(Cmd({"module-patch", "upload", "22", "9", path, "--yes", "--json"}), text), 0);
-    CHECK(text.find("\"ok\":true") != std::string::npos);
-    CHECK(text.find("\"bytes\":4500") != std::string::npos);
-
-    std::remove(path.c_str());
-    silkroad::smc::SetSessionOpener(nullptr);
-}
-
-void test_smc_module_patch_verb_upload_bad_args() {
+// The upload verb cannot finish a patch (the file transfer step is not known), so it refuses at once and sends nothing.
+void test_smc_module_patch_verb_upload_is_refused() {
     silkroad::smc::RegisterModulePatchVerbs();
     InstallOpener();
     SetEnv("SMC_PATCH_TEST_PASS", "pw");
     g_transport.Reset();
     std::string text;
-    // missing arguments
-    CHECK_EQ(Run(Cmd({"module-patch", "upload", "--yes"}), text), 2);
-    // ids must fit one byte
-    CHECK_EQ(Run(Cmd({"module-patch", "upload", "300", "1", "x.bin", "--yes"}), text), 2);
-    CHECK_EQ(Run(Cmd({"module-patch", "upload", "1", "-1", "x.bin", "--yes"}), text), 2);
-    // the local file must be readable
-    CHECK_EQ(Run(Cmd({"module-patch", "upload", "1", "1", "smc_no_such_file.bin", "--yes"}), text), 1);
+    CHECK_EQ(Run(Cmd({"module-patch", "upload", "22", "9", "x.bin", "--yes"}), text), 1);
+    CHECK(text.find("not supported yet") != std::string::npos);
+    CHECK(g_transport.sent.empty());
     // a read verb takes no positional argument
     CHECK_EQ(Run(Cmd({"module-patch", "versions", "extra"}), text), 2);
     CHECK(g_transport.sent.empty());
-    CHECK(g_transport.rx.empty());
     silkroad::smc::SetSessionOpener(nullptr);
 }
-
-} // namespace
 
 void test_smc_module_patch_build_upload() {
     mp::ModuleVersionRecordRaw cur{};
@@ -605,6 +538,8 @@ void test_smc_module_patch_build_upload() {
     CHECK(!mp::ParsePatchUploadAck(a, ack, why));
 }
 
+} // namespace
+
 int run_smc_module_patch_tests() {
     int mark = check::g_failures;
     auto done = [&](const char *name) {
@@ -625,8 +560,7 @@ int run_smc_module_patch_tests() {
     test_smc_module_patch_parse_file_request(); done("test_smc_module_patch_parse_file_request");
     test_smc_module_patch_parse_framework_1004(); done("test_smc_module_patch_parse_framework_1004");
     test_smc_module_patch_verbs_versions(); done("test_smc_module_patch_verbs_versions");
-    test_smc_module_patch_verb_upload_serves_file(); done("test_smc_module_patch_verb_upload_serves_file");
-    test_smc_module_patch_verb_upload_bad_args(); done("test_smc_module_patch_verb_upload_bad_args");
+    test_smc_module_patch_verb_upload_is_refused(); done("test_smc_module_patch_verb_upload_is_refused");
     test_smc_module_patch_build_upload(); done("test_smc_module_patch_build_upload");
     return 0;
 }

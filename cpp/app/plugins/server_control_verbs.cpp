@@ -8,6 +8,7 @@
 #include "text_safe.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -220,8 +221,121 @@ int RunNodeVerb(Link &link, const std::vector<std::string> &args, std::ostream &
     return RunRaw(link, args, out, verb, build(id), want, parse);
 }
 
-silkroad::net::Packet BuildKill(uint16_t node_id) { return BuildShutdownRequest(node_id, true); }
-silkroad::net::Packet BuildPlainShutdown(uint16_t node_id) { return BuildShutdownRequest(node_id, false); }
+// ---- the retail console's refusals ----------------------------------------------------------------------------
+// The retail console checks its server list before it sends a launch, a shutdown or a service command (ServerControl.dll
+// FUN_10007dd0 and FUN_10007f70); the GlobalManager does not repeat the checks. These verbs ask for the server list first
+// (a fresh 0xB002) and refuse the same way, with exit code 1 and nothing sent. There is no way around it.
+
+// "server is not offline : ^3%d:^4%s" -> "server is not offline : 12:SR_ShardManager" (the colour codes are dropped).
+std::string RefusalMessage(SmcRefusal r, const ServerProcess &p) {
+    const std::string format = SmcRefusalText(r);
+    std::string out;
+    for (size_t i = 0; i < format.size(); ++i) {
+        if (format[i] == '^' && i + 1 < format.size()) {
+            ++i;   // a colour code
+        } else if (format[i] == '%' && i + 1 < format.size() && format[i + 1] == 'd') {
+            out += std::to_string(p.id);
+            ++i;
+        } else if (format[i] == '%' && i + 1 < format.size() && format[i + 1] == 's') {
+            out += SafeText(p.program);
+            ++i;
+        } else {
+            out.push_back(format[i]);
+        }
+    }
+    return out;
+}
+
+SmcNode ToNode(const ServerProcess &p) {
+    SmcNode n;
+    n.id = p.id;
+    n.state = static_cast<int>(p.state);
+    if (p.program == "GlobalManager") n.kind = SmcModuleKind::GlobalManager;
+    else if (p.program == "Certification") n.kind = SmcModuleKind::Certification;
+    else if (p.program == "MachineManager") n.kind = SmcModuleKind::MachineManager;
+    n.certifier_id = p.certifier_id;
+    n.machine_id = p.machine_manager_id;
+    return n;
+}
+
+// Loads the server list. false = the verb must stop; it has already printed why.
+bool LoadServers(Link &link, bool json, const char *verb, std::ostream &out, std::vector<ServerProcess> &servers) {
+    silkroad::net::Packet stale;
+    link.TakeUnhandled(kOpArchitecture, stale);   // the answer to the request right after the login; ask again for a fresh one
+    silkroad::net::Packet answer;
+    if (ExplainFailure(Exchange(link, false, 0, BuildArchitectureRequest(), kOpArchitecture, answer), kOpArchitecture, json,
+                       verb, out)) {
+        return false;
+    }
+    Architecture arch;
+    std::string why;
+    if (!ParseArchitecture(answer, arch, why)) {
+        Fail(out, json, "server-control", verb, "malformed 0xB002 answer: " + why, 1);
+        return false;
+    }
+    servers = arch.Servers();
+    return true;
+}
+
+const ServerProcess *FindServer(const std::vector<ServerProcess> &servers, uint16_t id) {
+    for (const ServerProcess &s : servers) {
+        if (s.id == id) return &s;
+    }
+    return nullptr;
+}
+
+int NotInList(std::ostream &out, bool json, const char *verb, uint16_t id) {
+    return Fail(out, json, "server-control", verb,
+                Cat("refused: node ", id, " is not in the server list (see: smc session servers); nothing was sent"), 1);
+}
+
+enum class Gate { Launch, Shutdown, Kill, Service };
+
+// Runs the retail checks for `id`. Returns -1 to go on (`request` is set for the launch, shutdown and kill gates), else the exit
+// code of the verb, after the refusal was printed.
+int CheckBeforeSending(Link &link, bool json, const char *verb, uint16_t id, Gate gate, std::ostream &out,
+                       silkroad::net::Packet &request) {
+    std::vector<ServerProcess> servers;
+    if (!LoadServers(link, json, verb, out, servers)) return 1;
+    const ServerProcess *target = FindServer(servers, id);
+    if (target == nullptr) return NotInList(out, json, verb, id);
+    if (gate == Gate::Service) {
+        // ServerControl.dll FUN_10008940 sends the service command only to a server that is up (state 4 for the item kinds
+        // it filters; the meaning of its item kinds is not decoded, so the verb refuses only what no kind accepts).
+        if (target->state != kServerStandby && target->state != kServerOperating) {
+            return Fail(out, json, "server-control", verb,
+                        Cat("refused: server ", id, ":", SafeText(target->program), " is not up (state ", target->state,
+                            "); nothing was sent"), 1);
+        }
+        return -1;
+    }
+    std::vector<SmcNode> nodes;
+    for (const ServerProcess &s : servers) nodes.push_back(ToNode(s));
+    SmcCommandWatchdogs watchdogs;   // a new console has no command pending
+    const SmcNode node = ToNode(*target);
+    const SmcRefusal refusal = gate == Gate::Launch
+                                   ? PrepareLaunch(node, nodes, watchdogs, 0, request)
+                                   : PrepareShutdown(node, nodes, watchdogs, 0, gate == Gate::Kill, request);
+    if (refusal != SmcRefusal::None) {
+        return Fail(out, json, "server-control", verb,
+                    "refused: " + RefusalMessage(refusal, *target) + "; nothing was sent", 1);
+    }
+    return -1;
+}
+
+// `launch`, `shutdown`, `kill` <node-id>: the retail checks, then one raw-answer exchange.
+int RunGuardedNodeVerb(Link &link, const std::vector<std::string> &args, std::ostream &out, const char *verb, Gate gate,
+                       uint16_t want, bool (*parse)(const silkroad::net::Packet &, RawAnswer &, std::string &)) {
+    const bool json = HasFlag(args, "--json");
+    const std::vector<std::string> a = Positional(args);
+    const std::string usage = std::string("server-control ") + verb + " <node-id-u16>";
+    uint16_t id = 0;
+    if (!PickU16(a, 0, usage, id, out) || !NoExtra(a, 1, usage, out)) return 2;
+    silkroad::net::Packet request;
+    const int stop = CheckBeforeSending(link, json, verb, id, gate, out, request);
+    if (stop >= 0) return stop;
+    return RunRaw(link, args, out, verb, request, want, parse);
+}
 
 int RunFaculty(Link &l, const std::vector<std::string> &a, std::ostream &o) {
     return RunNodeVerb(l, a, o, "faculty", "node-id", kOpFacultyAnswer, &ParseFacultyAnswer, &BuildFacultyPoll);
@@ -230,13 +344,14 @@ int RunPerf(Link &l, const std::vector<std::string> &a, std::ostream &o) {
     return RunNodeVerb(l, a, o, "perf", "machine-node-id", kOpPerfAnswer, &ParsePerfAnswer, &BuildPerfPoll);
 }
 int RunLaunch(Link &l, const std::vector<std::string> &a, std::ostream &o) {
-    return RunNodeVerb(l, a, o, "launch", "node-id", kOpLaunchAnswer, &ParseLaunchAnswer, &BuildLaunchRequest);
+    return RunGuardedNodeVerb(l, a, o, "launch", Gate::Launch, kOpLaunchAnswer, &ParseLaunchAnswer);
 }
 int RunShutdown(Link &l, const std::vector<std::string> &a, std::ostream &o) {
-    return RunNodeVerb(l, a, o, "shutdown", "node-id", kOpShutdownAnswer, &ParseShutdownAnswer, &BuildPlainShutdown);
+    return RunGuardedNodeVerb(l, a, o, "shutdown", Gate::Shutdown, kOpShutdownAnswer, &ParseShutdownAnswer);
 }
+// 0x7308: the GlobalManager stops the process by its own id, without the MachineManager. The checks are those of `shutdown`.
 int RunKill(Link &l, const std::vector<std::string> &a, std::ostream &o) {
-    return RunNodeVerb(l, a, o, "kill", "node-id", kOpForcedShutdownAnswer, &ParseForcedShutdownAnswer, &BuildKill);
+    return RunGuardedNodeVerb(l, a, o, "kill", Gate::Kill, kOpForcedShutdownAnswer, &ParseForcedShutdownAnswer);
 }
 
 int RunServiceOp(Link &link, const std::vector<std::string> &args, std::ostream &out, bool start) {
@@ -246,6 +361,9 @@ int RunServiceOp(Link &link, const std::vector<std::string> &args, std::ostream 
     const std::string usage = std::string("server-control ") + verb + " <node-id-u16>";
     uint16_t id = 0;
     if (!PickU16(a, 0, usage, id, out) || !NoExtra(a, 1, usage, out)) return 2;
+    silkroad::net::Packet unused;
+    const int stop = CheckBeforeSending(link, json, verb, id, Gate::Service, out, unused);
+    if (stop >= 0) return stop;
     silkroad::net::Packet answer;
     if (ExplainFailure(Exchange(link, false, 0, BuildServiceStartStop(start, id), kOpServiceAnswer, answer),
                        kOpServiceAnswer, json, verb, out)) {
@@ -256,14 +374,19 @@ int RunServiceOp(Link &link, const std::vector<std::string> &args, std::ostream 
     if (!ParseServiceAnswer(answer, r, why)) {
         return Fail(out, json, nullptr, nullptr, Cat("malformed 0xB008 answer: ", why), 1);
     }
-    const bool ok = r.first == 1;   // Unconfirmed: see ServiceAnswer
+    const bool ok = r.first == 1;   // ServerControl.dll FUN_10011a80: the first byte is the result
+    const char *operation = r.third == kServiceStart ? "START_SERVICE" : r.third == kServiceStop ? "STOP_SERVICE" : "abnormal condition";
+    // The failure reasons of the console's table (ServerControl.dll 0x1005a38c).
+    const char *reason = r.second == 0 ? "invalid server id" : r.second == 1 ? "relaymsg failed" : r.second == 2 ? "invalid server" : "unknown reason";
     if (json) {
         out << "{\"plugin\":\"server-control\",\"verb\":\"" << verb << "\",\"ok\":" << (ok ? "true" : "false")
-            << ",\"first\":" << unsigned(r.first) << ",\"second\":" << unsigned(r.second) << ",\"third\":"
+            << ",\"result\":" << unsigned(r.first) << ",\"reason\":" << unsigned(r.second) << ",\"operation\":"
             << unsigned(r.third) << ",\"node_id\":" << r.node_id << "}\n";
+    } else if (ok) {
+        out << "server-control " << verb << ": operate [" << operation << "] success, node " << r.node_id << "\n";
     } else {
-        out << "server-control " << verb << ": node " << r.node_id << " bytes " << unsigned(r.first) << " "
-            << unsigned(r.second) << " " << unsigned(r.third) << (ok ? " (ok)" : " (failed)") << "\n";
+        out << "server-control " << verb << ": operate [" << operation << "] failed: " << reason << " (reason "
+            << unsigned(r.second) << "), node " << r.node_id << "\n";
     }
     return ok ? 0 : 1;
 }
@@ -336,23 +459,57 @@ int RunSetMaxUser(Link &link, const std::vector<std::string> &args, std::ostream
     return RunShardData(link, args, out, "set-max-user", BuildShardMaxUser(shard, value));
 }
 
+// The service type as a word or as the number on the wire: operating 0, examine 1, hidden 2.
+bool PickServiceType(const std::vector<std::string> &a, size_t i, const std::string &usage, uint8_t &out, std::ostream &os) {
+    if (i < a.size()) {
+        std::string word = a[i];
+        std::transform(word.begin(), word.end(), word.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (word == "operating") { out = kTypeOperating; return true; }
+        if (word == "examine") { out = kTypeExamine; return true; }
+        if (word == "hidden") { out = kTypeHidden; return true; }
+    }
+    uint64_t number = 0;
+    if (!PickU64(a, i, kTypeHidden, usage, number, os)) return false;
+    out = static_cast<uint8_t>(number);
+    return true;
+}
+
 int RunSetServiceType(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const std::vector<std::string> a = Positional(args);
-    const std::string usage = "server-control set-service-type <shard-id-u16> <0 operating|1 hidden|2 examine>";
+    const std::string usage = "server-control set-service-type <shard-id-u16> <operating|examine|hidden>   (or 0 operating, 1 examine, 2 hidden)";
     uint16_t shard = 0;
-    uint64_t type = 0;
-    if (!PickU16(a, 0, usage, shard, out) || !PickU64(a, 1, kTypeExamine, usage, type, out) ||
-        !NoExtra(a, 2, usage, out)) {
+    uint8_t type = 0;
+    if (!PickU16(a, 0, usage, shard, out) || !PickServiceType(a, 1, usage, type, out) || !NoExtra(a, 2, usage, out)) {
         return 2;
     }
-    return RunRaw(link, args, out, "set-service-type", BuildServiceTypeChange(shard, static_cast<uint8_t>(type)),
-                  kOpServiceTypeAnswer, &ParseServiceTypeAnswer);
+    return RunRaw(link, args, out, "set-service-type", BuildServiceTypeChange(shard, type), kOpServiceTypeAnswer,
+                  &ParseServiceTypeAnswer);
 }
 
 int RunRefreshArticle(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const std::vector<std::string> a = Positional(args);
+    const bool json = HasFlag(args, "--json");
     if (!NoExtra(a, 0, "server-control refresh-article", out)) return 2;
-    return RunRaw(link, args, out, "refresh-article", BuildRefreshArticle(), kOpArticleAnswer, &ParseArticleAnswer);
+    silkroad::net::Packet answer;
+    if (ExplainFailure(Exchange(link, false, 0, BuildRefreshArticle(), kOpArticleAnswer, answer), kOpArticleAnswer, json,
+                       "refresh-article", out)) {
+        return 1;
+    }
+    ArticleAnswer r;
+    std::string why;
+    if (!ParseArticleAnswer(answer, r, why)) {
+        return Fail(out, json, nullptr, nullptr, Cat("malformed 0xB202 answer: ", why), 1);
+    }
+    if (json) {
+        out << "{\"plugin\":\"server-control\",\"verb\":\"refresh-article\",\"ok\":" << (r.ok() ? "true" : "false")
+            << ",\"node_id\":" << r.node_id << ",\"result\":" << unsigned(r.result) << "}\n";
+    } else if (r.ok()) {
+        out << "server-control refresh-article: article refreshed, node " << r.node_id << "\n";
+    } else {
+        out << "server-control refresh-article: article refresh failed, node " << r.node_id << " (result "
+            << unsigned(r.result) << ")\n";
+    }
+    return r.ok() ? 0 : 1;
 }
 
 int RunRefreshFranchise(Link &link, const std::vector<std::string> &args, std::ostream &out) {
@@ -478,14 +635,15 @@ int RunSuspect(Link &link, const std::vector<std::string> &args, std::ostream &o
     }
     if (json) {
         out << "{\"plugin\":\"server-control\",\"verb\":\"" << verb << "\",\"ok\":" << (r.failed() ? "false" : "true")
-            << ",\"first\":" << r.first << ",\"shard_id\":" << r.shard_id << ",\"status\":" << r.status
+            << ",\"result\":" << r.result << ",\"shard_id\":" << r.shard_id << ",\"command\":" << r.command
             << ",\"count\":" << r.count << ",\"jids\":[";
         for (size_t i = 0; i < r.jids.size(); ++i) out << (i ? "," : "") << r.jids[i];
         out << "]}\n";
     } else if (r.failed()) {
-        out << "server-control " << verb << ": failed to investigate suspect user (shard " << r.shard_id << ")\n";
+        out << "server-control " << verb << ": failed to investigate suspect user (shard " << r.shard_id << ", command "
+            << r.command << ")\n";
     } else {
-        out << "server-control " << verb << ": shard " << r.shard_id << " status " << r.status << " count " << r.count
+        out << "server-control " << verb << ": shard " << r.shard_id << " command " << r.command << " count " << r.count
             << "\n";
         for (uint32_t jid : r.jids) out << "  jid " << jid << "\n";
     }

@@ -118,6 +118,7 @@ namespace Silkroad.Smc.Tests
                 case LoginError.Version: return "version";
                 case LoginError.BadCredentials: return "bad_credentials";
                 case LoginError.DbError: return "db_error";
+                case LoginError.AccessDenied: return "access_denied";
                 case LoginError.Timeout: return "timeout";
                 default: return "transport";
             }

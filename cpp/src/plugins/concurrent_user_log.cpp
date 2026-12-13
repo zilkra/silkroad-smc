@@ -36,41 +36,49 @@ public:
         at_ += 2;
         return true;
     }
-    bool Bytes(uint8_t *dst, size_t n) {
-        if (at_ + n > body_.size()) return false;
-        for (size_t i = 0; i < n; ++i) dst[i] = body_[at_ + i];
-        at_ += n;
+    bool U32(uint32_t &v) {
+        if (at_ + 4 > body_.size()) return false;
+        v = static_cast<uint32_t>(body_[at_]) | (static_cast<uint32_t>(body_[at_ + 1]) << 8) |
+            (static_cast<uint32_t>(body_[at_ + 2]) << 16) | (static_cast<uint32_t>(body_[at_ + 3]) << 24);
+        at_ += 4;
         return true;
     }
-    bool AtEnd() const { return at_ >= body_.size(); }
 
 private:
     const std::vector<uint8_t> &body_;
     size_t at_ = 0;
 };
 
-// The 0x26-byte record FUN_10014c10(&rec,0x26) reads.
-bool ReadRecord(Reader &r, LogRecord &out) { return r.Bytes(out.raw, sizeof(out.raw)); }
+bool ReadTime(Reader &r, LogTime &t) {
+    uint16_t year = 0;
+    if (!r.U16(year) || !r.U16(t.month) || !r.U16(t.day) || !r.U16(t.hour) || !r.U16(t.minute) || !r.U16(t.second) ||
+        !r.U32(t.fraction)) {
+        return false;
+    }
+    t.year = static_cast<int16_t>(year);
+    return true;
+}
+
+// The 0x26-byte record FUN_10014c10(&rec,0x26) reads: two TIMESTAMP_STRUCTs, a u16 shard id, a u32 user count.
+bool ReadRecord(Reader &r, LogRecord &out) {
+    return ReadTime(r, out.begin) && ReadTime(r, out.end) && r.U16(out.shard_id) && r.U32(out.users);
+}
 
 } // namespace
 
-// FUN_10001510: 0x7412, then the period, the shard index
-// and the two [u16 len] strings -- order as appended, width of the first
-// field unconfirmed (u16, see the header).
-silkroad::net::Packet BuildGetConcurrentUserLog(uint16_t period, uint8_t shard_index, const std::string &begin_time,
+// FUN_10001510: 0x7412, then the shard id (u16), the period (u8) and the two [u16 len] strings.
+silkroad::net::Packet BuildGetConcurrentUserLog(uint16_t shard_id, uint8_t period, const std::string &begin_time,
                                       const std::string &end_time) {
     silkroad::net::Packet p;
     p.opcode = kOpGetLog;
-    PutU16(p.body, period);
-    p.body.push_back(shard_index);
+    PutU16(p.body, shard_id);
+    p.body.push_back(period);
     PutStr(p.body, begin_time);
     PutStr(p.body, end_time);
     return p;
 }
 
-// FUN_100016d0: header u16, then when it is 0 the per-shard
-// block (flag record[0x26] flag), then the per-period block (flag
-// record[0x26] flag). Nothing else is read per row (FUN_10005ef0 only formats text). Trailing bytes
+// FUN_100016d0: header u16 (the requested shard id), then one block: flag, record[0x26], flag ... Trailing bytes
 // are not read by retail and are accepted.
 bool ParseGetConcurrentUserLog(const silkroad::net::Packet &pkt, GetConcurrentUserLogResult &out, std::string &why) {
     out = GetConcurrentUserLogResult();
@@ -80,46 +88,24 @@ bool ParseGetConcurrentUserLog(const silkroad::net::Packet &pkt, GetConcurrentUs
         return false;
     }
     Reader r(pkt.body);
-    if (!r.U16(out.header)) {
+    if (!r.U16(out.shard_id)) {
         why = "truncated header";
         return false;
     }
-    if (out.header == 0) {
-        uint8_t more = 0;
-        if (!r.U8(more)) {
-            why = "truncated per-shard flag";
-            return false;
-        }
-        while (more != 0) {
-            ShardLog row;
-            if (!ReadRecord(r, row.record)) {
-                why = "truncated 38-byte per-shard record";
-                return false;
-            }
-            out.shards.push_back(row);
-            if (!r.U8(more)) {
-                why = "truncated per-shard flag";
-                return false;
-            }
-        }
-    }
-    // Live finding (retail GlobalManager, 2026-12-11): for header 0 the answer ends right after the per-shard
-    // block, with no per-period flag at all. That is an empty per-period block, not a truncated answer.
-    if (out.header == 0 && r.AtEnd()) return true;
     uint8_t more = 0;
     if (!r.U8(more)) {
-        why = "truncated per-period flag";
+        why = "truncated row flag";
         return false;
     }
     while (more != 0) {
-        PeriodLog row;
-        if (!ReadRecord(r, row.record)) {
-            why = "truncated 38-byte per-period record";
+        LogRecord row;
+        if (!ReadRecord(r, row)) {
+            why = "truncated 38-byte record";
             return false;
         }
-        out.periods.push_back(row);
+        out.records.push_back(row);
         if (!r.U8(more)) {
-            why = "truncated per-period flag";
+            why = "truncated row flag";
             return false;
         }
     }

@@ -839,7 +839,7 @@ namespace Silkroad.Smc
                 {
                     return;
                 }
-                if (SessionCodec.TryParseIdentName(packet, out string? name) && name == SessionCodec.ManagerName && SendFrame(login, false))
+                if (SessionCodec.TryParseIdentName(packet, out string? name) && string.Equals(name, SessionCodec.ManagerName, StringComparison.OrdinalIgnoreCase) && SendFrame(login, false))
                 {
                     lock (_stateLock)
                     {

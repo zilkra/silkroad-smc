@@ -28,36 +28,30 @@ bool ParseUnsigned(const std::string &s, unsigned long long max, unsigned long l
     return true;
 }
 
-std::string RawHex(const LogRecord &rec) {
-    static const char *digits = "0123456789abcdef";
-    std::string s;
-    for (uint8_t v : rec.raw) {
-        s.push_back(digits[v >> 4]);
-        s.push_back(digits[v & 0x0f]);
-    }
-    return s;
+// The console's own format for a time: "%d-%02d-%02d %02d:%02d:%02d" (ConcurrentUserLog.dll FUN_10005ef0).
+std::string TimeText(const LogTime &t) {
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%d-%02d-%02d %02d:%02d:%02d", static_cast<int>(t.year), static_cast<int>(t.month),
+                  static_cast<int>(t.day), static_cast<int>(t.hour), static_cast<int>(t.minute), static_cast<int>(t.second));
+    return buf;
 }
 
 void PrintResult(std::ostream &out, const GetConcurrentUserLogResult &r) {
-    out << "header: " << r.header
-        << (r.header == 0 ? " (per-shard block present)" : " (per-shard block absent)") << "\n";
-    out << "records are the raw 38 bytes (interpretation not confirmed)\n";
-    out << "shard rows: " << r.shards.size() << "\n";
-    for (size_t i = 0; i < r.shards.size(); ++i) out << "  shard[" << i << "] " << RawHex(r.shards[i].record) << "\n";
-    out << "period rows: " << r.periods.size() << "\n";
-    for (size_t i = 0; i < r.periods.size(); ++i) out << "  period[" << i << "] " << RawHex(r.periods[i].record) << "\n";
+    out << "shard: " << (r.shard_id == 0 ? std::string("all shards") : std::to_string(r.shard_id)) << "\n";
+    out << "rows: " << r.records.size() << "\n";
+    for (const LogRecord &row : r.records) {
+        out << "  " << TimeText(row.begin) << " - " << TimeText(row.end) << "  shard " << row.shard_id << "  users "
+            << row.users << "\n";
+    }
 }
 
 void PrintJson(std::ostream &out, const GetConcurrentUserLogResult &r) {
-    out << "{\"opcode\":\"0xb412\",\"header\":" << r.header << ",\"shards\":[";
-    for (size_t i = 0; i < r.shards.size(); ++i) {
+    out << "{\"opcode\":\"0xb412\",\"shard_id\":" << r.shard_id << ",\"records\":[";
+    for (size_t i = 0; i < r.records.size(); ++i) {
+        const LogRecord &row = r.records[i];
         if (i) out << ",";
-        out << "{\"record\":\"" << RawHex(r.shards[i].record) << "\"}";
-    }
-    out << "],\"periods\":[";
-    for (size_t i = 0; i < r.periods.size(); ++i) {
-        if (i) out << ",";
-        out << "{\"record\":\"" << RawHex(r.periods[i].record) << "\"}";
+        out << "{\"begin\":\"" << TimeText(row.begin) << "\",\"end\":\"" << TimeText(row.end) << "\",\"shard_id\":"
+            << row.shard_id << ",\"users\":" << row.users << "}";
     }
     out << "]}\n";
 }
@@ -73,17 +67,18 @@ void RegisterConcurrentUserLogVerbs() {
     log.run = [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
         std::vector<std::string> words;
         for (const std::string &a : args) if (a != "--json") words.push_back(a);
-        unsigned long long period = 0;
         unsigned long long shard = 0;
-        if (words.size() != 4 || !ParseUnsigned(words[0], 0xffff, period) ||
-            !ParseUnsigned(words[1], 0xff, shard) || words[2].size() > 0xffff || words[3].size() > 0xffff) {
-            out << "usage: concurrent-user-log log <period:0-65535> <shard-index:0-255> "
+        unsigned long long period = 0;
+        if (words.size() != 4 || !ParseUnsigned(words[0], 0xffff, shard) ||
+            !ParseUnsigned(words[1], kPeriodMonth, period) || words[2].size() > 0xffff || words[3].size() > 0xffff) {
+            out << "usage: concurrent-user-log log <shard-id:0-65535, 0 = all shards> <period:0-3> "
                    "<begin-time> <end-time>\n"
-                << "  begin/end are sent as [u16 len] strings, e.g. \"2026-01-02 03:04:05\"\n";
+                << "  the order is shard, then period; period 0 per hour, 1 per day, 2 per week, 3 per month\n"
+                << "  begin/end are sent as [u16 len] strings, e.g. \"2026-1-2 03:04:05\"\n";
             return 2;
         }
-        const silkroad::net::Packet request = BuildGetConcurrentUserLog(static_cast<uint16_t>(period),
-                                                             static_cast<uint8_t>(shard), words[2], words[3]);
+        const silkroad::net::Packet request = BuildGetConcurrentUserLog(static_cast<uint16_t>(shard),
+                                                             static_cast<uint8_t>(period), words[2], words[3]);
         silkroad::net::Packet answer;
         bool got = false;
         HandlerScope scope(link);   // the handler below captures this frame

@@ -23,16 +23,15 @@ constexpr size_t kMaxNoticeBytes = 200;
 
 // 0x4004 send notice: the notice text as [u16 len]bytes (FUN_100030a0).
 // `text` must fit the u16 length; the CLI enforces the retail 200-byte limit.
-// Unconfirmed: the export passes the text pointer in a register, so whether it is sent raw
-// or after a transformation is unproven; raw ANSI is the best-supported reading (open question 3).
+// The text is the raw edit-box bytes. SR_Notice.dll FUN_10001230: the text must be 1 to 200 bytes (`cmp eax, 0xc8`, 0x100012fe),
+// the shard's server must exist and be in state 5. The GlobalManager puts [u32 operator JID][string operator name] in front of it.
 silkroad::net::Packet BuildSendNotice(const std::string &text);
 
 // 0x8004 handler FUN_10001570: result u8, shard id u16; when result == 1 it then runs
 // FUN_10002aa0 (body) which reads [u16 len][chars] -- the notice text echoed back -- and
-// prints "successfully sent notice [%s] : %s". result 1 = success. Unconfirmed: whether the u16 is
-// a ServerBody id or a ServerCord id cannot be decided from this DLL (open question 1). Live check 2026-12-11:
-// the retail answer to a notice relayed to body 7 carries 3, the shard id (shard-services lists "shard 3"), so
-// the answer cannot be matched to the request by this field; the verb takes the first 0x8004 answer.
+// prints "successfully sent notice [%s] : %s". result 1 = success. The u16 is the shard id (the ShardManager writes the id of its
+// own shard, SR_ShardManager sub_412660), not the body id of the request, so the answer is not matched by it; the verb takes
+// the first 0x8004 answer.
 struct SendNoticeResult {
     uint8_t result = 0;
     uint16_t shard_id = 0;   // the SHARD id (3 for the test server's shard), not the relay body id (7): live check 2026-12-11

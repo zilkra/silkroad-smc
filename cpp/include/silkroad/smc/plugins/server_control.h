@@ -15,7 +15,7 @@
 //   shutdown_button    FUN_10007f70     0x7007 [u16 id] (10000 ms) | 0x7308 [u16 id] (60000 ms)
 //   service_type       FUN_10008900, menu 0xf/0x10/0x11   0x7011 [u16 shard id][u8 type]
 //   shard_config       case 7           0x7010 [u16 shard id][u8 0][u16 len][name]  (name <= 16 bytes)
-//                      case 8           0x7010 [u16 shard id][u8 1][value ...]   <- value width unconfirmed
+//                      case 8           0x7010 [u16 shard id][u8 1][value ...]   <- value is a u16
 //
 // NOTE (census discrepancy, recorded not hidden): the census text for smc.console.shard_config_dialog says
 // "0 = max-user, 1 = name". The decompile says the opposite: menu case 7 performs the "max shard name is 16
@@ -191,14 +191,16 @@ constexpr uint8_t kServiceStop  = 2;
 constexpr uint8_t kShardModeName    = 0;
 constexpr uint8_t kShardModeMaxUser = 1;
 
-// 0x7011 service type byte: 0 operating, 1 hidden, 2 examine.
+// 0x7011 service type byte: 0 operating, 1 examine, 2 hidden. The console's menu entries send these literals
+// (ServerControl.dll FUN_100067b0 area, menu ids 0x10 / 0x11 / 0x12), and the GlobalManager stores the byte as is.
 constexpr uint8_t kTypeOperating = 0;
-constexpr uint8_t kTypeHidden    = 1;
-constexpr uint8_t kTypeExamine   = 2;
+constexpr uint8_t kTypeExamine   = 1;
+constexpr uint8_t kTypeHidden    = 2;
 
-// 0x4014 command (the first u32): 2 = show the registered list (no list follows); anything else sends a list.
-// Unconfirmed: 0 = register / 1 = unregister is inferred from the answer handler's strings and the
-// menu ids 0xd / 0xe; only the "== 2" test is a literal of the request builder.
+// 0x4014 command (the first u32): 0 = register, 1 = unregister, 2 = show the registered list (no list follows).
+// ServerControl.dll FUN_10008f40 sends the list for every command but 2; the ShardManager handler runs the
+// register / unregister branch for 0 and 1 and lists the users for 2; FUN_100124d0 names 0 / 1 / 2 "Register" /
+// "Unregister" / "Show Registered".
 constexpr uint32_t kSuspectRegister   = 0;
 constexpr uint32_t kSuspectUnregister = 1;
 constexpr uint32_t kSuspectShow       = 2;
@@ -207,10 +209,10 @@ constexpr uint32_t kSuspectShow       = 2;
 constexpr size_t kMaxFrameBody = 4090;
 
 
-// 0x7008: [u8 operation (1 start / 2 stop)][u16 node id] (writes the byte appends the ushort row id).
+// 0x7008: [u8 operation (1 start / 2 stop)][u16 node id] (ServerControl.dll FUN_10008940).
 silkroad::net::Packet BuildServiceStartStop(bool start, uint16_t node_id);
-// 0x7010 mode 1: [u16 shard id][u8 1][u16 value]. Unconfirmed: the third append (`auStack_30`) has no visible
-// width; u16 follows the answer's `maxUser: u16` and the GlobalManager's reader.
+// 0x7010 mode 1: [u16 shard id][u8 1][u16 value]. The value is a u16 (ServerControl.dll 0x10006fd9, the third
+// append has width 2; the GlobalManager reads it with its u16 reader).
 silkroad::net::Packet BuildShardMaxUser(uint16_t shard_id, uint16_t max_user);
 // 0x7202 / 0x7205: empty bodies (alloc immediately followed by send).
 silkroad::net::Packet BuildRefreshArticle();
@@ -220,9 +222,9 @@ silkroad::net::Packet BuildRefreshFranchiseIp();
 silkroad::net::Packet BuildSuspectUserRequest(uint32_t command, const std::vector<uint32_t> &jids);
 
 // ---- answers --------------------------------------------------------------------------------------------------
-// The opaque ones: their handler is an undecompiled `&LAB_` (or, for 0x2005, hands the message to a function this export
-// does not show as a parser), so the body is kept verbatim and never rejected. The GlobalManager's replies for them are
-// documented in the server-side reader but that is the peer, not the console.
+// The answers kept as bytes: the console's handler for them only reports the first byte (1 = done, 2 = failed) and
+// the ids, or (0x2005) ignores the body, so the body is kept verbatim and never rejected. The layouts are in
+// docs/plugins/ServerControl.md.
 struct RawAnswer {
     std::vector<uint8_t> body;
 };
@@ -232,16 +234,25 @@ bool ParseLaunchAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::st
 bool ParseShutdownAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);         // 0xB007
 bool ParsePerfAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);             // 0xB009
 bool ParseServiceTypeAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);      // 0xB011
-bool ParseArticleAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);          // 0xB202
 bool ParseForcedShutdownAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why);   // 0xB308
 
-// 0xB008: u8, u8, u8, u16 read in that order, then the module is looked up by the u16.
-// Unconfirmed: which byte is the success flag (the test reads a register). The GlobalManager builds
-// {r0, r1, op, node} with r0 == 1 success (smc_session.cpp BuildSmcServiceResult), so `first` is shown as the result.
+// 0xB202: [u16 module node id][u8 result], result 1 = "article refreshed", anything else "article refresh failed"
+// (ServerControl.dll 0x10011e30). The GlobalManager writes {u16 id, 02} on failure.
+struct ArticleAnswer {
+    uint16_t node_id = 0;
+    uint8_t result = 0;
+    bool ok() const { return result == kResultSuccess; }
+};
+bool ParseArticleAnswer(const silkroad::net::Packet &pkt, ArticleAnswer &out, std::string &why);          // 0xB202
+
+// 0xB008: [u8 result][u8 reason][u8 operation][u16 node id] (ServerControl.dll FUN_10011a80). result 1 = success
+// ("operate [START_SERVICE | STOP_SERVICE] success", the name picked by `operation`); anything else is a failure whose
+// `reason` indexes the console's table: 0 "invalid server id", 1 "relaymsg failed", 2 "invalid server".
+// The GlobalManager writes {02, 02, op, id} for an unknown node and {02, 01, op, id} when the relay fails.
 struct ServiceAnswer {
-    uint8_t first = 0;
-    uint8_t second = 0;
-    uint8_t third = 0;
+    uint8_t first = 0;    // result
+    uint8_t second = 0;   // reason (failure only)
+    uint8_t third = 0;    // operation (1 start / 2 stop)
     uint16_t node_id = 0;
 };
 bool ParseServiceAnswer(const silkroad::net::Packet &pkt, ServiceAnswer &out, std::string &why);
@@ -283,19 +294,18 @@ struct FranchiseAnswer {
 };
 bool ParseFranchiseAnswer(const silkroad::net::Packet &pkt, FranchiseAnswer &out, std::string &why);
 
-// 0x8014: u32, u16, u32, u32 read in that order, then (unless the third u32 == 2, the failure the handler
-// logs) `fourth` x [u32 jid]. Unconfirmed: the role of `first` (read, never used before the shard lookup) and
-// of the same u16 being compared with 0/1/2 for the Register/Unregister/Show text (possibly decompiler slot
-// reuse), and of `fourth` as the loop count (it sits in the register `unaff_EBX`; the fourth read is the only candidate). The u16 is
-// the shard id the console looks up; `status` is the value the handler tests against 2.
+// 0x8014: [u32 result][u16 shard id][u32 command][u32 count], then (unless result == 2, the failure the handler
+// logs) `count` x [u32 jid] (ServerControl.dll FUN_100124d0; the ShardManager writes it). The handler tests the FIRST
+// u32 against 2 (1 = done, 2 = failed); the third u32 echoes the command of the request (0 register, 1 unregister,
+// 2 show) and picks the text "Register" / "Unregister" / "Show Registered".
 struct SuspectUserAnswer {
-    uint32_t first = 0;
+    uint32_t result = 0;
     uint16_t shard_id = 0;
-    uint32_t status = 0;
+    uint32_t command = 0;
     uint32_t count = 0;
     std::vector<uint32_t> jids;
     bool truncated = false;   // fewer jids than `count` were present (retail skips the rest when it lacks the shard)
-    bool failed() const { return status == 2; }
+    bool failed() const { return result == 2; }
 };
 bool ParseSuspectUserAnswer(const silkroad::net::Packet &pkt, SuspectUserAnswer &out, std::string &why);
 

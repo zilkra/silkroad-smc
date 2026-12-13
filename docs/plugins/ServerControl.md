@@ -37,6 +37,9 @@ Process"`, `"Start Service"`, `"Stop Service"`, `"Refresh Article"`, `"Refresh F
 `"Register Suspected User"`, `"Unregister Suspected User"`, `"Show Suspected User"`). Client-side guards
 (`"server is not offline"`, `"certifier is not online"`, `"control locked"`, `"max shard name is 16 byte"`) are in
 `glob::PrepareLaunch` / `PrepareShutdown`. Everything goes to the division manager; only `0x4014` is relayed to a shard.
+Every id on the wire in `0x7005` to `0x7012` is a **server node id**, the first u16 of a process record of the `0xB002` server list.
+The GlobalManager does not repeat the console's guards: it only looks the node up. The `smc` verbs `launch`, `shutdown`, `kill`,
+`start-service` and `stop-service` therefore ask for the server list first and refuse like the console (see CLI verbs).
 
 ## Messages
 
@@ -46,44 +49,54 @@ literal widths in the export; unconfirmed = the export does not fix it (reason i
 | Dir | Opcode | Name | Body (in wire order) | Export lines | Code | Confidence |
 |---|---|---|---|---|---|---|
 | send | `0x7005` | faculty poll of one module | `nodeId: u16` | (`FUN_10011410` sweep) | `BuildFacultyPoll` | HIGH |
-| send | `0x7006` | launch one server process | `nodeId: u16` | (`FUN_10007dd0`) | `BuildLaunchRequest` | HIGH |
-| send | `0x7007` | shut down one server process | `nodeId: u16` | (`FUN_10007f70`) | `BuildShutdownRequest(forced=false)` | HIGH |
-| send | `0x7308` | force-shut-down (60000 ms watchdog) | `nodeId: u16` (same site) | | `BuildShutdownRequest(forced=true)` | HIGH |
-| send | `0x7008` | start / stop the service of a module | `operation: u8` (1 start, 2 stop), `nodeId: u16` | `FUN_10008940` | `BuildServiceStartStop` | HIGH on layout and on 1/2 |
+| send | `0x7006` | launch one server process | `nodeId: u16`; the GlobalManager forwards `0x6301 {program number}` to the node's MachineManager | `FUN_10007dd0` | `BuildLaunchRequest` | HIGH |
+| send | `0x7007` | shut down one server process | `nodeId: u16`; the GlobalManager forwards `0x6302 {program number}` to the node's MachineManager | `FUN_10007f70` | `BuildShutdownRequest(forced=false)` | HIGH |
+| send | `0x7308` | forced shutdown (60000 ms watchdog) | `nodeId: u16` (same site, stack flag of `FUN_10007f70`); the GlobalManager sends `0x631d` straight to the process, not through the MachineManager | | `BuildShutdownRequest(forced=true)` | HIGH. The console uses it only in "Shutdown All Server", for `SR_GameServer` nodes after a 4 s wait |
+| send | `0x7008` | start / stop the service of a module | `operation: u8` (1 start, 2 stop), `nodeId: u16`; the GlobalManager forwards `0x6303 {operation}` to the node | `FUN_10008940` | `BuildServiceStartStop` | HIGH |
 | send | `0x7009` | performance poll of one machine | `machineNodeId: u16` (raw 2-byte store) | | `BuildPerfPoll` | HIGH |
 | send | `0x7010` | change shard data, rename | `shardId: u16`, `mode: u8 = 0`, `name: [u16 len][bytes]` (≤ 16 bytes else `"max shard name is 16 byte"`) | `FUN_10006a60` case 7 | `BuildShardNameChange` | HIGH |
-| send | `0x7010` | change shard data, max user | `shardId: u16`, `mode: u8 = 1`, `value` (third append `auStack_30`) | `FUN_10006a60` case 8 | `BuildShardMaxUser` | HIGH on the first two fields; **unconfirmed** on the value width (u16 used: answer's `maxUser: u16` and the GM reader) |
-| send | `0x7011` | change shard service type | `shardId: u16`, `type: u8` (0 operating, 1 hidden, 2 examine) | menu cases 0xf-0x11; all-shard sweep (type is a literal one-byte store) | `BuildServiceTypeChange` | HIGH |
+| send | `0x7010` | change shard data, max user | `shardId: u16`, `mode: u8 = 1`, `value: u16` | `FUN_10006a60` case 8 (the third append is 2 bytes wide, `ServerControl.dll 0x10006fd9`) | `BuildShardMaxUser` | HIGH |
+| send | `0x7011` | change shard service type | `shardId: u16`, `type: u8` (**0 operating, 1 examine, 2 hidden**) | menu ids 0x10 (Operating, literal 0), 0x11 (Examine, literal 1), 0x12 (Hidden, literal 2); the all-shards menu `FUN_10008840` is called with 0 and 1 for Operating and Examine. The menu greys out Examine when the shard's type is 1 and Hidden when it is 2 | `BuildServiceTypeChange` | HIGH |
 | send | `0x7012` | ask for the shard service list | *(empty)*, sent once at plugin load | | `BuildShardServiceListRequest` | HIGH |
 | send | `0x7202` | refresh the notice/article cache | *(empty)* | `FUN_100067b0` case 5 | `BuildRefreshArticle` | HIGH |
 | send | `0x7205` | refresh the franchise (PC-bang) IP data | *(empty)* | case 7 | `BuildRefreshFranchiseIp` | HIGH |
-| send (relayed) | `0x4014` | suspect-user command to one shard | `command: u32` (`&param_1` is a `uint`); when `command != 2`: `count: u32`, then `count × jid: u32` (`std::vector<int>`, stride `>> 2`). `2` = show, nothing follows | `FUN_10008f40`; relay / | `BuildSuspectUserRequest` | HIGH on widths and the `== 2` branch; **unconfirmed** on 0 = register / 1 = unregister (inferred from the answer strings and menu ids 0xd/0xe) and on the frame-size bound |
-| recv | `0x2005` | topology state push | opaque: the handler passes the message to `FUN_10008dc0`, which this export does not decompile into a parser | `FUN_10011640` | `ParseTopologyPush` (raw) | unconfirmed |
-| recv | `0xB005` | faculty-poll answer | opaque (`&LAB_10011380`) | | `ParseFacultyAnswer` (raw) | unconfirmed |
-| recv | `0xB006` | launch answer | opaque (`&LAB_10011660`) | | `ParseLaunchAnswer` (raw) | unconfirmed |
-| recv | `0xB007` | shutdown answer | opaque (`&LAB_100117c0`) | | `ParseShutdownAnswer` (raw) | unconfirmed |
-| recv | `0xB008` | start/stop-service answer | `u8, u8, u8, u16` read in this order, then the module is looked up by the `u16` | `FUN_10011a80` | `ParseServiceAnswer` | HIGH on widths and order; **unconfirmed** on which byte is the success flag (the test reads a register) — the CLI shows the first, like the GM's `{r0,r1,op,node}` |
-| recv | `0xB009` | performance answer | opaque (`&LAB_10011bf0`) | | `ParsePerfAnswer` (raw) | unconfirmed |
+| send (relayed) | `0x4014` | suspect-user command to one shard | `command: u32` (`&param_1` is a `uint`); when `command != 2`: `count: u32`, then `count × jid: u32` (`std::vector<int>`, stride `>> 2`). `2` = show, nothing follows | `FUN_10008f40`; relay / | `BuildSuspectUserRequest` | HIGH on widths and the `== 2` branch. The command values are settled: 0 register, 1 unregister, 2 show (the ShardManager runs its register / unregister branch for 0 and 1 and lists the users for 2; the answer handler prints "Register", "Unregister", "Show Registered"). The frame-size bound is unconfirmed. The GlobalManager puts `[u32 operator JID][string operator name]` in front of the body before it reaches the ShardManager |
+| recv | `0x2005` | topology state push | `kinds: u8` (bit 0 = 1, bit 1 = 2); for bit 0: `skip: u8`, `marker: u8`, then while the marker is not 2 `moduleId: u16`, `state: u32`, `marker: u8`; for bit 1: `skip: u8`, `marker: u8`, then while the marker is not 2 `key: u32`, `value: u32`, `marker: u8`. The console's handler ignores the body (it only refreshes the window); the library keeps it raw | `FUN_10011640`; SMC.exe `FUN_00407b60` reads it | `ParseTopologyPush` (raw) | HIGH |
+| recv | `0xB005` | faculty-poll answer | `result: u8`, `nodeId: u16` and, when `result == 1`, `roundTrip: u32` (milliseconds). Kept raw | `0x10011380` | `ParseFacultyAnswer` (raw) | HIGH |
+| recv | `0xB006` | launch answer | `result: u8`; `1` then `nodeId: u16`; otherwise `reason: u8`, `nodeId: u16`. Reasons: 1 "invalid module id", 2 "invalid path : create process failed", 3 "relaymsg failed", 4 "invalid server id". Kept raw | `0x10011660` | `ParseLaunchAnswer` (raw) | HIGH |
+| recv | `0xB007` | shutdown answer | `result: u8`; `1` then `nodeId: u16`; otherwise `reason: u8`, `nodeId: u16`. Reasons: 0 "invalid server id", 1 "invalid module id", 2 "cannot find process", 3 "relaymsg failed", 4 "invalid server id". Kept raw | `0x100117c0` | `ParseShutdownAnswer` (raw) | HIGH |
+| recv | `0xB008` | start/stop-service answer | `result: u8` (1 = success), `reason: u8`, `operation: u8` (1 `START_SERVICE`, 2 `STOP_SERVICE`), `nodeId: u16`. A failure prints the reason from the table 0 "invalid server id", 1 "relaymsg failed", 2 "invalid server". The GlobalManager writes `{02, 02, op, id}` for an unknown node and `{02, 01, op, id}` when the relay fails | `FUN_10011a80` (`cmp byte [esp+7], 1` at `0x10011b24`) | `ParseServiceAnswer` | HIGH |
+| recv | `0xB009` | performance answer | `result: u8`; `2` then `reason: u8`, `machineNodeId: u16` (1 "invalid machine manager", 2 "relaymsg", 3 "machine manager internal error"); otherwise `machineNodeId: u16` and 8 × `u32` (32 bytes, stored raw; their names are not known). Kept raw | `0x10011bf0` | `ParsePerfAnswer` (raw) | HIGH on widths; the counters are unnamed |
 | recv | `0xB010` | change-shard-data answer | `result: u8` (2 = `"change shard data failed !!!!"`, nothing else read), `shardId: u16`, `mode: u8`; then — only when the console knows the shard — `mode == 0` → name `[u16 len][bytes]` (clamped to the bytes left) else `maxUser: u16` | `FUN_10011f60` | `ParseShardDataAnswer` | HIGH (a missing or short value parses with `has_value = false`: retail reads it only for a shard it knows) |
-| recv | `0xB011` | change-service-type answer | opaque (`&LAB_100123f0`) | | `ParseServiceTypeAnswer` (raw) | unconfirmed |
+| recv | `0xB011` | change-service-type answer | `result: u8`; `2` = "change shard service type failed"; otherwise `shardId: u16`, `type: u8`. Kept raw | `0x100123f0` | `ParseServiceTypeAnswer` (raw) | HIGH |
 | recv | `0xB012` | shard service list answer | `result: u8` (2 = `"query shard service type failed..."`); else `more: u8` and, while `more != 0`, `shardId: u16`, `serviceType: u8`, `more: u8` (the third read lands in the variable the `while` tests; there is **no** separate state byte) | `FUN_10012170` | `ParseShardServiceList` | HIGH |
-| recv | `0xB202` | refresh-article answer | opaque (`&LAB_10011e30`) | | `ParseArticleAnswer` (raw) | unconfirmed |
+| recv | `0xB202` | refresh-article answer | `nodeId: u16`, `result: u8` (1 = "article refreshed", else "article refresh failed"). The live `{04 00 01}` is node 4, refreshed | `0x10011e30` | `ParseArticleAnswer` | HIGH |
 | recv | `0xB205` | refresh franchise-IP answer | `result: u8`; `1` → `count: u32` (`FUN_10012dd0` is the 4-byte helper); else nothing | `FUN_10011ee0` | `ParseFranchiseAnswer` | HIGH on widths; unconfirmed on what the count counts |
-| recv | `0xB308` | force-shutdown answer | opaque (`&LAB_10011920`) | | `ParseForcedShutdownAnswer` (raw) | unconfirmed |
-| recv | `0x8014` | suspect-user answer | `u32`, `shardId: u16`, `u32` (`== 2` = `"Failed to Investigate suspect user!! [ %d ]%s Command[ %d ]"`), `u32 count` (held in `unaff_EBX`), then — unless the third `u32` is 2 — `count × jid: u32` (a short list keeps the whole u32s and sets `truncated`) | `FUN_100124d0` | `ParseSuspectUserAnswer` | HIGH on widths and order; **unconfirmed** on the role of the first `u32`, on `count` being the register-held fourth read, and on the Register/Unregister/Show naming (compares the same u16 that is the shard lookup key with 0/1/2 — possibly decompiler slot reuse) |
+| recv | `0xB308` | forced-shutdown answer | same shape as `0xB007`, reasons table at `0x1005a37c`. Kept raw | `0x10011920` | `ParseForcedShutdownAnswer` (raw) | HIGH |
+| recv | `0x8014` | suspect-user answer | `result: u32` (1 done, **2 failed** = `"Failed to Investigate suspect user!! [ %d ]%s Command[ %d ]"`), `shardId: u16`, `command: u32` (the request's command echoed: 0 register, 1 unregister, 2 show), `count: u32`, then — unless `result` is 2 — `count × jid: u32` (a short list keeps the whole u32s and sets `truncated`). The first u32 is the one tested against 2 (`cmp dword [esp+0x20], 2` at `0x100125c9`); the third picks the text "Register" / "Unregister" / "Show Registered" | `FUN_100124d0` | `ParseSuspectUserAnswer` | HIGH |
 
-The opaque rows keep the body verbatim and never reject a length. The GlobalManager peer answers `0xB006/7/308/011` as
-`{01...}` / `{02...}`; the verbs print the bytes and a `verdict` read from
-that shape, which is the peer's, not the console's.
+The rows marked "kept raw" keep the body verbatim and never reject a length; their layouts are the ones in the table. The verbs
+for them print the bytes and a verdict from the first byte (1 done, 2 failed), which is how the console reads them.
 
 ## CLI verbs (`smc … server-control <verb>`)
 
 Read: `faculty <node>`, `perf <machine-node>`, `shard-services`, `topology` (waits for the `0x2005` push),
 `suspect-show <shard-body-id>`. Write (need `--yes`): `launch`, `shutdown`, `kill` (forced), `start-service`,
-`stop-service`, `rename-shard <shard> <name>`, `set-max-user <shard> <n>`, `set-service-type <shard> <0|1|2>`,
+`stop-service`, `rename-shard <shard> <name>`, `set-max-user <shard> <n>`, `set-service-type <shard> <operating|examine|hidden>`
+(the numbers 0, 1, 2 also work),
 `refresh-article`, `refresh-franchise-ip`, `suspect-register <shard-body-id> <jid>...`,
 `suspect-unregister <shard-body-id> <jid>...`. Server-provided text goes through `silkroad::smc::SafeText`; JSON escaping covers
 bytes below 0x20 and 0x7f.
+
+`launch`, `shutdown`, `kill`, `start-service` and `stop-service` do what the retail console does before it sends: they ask for the
+server list (a fresh `0xB002`), find the node, and refuse with exit code 1 and nothing sent when the console would refuse. There is no
+override. `launch`: the node must be offline (state 0 or 8), its certifier must be known and not offline, its machine must be listed and the
+machine's MachineManager must be in state 5. `shutdown` and `kill`: the node must not be offline, its program must not be
+`GlobalManager`, `Certification` or `MachineManager` ("illegal server module"), then the same certifier and MachineManager checks.
+`start-service` and `stop-service`: the node must be in the list and up (state 4 or 5). The console filters further by the kind of
+tree item it was started from (state 4 and the program `GatewayServer` for one kind); the meaning of those kinds is not decoded, so the
+verbs refuse only what no kind accepts. The "control locked" refusal needs a command still pending from the same console, which a
+one-shot `smc` run never has.
 
 ## Request → answer pairing
 
@@ -94,11 +107,9 @@ pair), plus the unsolicited `0x2005`. Watchdogs the console arms before sending:
 
 ## Open questions
 
-1. `0x7008` stop value: the export writes `2` for stop; the stale GM-side `0` notes were corrected.
-2. Seven handlers are undecompiled `LAB_` labels (`0xB005 0xB006 0xB007 0xB009 0xB011 0xB202 0xB308`) and `0x2005` is handed
-   to a function the export shows no parser for: their bodies are kept raw.
-3. `0xB008` success flag and `0x8014` first `u32` / count / command naming (see the table).
-4. `0x7010` mode-1 value width and the `0x4014` frame-size bound.
+1. The names of the eight `0xB009` performance counters, and the `0x4014` frame-size bound.
+2. What the second and third `0x2005` kind-2 values (`[u32 key][u32 value]`) are.
+3. The item kinds of the console's tree that decide the `start-service` / `stop-service` filter.
 5. Not done: the all-shard `0x7011` sweep (`FUN_10008840`) filters shards by a console-side state call
    (`+0x80`, `!= 2`) that is not in the export, so no verb sends it; `set-service-type` covers the per-shard menu action.
 6. Not a message: the alarm window flow lives in `CommonGuiControl.dll`.
@@ -108,8 +119,8 @@ pair), plus the unsolicited `0x2005`. Watchdogs the console arms before sending:
 Label: accepted by retail server (answers carry the expected opcode and the node or shard id we sent).
 
 
-* Reads: `topology`, `faculty`, `shard-services` and `perf` (machine node 3) answered. `perf` and `suspect-show` for body 7
-  answered with a failure byte, which is the server's answer for a node that is not a machine and for a user that does not exist.
+* Reads: `topology`, `faculty`, `shard-services` and `perf` (machine node 3) answered. `perf` for a node that is not a machine answered
+  with a failure byte. `suspect-show` for body 7 was reported as failed: that was the old reading of the answer, which tested the third u32 (the command echo) instead of the first (the result).
 * `set-service-type` 3 -> 1 -> 0 changed `_ShardService` and was restored. `rename-shard` and `set-max-user` for shard 3 were
   accepted (answers `0xb010` mode 0 and mode 1). `refresh-article` answered `0xb202 {04, 00, 01}`, `refresh-franchise-ip`
   answered "refreshed, count 1". The `_Shard` table of the test account DB is empty, so these two change no row.

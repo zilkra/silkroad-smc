@@ -6,7 +6,7 @@ namespace Silkroad.Smc
         /// <summary>The GlobalManager accepted the login.</summary>
         None,
 
-        /// <summary>The account or password was refused, or the account may not use the console.</summary>
+        /// <summary>The account or password was refused (retail text: "invalid user info").</summary>
         BadCredentials,
 
         /// <summary>The GlobalManager could not reach its database.</summary>
@@ -19,6 +19,9 @@ namespace Silkroad.Smc
         Timeout,
 
         /// <summary>The connection failed, or the peer is not a GlobalManager.</summary>
-        Transport
+        Transport,
+
+        /// <summary>The account is known but may not use the console (it lacks the console login permission).</summary>
+        AccessDenied
     }
 }
