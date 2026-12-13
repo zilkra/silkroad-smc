@@ -1,7 +1,7 @@
 # ConcurrentUserLog.dll — message inventory
 
 Source: `ConcurrentUserLog.dll` (Ghidra 12.1.2 export of the retail
-`SMPlugins\ConcurrentUserLog.dll`). Every line number below was read in that export.
+`SMPlugins\ConcurrentUserLog.dll`). 
 
 Framework facts used (same shared framework as the other SMC plugins, different addresses here):
 a message keeps its opcode at `+0x1050`, the write cursor/limit at `+0x103e`/`+0x104c`, the read
@@ -29,11 +29,11 @@ and dispatched (`handler = *(code**)(param_1 + 0x7c + opcode*4)`), so
 `opcode = tableIndex - 0x1f`. Only one slot is ever filled:
 `unaff_EBX[0xb431] = (int)FUN_100016d0`, i.e. **opcode `0xb412` → `FUN_100016d0`**.
 
-| Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Export function + line | Confidence |
+| Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Function | Confidence |
 |---|---|---|---|---|---|
-| send | `0x7412` | get concurrent-user log | `period: 1–2 bytes` (period combo; appends), `shardIndex: u8` (shard combo, `&uStack_69`), `beginTime: [u16 len]bytes`, `endTime: [u16 len]bytes` | `FUN_10001510` @ ConcurrentUserLog.dll FUN_10006090 (send call) | CAPTURE_GATED — the width of the first field is not shown by the export: the source of the append is a stack slot the decompiler resolved to `&local_5c`, which holds `param_1`, while the two combo indices are visibly collected as `uVar2 & 0xffff` and a single byte via `CONCAT13((char)uVar3, …)`; the two strings are unambiguously `[u16 len][chars]` because they go through `FUN_10006090` |
-| recv | `0xb412` | concurrent-user log result | `header: u16`; **if `header == 0`** a per-shard block follows: `u8 more` and while `more != 0`: `record[0x26]` + `u8 more`; **then always** a per-period block: `u8 more` and while `more != 0`: `record[0x26]` + `u8 more`. Nothing else is read per row. | handler `FUN_100016d0` @ ConcurrentUserLog.dll FUN_10014c10 | HIGH on the block structure, the `u8` loop flags and the 0x26-byte row (every read is an explicit `FUN_10014c10(&x, 1|2|0x26)`); CAPTURE_GATED on the *interpretation* of the 38 bytes and on the meaning of `header` |
-| — | — | the 38-byte record | opaque 38 bytes. `FUN_10005ef0` only FORMATS `"%d-%02d-%02d %02d:%02d:%02d"` text; it reads nothing from the packet. The formatting arguments (and the `%d` user-count column) are varargs pushes the export does not show, so the begin/end date-times and the user count cannot be placed inside the 38 bytes. The decode copies eight 4-byte fields and uses three 2-byte fields, but this is only the record's use as a map key. | `FUN_100016d0` @ ConcurrentUserLog.dll FUN_10005ef0 | CAPTURE_GATED: smc exposes the raw 38 bytes per row (hex) and does not interpret them |
+| send | `0x7412` | get concurrent-user log | `period: 1–2 bytes` (period combo; appends), `shardIndex: u8` (shard combo, `&uStack_69`), `beginTime: [u16 len]bytes`, `endTime: [u16 len]bytes` | `FUN_10001510` @ ConcurrentUserLog.dll FUN_10006090 (send call) | unconfirmed — the width of the first field is not shown by the export: the source of the append is a stack slot the decompiler resolved to `&local_5c`, which holds `param_1`, while the two combo indices are visibly collected as `uVar2 & 0xffff` and a single byte via `CONCAT13((char)uVar3, …)`; the two strings are unambiguously `[u16 len][chars]` because they go through `FUN_10006090` |
+| recv | `0xb412` | concurrent-user log result | `header: u16`; **if `header == 0`** a per-shard block follows: `u8 more` and while `more != 0`: `record[0x26]` + `u8 more`; **then always** a per-period block: `u8 more` and while `more != 0`: `record[0x26]` + `u8 more`. Nothing else is read per row. | handler `FUN_100016d0` @ ConcurrentUserLog.dll FUN_10014c10 | HIGH on the block structure, the `u8` loop flags and the 0x26-byte row (every read is an explicit `FUN_10014c10(&x, 1|2|0x26)`); unconfirmed on the *interpretation* of the 38 bytes and on the meaning of `header` |
+| — | — | the 38-byte record | opaque 38 bytes. `FUN_10005ef0` only FORMATS `"%d-%02d-%02d %02d:%02d:%02d"` text; it reads nothing from the packet. The formatting arguments (and the `%d` user-count column) are varargs pushes the export does not show, so the begin/end date-times and the user count cannot be placed inside the 38 bytes. The decode copies eight 4-byte fields and uses three 2-byte fields, but this is only the record's use as a map key. | `FUN_100016d0` @ ConcurrentUserLog.dll FUN_10005ef0 | Unconfirmed: smc exposes the raw 38 bytes per row (hex) and does not interpret them |
 
 Earlier revisions of this document and of the codec modelled each row as record + 16-byte date-time(s) +
 `u32` count. That was wrong: no read of those extra bytes exists in the handler.

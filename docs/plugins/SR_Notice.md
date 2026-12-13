@@ -1,7 +1,7 @@
 # SR_Notice.dll — message inventory
 
 Source: `SR_Notice.dll` (Ghidra 12.1.2 export of the retail
-`SMPlugins\SR_Notice.dll`). Every line number below was read in that export. The DLL is 276 KB, of which the
+`SMPlugins\SR_Notice.dll`). The DLL is 276 KB, of which the
 plugin itself is a very small part — the export is mostly statically linked MFC/CRT (`"invalid list<T> subscript"`,
 `std::invalid_argument::vftable`,...), so almost all of the file is framework noise.
 
@@ -31,9 +31,9 @@ choosing one shard sends exactly one.
 
 ## Messages
 
-| Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Export function + line | Confidence |
+| Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Function | Confidence |
 |---|---|---|---|---|---|
-| send | `0x7203` | relay envelope → one shard's startup server, wrapping inner request `0x4004` | `targetBodyId: u16` (from the server record at `+0x226`,), `innerOpcode: u16 = 0x4004` (writes the literal, appended; appends the same value from a stack slot), `noticeTextLen: u16`, `noticeText: bytes` (/ → `FUN_100030a0`, len written, bytes) | `FUN_10001230` @ SR_Notice.dll FUN_100030a0 — both send sites and | HIGH on the envelope, the `0x4004` literal and the string framing (all widths are explicit memcpy widths / literal stores); CAPTURE_GATED on the meaning of `targetBodyId` (the export only proves it is read from the same `+0x226` field it passes to the server-lookup call `(**(code **)(*DAT_100410c0 + 0xc))(...)`) and on whether the text is sent raw or after any transformation (the pointer is passed in a register) |
+| send | `0x7203` | relay envelope → one shard's startup server, wrapping inner request `0x4004` | `targetBodyId: u16` (from the server record at `+0x226`,), `innerOpcode: u16 = 0x4004` (writes the literal, appended; appends the same value from a stack slot), `noticeTextLen: u16`, `noticeText: bytes` (/ → `FUN_100030a0`, len written, bytes) | `FUN_10001230` @ SR_Notice.dll FUN_100030a0 — both send sites and | HIGH on the envelope, the `0x4004` literal and the string framing (all widths are explicit memcpy widths / literal stores); unconfirmed on the meaning of `targetBodyId` (the export only proves it is read from the same `+0x226` field it passes to the server-lookup call `(**(code **)(*DAT_100410c0 + 0xc))(...)`) and on whether the text is sent raw or after any transformation (the pointer is passed in a register) |
 | recv | `0x8004` | send-notice result for one shard | `result: u8` (width 1), `shardBodyId: u16` (width 2 — the same value is then handed to the console-side `(**(code **)(*DAT_100410c0 + 0x24))(...)`); **when `result == 1`** then `text: [u16 len][chars]` read by `FUN_10002aa0` (body : u16 length, a length longer than the remaining bytes is clamped, a zero length takes the empty branch) and printed as the second `%s` of `"successfully sent notice [%s] : %s"`. On any other result no text is read. Bytes after the read fields are never examined | handler `FUN_10001570` @ SR_Notice.dll FUN_10001b10, registered at index `0x8023` → opcode `0x8004` | HIGH on result + shard id widths and on the `[u16 len][chars]` success tail (the earlier revision of this document missed it, so a success answer was rejected as having trailing bytes); HIGH on both widths (explicit `+1` / `+2` cursor advances and, and the multi-part read helpers `FUN_10001b10` / `FUN_10001bc0` read exactly 1 and 2 bytes) |
 
 Only these two message sites exist in the export: `DAT_100410c4` is used at four lines only (allocate/send, twice) and the per-opcode table gets exactly one non-zero entry. There is no

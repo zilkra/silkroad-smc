@@ -1,7 +1,7 @@
 # ServerControl.dll — message inventory
 
 Source: `ServerControl.dll` (Ghidra export of the retail `SMPlugins\ServerControl.dll`).
-Every line number below was read in that export. Code: `cpp/include/silkroad/smc/plugins/server_control.h` and `cpp/src/plugins/server_control.cpp` (the console half that was
+Code: `cpp/include/silkroad/smc/plugins/server_control.h` and `cpp/src/plugins/server_control.cpp` (the console half that was
 verified first, and the rest of it, live in `silkroad::smc::server_control`; tests `cpp/tests/test_smc_server_control.cpp`
 and `tests/cpp/test_w3k_small_binaries.cpp`).
 
@@ -22,7 +22,7 @@ Framework facts used here:
   to the bytes left.
 * **No multi-part sends.** `0x600d` does not occur in the export; every request is one plain frame. Frame body capacity is not
   in this export (the allocator is the framework's): the 4090-byte figure used to bound the `0x4014` JID list is the retail
-  GM's chunk size (console-session.md d3), CAPTURE_GATED.
+  GM's chunk size (console-session.md d3), unconfirmed.
 * Handler table of the console window (`"ServerControlWindow"`, `FUN_10011140`): cleared with
   `_memset(unaff_ESI + 0x24c, 0, 0x3fffc)` and dispatched at `param_1 + 0x24c + opcode*4`, so
   **`opcode = (tableByteOffset - 0x24c) / 4`**. Registrations: `0x8260 → 0x2005`, `0x2c260 → 0xB005`,
@@ -41,7 +41,7 @@ Process"`, `"Start Service"`, `"Stop Service"`, `"Refresh Article"`, `"Refresh F
 ## Messages
 
 `send` = the plugin writes it; `recv` = opcode registered in the window's handler table. HIGH = the layout follows from
-literal widths in the export; CAPTURE_GATED = the export does not fix it (reason in the last column).
+literal widths in the export; unconfirmed = the export does not fix it (reason in the last column).
 
 | Dir | Opcode | Name | Body (in wire order) | Export lines | Code | Confidence |
 |---|---|---|---|---|---|---|
@@ -52,25 +52,25 @@ literal widths in the export; CAPTURE_GATED = the export does not fix it (reason
 | send | `0x7008` | start / stop the service of a module | `operation: u8` (1 start, 2 stop), `nodeId: u16` | `FUN_10008940` | `BuildServiceStartStop` | HIGH on layout and on 1/2 |
 | send | `0x7009` | performance poll of one machine | `machineNodeId: u16` (raw 2-byte store) | | `BuildPerfPoll` | HIGH |
 | send | `0x7010` | change shard data, rename | `shardId: u16`, `mode: u8 = 0`, `name: [u16 len][bytes]` (≤ 16 bytes else `"max shard name is 16 byte"`) | `FUN_10006a60` case 7 | `BuildShardNameChange` | HIGH |
-| send | `0x7010` | change shard data, max user | `shardId: u16`, `mode: u8 = 1`, `value` (third append `auStack_30`) | `FUN_10006a60` case 8 | `BuildShardMaxUser` | HIGH on the first two fields; **CAPTURE_GATED** on the value width (u16 used: answer's `maxUser: u16` and the GM reader) |
+| send | `0x7010` | change shard data, max user | `shardId: u16`, `mode: u8 = 1`, `value` (third append `auStack_30`) | `FUN_10006a60` case 8 | `BuildShardMaxUser` | HIGH on the first two fields; **unconfirmed** on the value width (u16 used: answer's `maxUser: u16` and the GM reader) |
 | send | `0x7011` | change shard service type | `shardId: u16`, `type: u8` (0 operating, 1 hidden, 2 examine) | menu cases 0xf-0x11; all-shard sweep (type is a literal one-byte store) | `BuildServiceTypeChange` | HIGH |
 | send | `0x7012` | ask for the shard service list | *(empty)*, sent once at plugin load | | `BuildShardServiceListRequest` | HIGH |
 | send | `0x7202` | refresh the notice/article cache | *(empty)* | `FUN_100067b0` case 5 | `BuildRefreshArticle` | HIGH |
 | send | `0x7205` | refresh the franchise (PC-bang) IP data | *(empty)* | case 7 | `BuildRefreshFranchiseIp` | HIGH |
-| send (relayed) | `0x4014` | suspect-user command to one shard | `command: u32` (`&param_1` is a `uint`); when `command != 2`: `count: u32`, then `count × jid: u32` (`std::vector<int>`, stride `>> 2`). `2` = show, nothing follows | `FUN_10008f40`; relay / | `BuildSuspectUserRequest` | HIGH on widths and the `== 2` branch; **CAPTURE_GATED** on 0 = register / 1 = unregister (inferred from the answer strings and menu ids 0xd/0xe) and on the frame-size bound |
-| recv | `0x2005` | topology state push | opaque: the handler passes the message to `FUN_10008dc0`, which this export does not decompile into a parser | `FUN_10011640` | `ParseTopologyPush` (raw) | CAPTURE_GATED |
-| recv | `0xB005` | faculty-poll answer | opaque (`&LAB_10011380`) | | `ParseFacultyAnswer` (raw) | CAPTURE_GATED |
-| recv | `0xB006` | launch answer | opaque (`&LAB_10011660`) | | `ParseLaunchAnswer` (raw) | CAPTURE_GATED |
-| recv | `0xB007` | shutdown answer | opaque (`&LAB_100117c0`) | | `ParseShutdownAnswer` (raw) | CAPTURE_GATED |
-| recv | `0xB008` | start/stop-service answer | `u8, u8, u8, u16` read in this order, then the module is looked up by the `u16` | `FUN_10011a80` | `ParseServiceAnswer` | HIGH on widths and order; **CAPTURE_GATED** on which byte is the success flag (the test reads a register) — the CLI shows the first, like the GM's `{r0,r1,op,node}` |
-| recv | `0xB009` | performance answer | opaque (`&LAB_10011bf0`) | | `ParsePerfAnswer` (raw) | CAPTURE_GATED |
+| send (relayed) | `0x4014` | suspect-user command to one shard | `command: u32` (`&param_1` is a `uint`); when `command != 2`: `count: u32`, then `count × jid: u32` (`std::vector<int>`, stride `>> 2`). `2` = show, nothing follows | `FUN_10008f40`; relay / | `BuildSuspectUserRequest` | HIGH on widths and the `== 2` branch; **unconfirmed** on 0 = register / 1 = unregister (inferred from the answer strings and menu ids 0xd/0xe) and on the frame-size bound |
+| recv | `0x2005` | topology state push | opaque: the handler passes the message to `FUN_10008dc0`, which this export does not decompile into a parser | `FUN_10011640` | `ParseTopologyPush` (raw) | unconfirmed |
+| recv | `0xB005` | faculty-poll answer | opaque (`&LAB_10011380`) | | `ParseFacultyAnswer` (raw) | unconfirmed |
+| recv | `0xB006` | launch answer | opaque (`&LAB_10011660`) | | `ParseLaunchAnswer` (raw) | unconfirmed |
+| recv | `0xB007` | shutdown answer | opaque (`&LAB_100117c0`) | | `ParseShutdownAnswer` (raw) | unconfirmed |
+| recv | `0xB008` | start/stop-service answer | `u8, u8, u8, u16` read in this order, then the module is looked up by the `u16` | `FUN_10011a80` | `ParseServiceAnswer` | HIGH on widths and order; **unconfirmed** on which byte is the success flag (the test reads a register) — the CLI shows the first, like the GM's `{r0,r1,op,node}` |
+| recv | `0xB009` | performance answer | opaque (`&LAB_10011bf0`) | | `ParsePerfAnswer` (raw) | unconfirmed |
 | recv | `0xB010` | change-shard-data answer | `result: u8` (2 = `"change shard data failed !!!!"`, nothing else read), `shardId: u16`, `mode: u8`; then — only when the console knows the shard — `mode == 0` → name `[u16 len][bytes]` (clamped to the bytes left) else `maxUser: u16` | `FUN_10011f60` | `ParseShardDataAnswer` | HIGH (a missing or short value parses with `has_value = false`: retail reads it only for a shard it knows) |
-| recv | `0xB011` | change-service-type answer | opaque (`&LAB_100123f0`) | | `ParseServiceTypeAnswer` (raw) | CAPTURE_GATED |
+| recv | `0xB011` | change-service-type answer | opaque (`&LAB_100123f0`) | | `ParseServiceTypeAnswer` (raw) | unconfirmed |
 | recv | `0xB012` | shard service list answer | `result: u8` (2 = `"query shard service type failed..."`); else `more: u8` and, while `more != 0`, `shardId: u16`, `serviceType: u8`, `more: u8` (the third read lands in the variable the `while` tests; there is **no** separate state byte) | `FUN_10012170` | `ParseShardServiceList` | HIGH |
-| recv | `0xB202` | refresh-article answer | opaque (`&LAB_10011e30`) | | `ParseArticleAnswer` (raw) | CAPTURE_GATED |
-| recv | `0xB205` | refresh franchise-IP answer | `result: u8`; `1` → `count: u32` (`FUN_10012dd0` is the 4-byte helper); else nothing | `FUN_10011ee0` | `ParseFranchiseAnswer` | HIGH on widths; CAPTURE_GATED on what the count counts |
-| recv | `0xB308` | force-shutdown answer | opaque (`&LAB_10011920`) | | `ParseForcedShutdownAnswer` (raw) | CAPTURE_GATED |
-| recv | `0x8014` | suspect-user answer | `u32`, `shardId: u16`, `u32` (`== 2` = `"Failed to Investigate suspect user!! [ %d ]%s Command[ %d ]"`), `u32 count` (held in `unaff_EBX`), then — unless the third `u32` is 2 — `count × jid: u32` (a short list keeps the whole u32s and sets `truncated`) | `FUN_100124d0` | `ParseSuspectUserAnswer` | HIGH on widths and order; **CAPTURE_GATED** on the role of the first `u32`, on `count` being the register-held fourth read, and on the Register/Unregister/Show naming (compares the same u16 that is the shard lookup key with 0/1/2 — possibly decompiler slot reuse) |
+| recv | `0xB202` | refresh-article answer | opaque (`&LAB_10011e30`) | | `ParseArticleAnswer` (raw) | unconfirmed |
+| recv | `0xB205` | refresh franchise-IP answer | `result: u8`; `1` → `count: u32` (`FUN_10012dd0` is the 4-byte helper); else nothing | `FUN_10011ee0` | `ParseFranchiseAnswer` | HIGH on widths; unconfirmed on what the count counts |
+| recv | `0xB308` | force-shutdown answer | opaque (`&LAB_10011920`) | | `ParseForcedShutdownAnswer` (raw) | unconfirmed |
+| recv | `0x8014` | suspect-user answer | `u32`, `shardId: u16`, `u32` (`== 2` = `"Failed to Investigate suspect user!! [ %d ]%s Command[ %d ]"`), `u32 count` (held in `unaff_EBX`), then — unless the third `u32` is 2 — `count × jid: u32` (a short list keeps the whole u32s and sets `truncated`) | `FUN_100124d0` | `ParseSuspectUserAnswer` | HIGH on widths and order; **unconfirmed** on the role of the first `u32`, on `count` being the register-held fourth read, and on the Register/Unregister/Show naming (compares the same u16 that is the shard lookup key with 0/1/2 — possibly decompiler slot reuse) |
 
 The opaque rows keep the body verbatim and never reject a length. The GlobalManager peer answers `0xB006/7/308/011` as
 `{01...}` / `{02...}`; the verbs print the bytes and a `verdict` read from

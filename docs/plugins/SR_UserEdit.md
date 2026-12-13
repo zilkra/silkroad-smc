@@ -1,7 +1,7 @@
 # SR_UserEdit.dll — message inventory
 
 Source: `SR_UserEdit.dll` (Ghidra 12.1.2 export of the retail
-`SMPlugins\SR_UserEdit.dll`). Every line number below was read in that export.
+`SMPlugins\SR_UserEdit.dll`). 
 
 Framework facts used here: entry point `CreatePlugin(sPluginCreateInfo *)` @ SR_UserEdit.dll — it stores the
 plugin's `ISMNet` (`DAT_100d6bc4 = *(int **)(param_1 + 4)`, used at every send), the console-side server
@@ -64,51 +64,51 @@ sites it is appended from a stack slot. `"H"` below = `bodyId + 0x4007`, `bN` = 
 **Reading `bN` (corrected).** The appends after the body id are the two-byte `0x4007` opcode followed by 1–3
 selector bytes, so `bN` in the older rows counts the opcode append as one byte. The clearest evidence is the
 item-edit site, where the opcode is a separate literal append and THREE bytes follow it
-(`&uStack_38` = `0x4007`); the sites written as "b3" therefore carry two selector bytes. What each selector *contains* stays CAPTURE_GATED (open
+(`&uStack_38` = `0x4007`); the sites written as "b3" therefore carry two selector bytes. What each selector *contains* stays unconfirmed (open
 question 2), so `cpp/src/plugins/sr_user_edit.cpp` takes them as arguments.
 
-| Direction | Opcode | Name (descriptive, from the nearest UI guard/status text) | Body layout | Export function + line | Confidence |
+| Direction | Opcode | Name (descriptive, from the nearest UI guard/status text) | Body layout | Function | Confidence |
 |---|---|---|---|---|---|
-| send | `0x7203` inner `0x4007` | character lookup / generic char edit (guard `"please type char name or select shard"`) | H b3 S | `FUN_1000edd0` @ SR_UserEdit.dll FUN_1000edd0 (send) | CAPTURE_GATED (selector bytes + widths) |
-| send | `0x7203` inner `0x4007` | character delete, confirmed (`"Character Delete"`) | H b3 S | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | character delete, full record | H b3 S + 8 more fields | send | CAPTURE_GATED — the eight trailing appends read the editor object at `param_1+0x30…+0x33` and `+0xc1…+0xc6` |
-| send | `0x7203` inner `0x4007` | item edit by serial (`"ItemSerial must be numeric"`) | H(`0x4007`) b3 S; the same function builds a second message | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | item delete | H b3 S + 3 more | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | item delete (second/third variant) | H(`0x4007`) b3 S + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | item delete (third variant) | H(`0x4007`) b3 S + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | add item (`"Cannot add item, database mismatch! …"`) | H(`0x4007`) b3 S + F | send | CAPTURE_GATED |
+| send | `0x7203` inner `0x4007` | character lookup / generic char edit (guard `"please type char name or select shard"`) | H b3 S | `FUN_1000edd0` @ SR_UserEdit.dll FUN_1000edd0 (send) | unconfirmed (selector bytes + widths) |
+| send | `0x7203` inner `0x4007` | character delete, confirmed (`"Character Delete"`) | H b3 S | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | character delete, full record | H b3 S + 8 more fields | send | unconfirmed — the eight trailing appends read the editor object at `param_1+0x30…+0x33` and `+0xc1…+0xc6` |
+| send | `0x7203` inner `0x4007` | item edit by serial (`"ItemSerial must be numeric"`) | H(`0x4007`) b3 S; the same function builds a second message | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | item delete | H b3 S + 3 more | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | item delete (second/third variant) | H(`0x4007`) b3 S + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | item delete (third variant) | H(`0x4007`) b3 S + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | add item (`"Cannot add item, database mismatch! …"`) | H(`0x4007`) b3 S + F | send | unconfirmed |
 | send | `0x7411` | **account lookup by user name** — direct request to the division manager, no shard body id | `userName: [u16 len]bytes` only; guards `"please type user name"` and `"user name is under 128 bytes"` | send | HIGH on the shape (one string, no body id, no inner opcode) and on `0x7411` (literal) |
-| send | `0x7203` inner `0x4007` | edit after a shard lookup (`"cannot find shard information."`) | H(`0x4007`) b2 + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | rename a character (`"Updating CharName: %s -> %s"`) | H(`0x4007`) b2 + 3 fields then S: two selector bytes, `param_1+0x23`, a zero dword, `param_1+0x24`, a TEXT append from a register (`FUN_10016350`, a `[u16 len]` string), then the new name | send | CAPTURE_GATED — the two names in the log line come from `param_1+0x23`/`+0x24`; the register string is the old name |
-| send | `0x7203` inner `0x4007` | character lookup / edit | H b3 S | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | character edit (guard `"character name is under %d bytes"`) | after 0x7203: body id, opcode slot c4, selector c2, selector c3, string FUN_10010630, then three object fields +0xa7/+0x2a/+0xaa; built as `(sel1, sel2, name, tail)` | send | CAPTURE_GATED (0x4007 store dropped; widths of the three tail fields) |
-| send | `0x7203` inner `0x4007` | character lookup / edit | H b3 S | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | character edit with a raw-built header — the only site where the two selector bytes are literal | H (`0x4007` raw-written) then `1` and `0` as one byte each, then S and the tail `u16`, `u32`, `u32`, `u32`, `u16` — every width visible in the pointer type | send | HIGH on the header bytes and on the tail widths; CAPTURE_GATED on their values |
-| send | `0x7203` inner `0x4007` | character lookup / edit | H b3 + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | **delete a timed job** (`"CAUTION: DELETE TimedJob. continue?"`) | H(`0x4007`) b3 + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | character lookup / edit | H b3 S | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | character edit (guard `"character name is under %d bytes"`) | H b3 S + 5 more | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | item edit by serial | H(`0x4007`) b3 S; a second message is built | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | item delete | H b3 S + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | item delete | H(`0x4007`) b3 S + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | item delete | H(`0x4007`) b3 S + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | add item | H(`0x4007`) b3 S + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | guild lookup (`"please type guild name"`) | H b2 S: `FUN_10016350` is a `[u16 len]` string append, so this is the guild name, not an opaque field | send | CAPTURE_GATED (selector bytes); HIGH on the tail being one string |
-| send | `0x7203` inner `0x4007` | change a guild member's nickname (`"Modify Selected Member Nick"`) | H b2 then THREE strings (three `FUN_10016350` appends) | send | CAPTURE_GATED (selector bytes); HIGH on the three strings |
-| send | `0x7203` inner `0x4007` | character edit, four selector bytes | H b4 S | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | guild edit, four selector bytes | H b4 S | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | edit with a numeric payload (`"Invalid Values!!"`) | H(`0x4007`) b2 + F: two selector bytes, two C-string appends, then a byte, `long lStack_c8` = 4 bytes on Win32 (decl), `auStack_d0[2]` and `auStack_c4[4]`: tail u8, u32, u16, u32 = 11 bytes (not 17; there is no `longlong`) | send | CAPTURE_GATED (selector bytes; the FUN_10010240 copy width is not shown) |
-| send | `0x7203` inner `0x4007` | training-camp edit (`"please type Char name"`) | H(`0x4007`) b2 + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | delete a training-camp mentor (`"Cannot Delete TrainingCamp Mentor!!"`) | H(`0x4007`) b2 + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | training-camp edit (`"Cannot find shard information"`) | H(`0x4007`) b2 + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | character edit, four selector bytes | H b4 S | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | character edit (guard `"character name is under %d bytes"`) | H(`0x4007`) b3 + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | set a training-camp rank (`"Invalid Rank Range! [1~5]"`) | H(`0x4007`) b4 + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | character lookup / edit | H b3 + F | send | CAPTURE_GATED |
-| send | `0x7203` inner `0x4007` | character edit (guard `"character name is under %d bytes"`) | H b3 + F | send | CAPTURE_GATED |
-| recv | `0x8007` | result of a `0x4007` edit/lookup (the plugin's main answer) | not decompiled — handler is `&LAB_100018a0` | registered (label declared) | CAPTURE_GATED |
-| recv | `0xb411` | answer to the `0x7411` account lookup | not decompiled — handler is `&LAB_10001720` | registered (label declared) | CAPTURE_GATED |
-| recv | `0xb203` | generic `0x7203` relay result | not decompiled — handler is `&LAB_10001740` | registered (label declared) | CAPTURE_GATED |
+| send | `0x7203` inner `0x4007` | edit after a shard lookup (`"cannot find shard information."`) | H(`0x4007`) b2 + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | rename a character (`"Updating CharName: %s -> %s"`) | H(`0x4007`) b2 + 3 fields then S: two selector bytes, `param_1+0x23`, a zero dword, `param_1+0x24`, a TEXT append from a register (`FUN_10016350`, a `[u16 len]` string), then the new name | send | unconfirmed — the two names in the log line come from `param_1+0x23`/`+0x24`; the register string is the old name |
+| send | `0x7203` inner `0x4007` | character lookup / edit | H b3 S | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | character edit (guard `"character name is under %d bytes"`) | after 0x7203: body id, opcode slot c4, selector c2, selector c3, string FUN_10010630, then three object fields +0xa7/+0x2a/+0xaa; built as `(sel1, sel2, name, tail)` | send | unconfirmed (0x4007 store dropped; widths of the three tail fields) |
+| send | `0x7203` inner `0x4007` | character lookup / edit | H b3 S | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | character edit with a raw-built header — the only site where the two selector bytes are literal | H (`0x4007` raw-written) then `1` and `0` as one byte each, then S and the tail `u16`, `u32`, `u32`, `u32`, `u16` — every width visible in the pointer type | send | HIGH on the header bytes and on the tail widths; unconfirmed on their values |
+| send | `0x7203` inner `0x4007` | character lookup / edit | H b3 + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | **delete a timed job** (`"CAUTION: DELETE TimedJob. continue?"`) | H(`0x4007`) b3 + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | character lookup / edit | H b3 S | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | character edit (guard `"character name is under %d bytes"`) | H b3 S + 5 more | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | item edit by serial | H(`0x4007`) b3 S; a second message is built | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | item delete | H b3 S + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | item delete | H(`0x4007`) b3 S + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | item delete | H(`0x4007`) b3 S + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | add item | H(`0x4007`) b3 S + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | guild lookup (`"please type guild name"`) | H b2 S: `FUN_10016350` is a `[u16 len]` string append, so this is the guild name, not an opaque field | send | unconfirmed (selector bytes); HIGH on the tail being one string |
+| send | `0x7203` inner `0x4007` | change a guild member's nickname (`"Modify Selected Member Nick"`) | H b2 then THREE strings (three `FUN_10016350` appends) | send | unconfirmed (selector bytes); HIGH on the three strings |
+| send | `0x7203` inner `0x4007` | character edit, four selector bytes | H b4 S | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | guild edit, four selector bytes | H b4 S | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | edit with a numeric payload (`"Invalid Values!!"`) | H(`0x4007`) b2 + F: two selector bytes, two C-string appends, then a byte, `long lStack_c8` = 4 bytes on Win32 (decl), `auStack_d0[2]` and `auStack_c4[4]`: tail u8, u32, u16, u32 = 11 bytes (not 17; there is no `longlong`) | send | unconfirmed (selector bytes; the FUN_10010240 copy width is not shown) |
+| send | `0x7203` inner `0x4007` | training-camp edit (`"please type Char name"`) | H(`0x4007`) b2 + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | delete a training-camp mentor (`"Cannot Delete TrainingCamp Mentor!!"`) | H(`0x4007`) b2 + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | training-camp edit (`"Cannot find shard information"`) | H(`0x4007`) b2 + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | character edit, four selector bytes | H b4 S | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | character edit (guard `"character name is under %d bytes"`) | H(`0x4007`) b3 + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | set a training-camp rank (`"Invalid Rank Range! [1~5]"`) | H(`0x4007`) b4 + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | character lookup / edit | H b3 + F | send | unconfirmed |
+| send | `0x7203` inner `0x4007` | character edit (guard `"character name is under %d bytes"`) | H b3 + F | send | unconfirmed |
+| recv | `0x8007` | result of a `0x4007` edit/lookup (the plugin's main answer) | not decompiled — handler is `&LAB_100018a0` | registered (label declared) | unconfirmed |
+| recv | `0xb411` | answer to the `0x7411` account lookup | not decompiled — handler is `&LAB_10001720` | registered (label declared) | unconfirmed |
+| recv | `0xb203` | generic `0x7203` relay result | not decompiled — handler is `&LAB_10001740` | registered (label declared) | unconfirmed |
 
 ## Request → answer pairing and result codes
 

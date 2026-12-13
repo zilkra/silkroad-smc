@@ -1,7 +1,7 @@
 # UserControl.dll — message inventory
 
 Source: `UserControl.dll` (Ghidra export of the retail `SMPlugins\UserControl.dll`).
-Every line number below was read in that export.
+
 
 Framework facts used here:
 
@@ -41,12 +41,12 @@ Direction `recv` = opcode registered in the window's handler table.
 |---|---|---|---|---|---|
 | send | `0x7200` | online user query | `[u16 len][text]`, text 1..0x80 bytes; the GlobalManager treats exactly `*` as every user, else a wildcard on the name | image `0x10001fe5`; GM `sub_446250` | HIGH (accepted by retail server 2026-12-12: answered `0xB200`, page result 1) |
 | send | `0x7201` | ban a logged-in user | `[u16 len][account name]`, 1..0x80 bytes | image `0x1000216d`; GM `sub_446370` | HIGH on layout (accepted by retail server for an offline name: `0xB201 {02 01}`); a kick of a live session was NOT run (see report) |
-| recv | `0xB41D` | ignored | not read | `:2758`, `ret 8` at `0x100013f0` | HIGH |
+| recv | `0xB41D` | ignored | not read | UserControl.dll FUN_10001000, `ret 8` at `0x100013f0` | HIGH |
 
-| Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Export function + line | Confidence |
+| Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Function | Confidence |
 |---|---|---|---|---|---|
-| recv | `0xB200` | logged-in user list page | `result: u8` (`1` = a page follows, anything else → one more byte is read and the handler returns); then `more: u8` and per row: `accountId: u32`, `charId: u32`, `byte at +0x28`, `text: [u16 len]bytes` (`FUN_10003cb0` reads a u16 length and that many bytes / into the row's `std::string` at `+0xc`, whose buffer/length/capacity the row allocation initialises //), `byte at +0x24`, `u16 at +0x26`, `16 bytes (client IP string)` at `+0x2a`, `more: u8`; the row buffer itself is `0x3c` bytes, log `"^4%d users found"` | handler: the table slot `0xb21c` points at `&LAB_100013d0`; the parser that matches it is `FUN_100022b0` | HIGH on the widths and on the field order (every size is a literal argument of `FUN_100147b0`, the string's length is read by `FUN_10003cb0`); CAPTURE_GATED on the meaning of the three small fields (the export stores them into row slots `+0x24`, `+0x26`, `+0x28` without naming them) and on the table→function binding (see open question 1) |
-| recv | `0xB201` | ban result | `result: u8`; `result == 2` → `reason: u8` with `1` = `"content user ban failed : ^2cannot find user"` and `2` = `"content user ban failed : ^2relay failed"`; any other result prints `"successfully user banned !!"` | handler: the table slot `0xb21d` points at `&LAB_100013e0`; the parser that matches it is `FUN_10002550` | HIGH on the result/reason bytes and the two reason values; CAPTURE_GATED on the table→function binding (open question 1) |
+| recv | `0xB200` | logged-in user list page | `result: u8` (`1` = a page follows, anything else → one more byte is read and the handler returns); then `more: u8` and per row: `accountId: u32`, `charId: u32`, `byte at +0x28`, `text: [u16 len]bytes` (`FUN_10003cb0` reads a u16 length and that many bytes / into the row's `std::string` at `+0xc`, whose buffer/length/capacity the row allocation initialises //), `byte at +0x24`, `u16 at +0x26`, `16 bytes (client IP string)` at `+0x2a`, `more: u8`; the row buffer itself is `0x3c` bytes, log `"^4%d users found"` | handler: the table slot `0xb21c` points at `&LAB_100013d0`; the parser that matches it is `FUN_100022b0` | HIGH on the widths and on the field order (every size is a literal argument of `FUN_100147b0`, the string's length is read by `FUN_10003cb0`); unconfirmed on the meaning of the three small fields (the export stores them into row slots `+0x24`, `+0x26`, `+0x28` without naming them) and on the table→function binding (see open question 1) |
+| recv | `0xB201` | ban result | `result: u8`; `result == 2` → `reason: u8` with `1` = `"content user ban failed : ^2cannot find user"` and `2` = `"content user ban failed : ^2relay failed"`; any other result prints `"successfully user banned !!"` | handler: the table slot `0xb21d` points at `&LAB_100013e0`; the parser that matches it is `FUN_10002550` | HIGH on the result/reason bytes and the two reason values; unconfirmed on the table→function binding (open question 1) |
 
 ## Request → answer pairing and result codes
 

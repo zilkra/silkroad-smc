@@ -1,7 +1,7 @@
 # SR_Statistics.dll — message inventory
 
 Source: `SR_Statistics.dll` (Ghidra 12.1.2 export of the retail
-`SMPlugins\SR_Statistics.dll`). Every line number below was read in that export.
+`SMPlugins\SR_Statistics.dll`). 
 
 Framework facts used here: entry point `CreatePlugin(sPluginCreateInfo *)` @ SR_Statistics.dll stores the
 plugin's `ISMNet` (`DAT_100a9160 = *(int **)(param_1 + 4)`), the console-side interface
@@ -51,16 +51,16 @@ at `+0x1e`). Two slots are filled:
 * `unaff_ESI[0xb222] = &LAB_10004240` → **opcode `0xb203`** (the generic `0x7203` relay result; the handler
   is a bare label and was not decompiled)
 
-| Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Export function + line | Confidence |
+| Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Function | Confidence |
 |---|---|---|---|---|---|
-| send | `0x7203` inner `0x4005` | run one statistics report on one shard | `targetBodyId: u16` (server record `+0x226`), `innerOpcode: u16 = 0x4005`, `field3: 1 byte`, then a kind-specific tail (below). The switch has cases for `2`,`3`,`4`,`5`,`7`,`8`,`10`,`0xd` only, so counting the append calls per case: kind `2` = one more field, kind `3` = string + one byte, kinds `4`,`5`,`7`,`10` = one byte, kind `8` = two strings, kind `0xd` = one numeric + two strings. `:3626` and `:3656` are `FUN_1000f8d0` (`std::string` free), not appends, so kinds `8` and `0xd` have **no** trailing byte | `FUN_10001c90` @ SR_Statistics.dll FUN_1000f8d0 (alloc, sends; the two early-out paths and hand the allocated message to a *different* slot, `+0xc`) | HIGH on the `0x7203` envelope, the `0x4005` literal and the kind switch (13 cases); CAPTURE_GATED on the role/order of the two 1-byte fields and on the width of every appended value |
-| send | `0x7203` inner `0x4005`, kind `2` | Level Distribution | … `value: 1 byte?` — the edit box `0x435` text is validated `1..127` (`FUN_1000f780`, which is `CompareStringA` against `"0"`) and passed through `_atol`, then appended | `FUN_10001c90` | CAPTURE_GATED (width; the value is a small count, so 1 or 2 bytes) |
+| send | `0x7203` inner `0x4005` | run one statistics report on one shard | `targetBodyId: u16` (server record `+0x226`), `innerOpcode: u16 = 0x4005`, `field3: 1 byte`, then a kind-specific tail (below). The switch has cases for `2`,`3`,`4`,`5`,`7`,`8`,`10`,`0xd` only, so counting the append calls per case: kind `2` = one more field, kind `3` = string + one byte, kinds `4`,`5`,`7`,`10` = one byte, kind `8` = two strings, kind `0xd` = one numeric + two strings. The two `FUN_1000f8d0` calls (`std::string` free) are not appends, so kinds `8` and `0xd` have **no** trailing byte | `FUN_10001c90` @ SR_Statistics.dll FUN_1000f8d0 (alloc, sends; the two early-out paths and hand the allocated message to a *different* slot, `+0xc`) | HIGH on the `0x7203` envelope, the `0x4005` literal and the kind switch (13 cases); unconfirmed on the role/order of the two 1-byte fields and on the width of every appended value |
+| send | `0x7203` inner `0x4005`, kind `2` | Level Distribution | … `value: 1 byte?` — the edit box `0x435` text is validated `1..127` (`FUN_1000f780`, which is `CompareStringA` against `"0"`) and passed through `_atol`, then appended | `FUN_10001c90` | unconfirmed (width; the value is a small count, so 1 or 2 bytes) |
 | send | `0x7203` inner `0x4005`, kind `3` | Char LastLogout | … `date: [u16 len]bytes` — control `0x427` text appended by `FUN_1000f850` | `FUN_10001c90` | HIGH on the string framing |
-| send | `0x7203` inner `0x4005`, kind `8` | Cash Item Ranking | … `date1: [u16 len]bytes`, `date2: [u16 len]bytes` — the two date ranges read from controls `0x428`/`0x427` and `0x42a`/`0x429` | `FUN_10001c90` | HIGH on the two strings; CAPTURE_GATED on how the four controls fold into two strings (both go through `FUN_100142f0`) |
-| send | `0x7203` inner `0x4005`, kind `0xd` | Gold Increment by Trade | … `resolution: u8` (byte compare, same byte slot as the distribution) (edit box `0x44a`, validated 10..60, `_atol`), `date1: [u16 len]bytes`, `date2: [u16 len]bytes` | `FUN_10001c90` | HIGH on the strings and the 10..60 guard; the case-tail byte of kinds 3/4/5/7/10 shares the kind's `&stack0xfffffef7` source so it defaults to the kind value (CAPTURE_GATED) |
+| send | `0x7203` inner `0x4005`, kind `8` | Cash Item Ranking | … `date1: [u16 len]bytes`, `date2: [u16 len]bytes` — the two date ranges read from controls `0x428`/`0x427` and `0x42a`/`0x429` | `FUN_10001c90` | HIGH on the two strings; unconfirmed on how the four controls fold into two strings (both go through `FUN_100142f0`) |
+| send | `0x7203` inner `0x4005`, kind `0xd` | Gold Increment by Trade | … `resolution: u8` (byte compare, same byte slot as the distribution) (edit box `0x44a`, validated 10..60, `_atol`), `date1: [u16 len]bytes`, `date2: [u16 len]bytes` | `FUN_10001c90` | HIGH on the strings and the 10..60 guard; the case-tail byte of kinds 3/4/5/7/10 shares the kind's `&stack0xfffffef7` source so it defaults to the kind value (unconfirmed) |
 | send | `0x7203` inner `0x4005`, kinds `1`,`4`,`5`,`6`,`7`,`9`,`10`,`0xb`,`0x19` | reports with no extra input | kinds `4`,`5`,`7`,`10` append one more 1-byte field and carry nothing else; kinds `1`,`6`,`9`,`0xb`,`0x19` have no case label at all, so their body is the single 1-byte field of | `FUN_10001c90` | HIGH on "no other field" (the export shows no other append on those paths) |
 | recv | `0x8005` | report result (delivered as a `0x600d` multi-part message) | `result: u8` (compared with `2`); **if `result == 2`**: `errorCode: u8` → `"query error : ^2invalid Error Code(%d)"` or the `"query error : ^2unknown"` branch; **otherwise** the success parser runs: `kind: u8` then per-kind records (below) | handler `FUN_100040c0` @ SR_Statistics.dll FUN_100021b0 → success body `FUN_100021b0` | HIGH on `result`, `errorCode` and `kind` (three explicit 1-byte `FUN_1001e200` reads) |
-| recv | `0xb203` | generic relay result for the `0x7203` envelope | not decompiled (bare label) | `&LAB_10004240` @ SR_Statistics.dll LAB_10004240 (label declared) | CAPTURE_GATED |
+| recv | `0xb203` | generic relay result for the `0x7203` envelope | not decompiled (bare label) | `&LAB_10004240` @ SR_Statistics.dll LAB_10004240 (label declared) | unconfirmed |
 
 ### Per-kind record layout of the `0x8005` answer (`FUN_100021b0`)
 
@@ -164,5 +164,5 @@ What the live rows show:
 * Kind 6 and kind 25 returned error 4, kinds 8 and 13 error 7. Our request carries the arguments the shard reads for those
   kinds, so this is the shard's query failing on the test database (`_SMC_GOLD_INCREMENT_BY_TRADE` is not in the shard DB;
   the log DB only has `_Statistics_Gold_Increment_By_Trade`), not a request layout error. The meaning of the two error
-  bytes is read from the query path, not from a capture, and stays CAPTURE_GATED.
+  bytes is read from the query path, not from a capture, and stays unconfirmed.
 * Sent to shard body 3 (the game shard) the same request gets no answer: only the body that serves `SR_` requests answers.

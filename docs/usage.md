@@ -43,14 +43,14 @@ Windows (PowerShell):
 
 ```
 $env:SMC_PASS = "your password"
-.\smc.exe --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS session users
+.\smc.exe --gm 192.0.2.10:15880 --user operator --pass-env SMC_PASS session users
 ```
 
 Linux:
 
 ```
 read -rs SMC_PASS && export SMC_PASS
-./smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS session users
+./smc --gm 192.0.2.10:15880 --user operator --pass-env SMC_PASS session users
 ```
 
 `smc` logs in with the account, runs the one command, and closes the connection. Each command waits up to 10
@@ -97,7 +97,7 @@ The examples assume the address and variable from the Connect section.
 Show the shards and how many users are online:
 
 ```
-smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS session users
+smc --gm 192.0.2.10:15880 --user operator --pass-env SMC_PASS session users
 ```
 
 ```
@@ -108,34 +108,33 @@ concurrent users: total 412, second 398, third 0 (leading byte 22)
 List every logged-in user, as JSON:
 
 ```
-smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS user-control query "*" --json
+smc --gm 192.0.2.10:15880 --user operator --pass-env SMC_PASS user-control query "*" --json
 ```
 
 Show the server topology as the GlobalManager reports it:
 
 ```
-smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS server-control topology
-smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS session architecture
+smc --gm 192.0.2.10:15880 --user operator --pass-env SMC_PASS server-control topology
+smc --gm 192.0.2.10:15880 --user operator --pass-env SMC_PASS session architecture
 ```
 
 Send an in-game notice to one shard (this is a write, so it needs `--yes`):
 
 ```
-smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS sr-notice send 7 "Maintenance in 10 minutes" --yes
+smc --gm 192.0.2.10:15880 --user operator --pass-env SMC_PASS sr-notice send 7 "Maintenance in 10 minutes" --yes
 ```
 
 In a script, test the exit code:
 
 ```
-if ! ./smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS session ping; then echo "SMC login failed"; fi
+if ! ./smc --gm 192.0.2.10:15880 --user operator --pass-env SMC_PASS session ping; then echo "SMC login failed"; fi
 ```
 
 ## Ids that the commands ask for
 
 - A `shard-body-id`, `body-id` or `node-id` is the numeric id the GlobalManager gives to a server process in
-  your cluster. It is not the shard id. `smc` does not list these ids yet: `session architecture` prints the
-  shard ids, and `server-control topology` prints the raw topology message. Take the process ids from your own
-  server configuration.
+  your cluster. It is not the shard id. `session servers` lists them. For a `shard-body-id` use the "body id" it prints for
+  the shard, which is the id of that shard's ShardManager.
 - A `time` is text such as `"2026-01-02 03:04:05"`.
 - A `hex` argument is hexadecimal bytes, for example `0a1b2c`.
 - A text is sent as the bytes your shell passes to `smc`. The servers do not convert it, and the game client reads it with
@@ -148,7 +147,7 @@ if ! ./smc --gm 192.0.2.10:15779 --user operator --pass-env SMC_PASS session pin
 ## Commands
 
 Every verb of every plugin. `(write)` verbs need `--yes`. The state of each one is in [STATUS.md](STATUS.md).
-Commands marked "CAPTURE_GATED" there send a layout that is not confirmed. Use them on a test server first.
+Commands marked "unconfirmed" there send a layout that is not confirmed. Use them on a test server first.
 
 ### session (the connection itself)
 
@@ -156,6 +155,7 @@ Commands marked "CAPTURE_GATED" there send a layout that is not confirmed. Use t
 |---|---|---|---|
 | `ping` | none | read | Logs in and prints `ok`. Use it to test the address, the account and the password. |
 | `users` | none | read | Prints the user counts and the users per shard. |
+| `servers` | none | read | Lists the server processes with their ids, ports and states, and the body id of each shard. |
 | `architecture` | none | read | Prints the number of records in each server list and the shard ids. |
 
 ### cas (GM calls)
@@ -343,8 +343,8 @@ not blocked. Check for the table before you use `register`.
   an account that cannot stop servers or edit characters. Do not use your owner account in a scheduled task.
 - Never expose the GlobalManager port to the internet. The console protocol is not encrypted. The password is
   sent only as an MD5 hash, and anyone who can read the traffic can log in with that hash. Keep the port on a private network, and reach it
-  from outside with an SSH tunnel or a VPN. For example, `ssh -L 15779:127.0.0.1:15779 you@your-server` and then
-  `--gm 127.0.0.1:15779`.
+  from outside with an SSH tunnel or a VPN. For example, `ssh -L 15880:127.0.0.1:15880 you@your-server` and then
+  `--gm 127.0.0.1:15880`.
 - Write commands change a running server, and some cannot be undone. Run a new write command on a test server
   first, and read its state in [STATUS.md](STATUS.md).
 - Do not put the password in a script. Read it from a protected file or a secret store into the environment

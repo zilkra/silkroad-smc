@@ -1,7 +1,7 @@
 # SR_UserBlock.dll — message inventory
 
 Source: `SR_UserBlock.dll` (Ghidra 12.1.2 export of the retail
-`SMPlugins\SR_UserBlock.dll`). Every line number below was read in that export. Cross-check:
+`SMPlugins\SR_UserBlock.dll`). Cross-check:
 
 ## What the plugin is
 
@@ -21,7 +21,7 @@ the `0x3fffc`-byte handler-table memset) appears anywhere in the file. The only 
 * The only `LoadLibraryA` in the file is the CRT's `"USER32.DLL"` fetch (message-box support), not a
   network or plugin dependency.
 
-The console's loader explains what happens to such a DLL: `SMC.exe.c:3330` enumerates `.\SMPlugins\*.dll`,
+The console's loader explains what happens to such a DLL: SMC.exe FUN_004014c0 enumerates `.\SMPlugins\*.dll`,
 permission-checks each one (`"SMC_Plugin_%s"`, denial text `"permission denied, plugin: %s, SecurityDesc: %s"`), `LoadLibraryA` and then `GetProcAddress(hModule,"?CreatePlugin@@YA_NPAUsPluginCreateInfo@@@Z")`
  — and if the export is missing it just `FreeLibrary`s the module again. So `SR_UserBlock.dll`
 is loaded and dropped: it never receives an `ISMNet`, never gets a window, and cannot send or handle anything.
@@ -30,7 +30,7 @@ is loaded and dropped: it never receives an `ISMNet`, never gets a window, and c
 
 **This plugin has no wire traffic at all: it sends nothing and handles nothing.**
 
-| Direction | Opcode | Name (descriptive) | Body layout | Export function + line | Confidence |
+| Direction | Opcode | Name (descriptive) | Body layout | Function | Confidence |
 |---|---|---|---|---|---|
 | — | — | *(none)* | — | — | HIGH — absence verified by exhaustive search of the whole export for the framework's allocate/send/handler-register patterns and for every message-object offset used by the sibling plugins (`0x1050`, `0x103e`, `0x1034`, `0x7c`, `0x3fffc`: all zero hits) |
 
@@ -51,7 +51,7 @@ None — no request, no answer, no result code.
    file ever carried a "user block/ban" UI (its name suggests one) cannot be answered from this export — there is no
    string, no vftable and no code left to inspect.
 2. **Is a `d.dll` debug variant expected?** The loader strips a trailing `d` from `…d.dll` names before building the
-   permission string (`SMC.exe.c:3361-3370`), which is why the module is still permission-checked as
+   permission string (SMC.exe FUN_004014c0), which is why the module is still permission-checked as
    `SMC_Plugin_SR_UserBlock`. Nothing else in this export depends on that.
 3. **Nothing else.** There is no body layout, no opcode and no handler to report; a "UserBlock" feature would have
    to take its message set from another source, not from this DLL.

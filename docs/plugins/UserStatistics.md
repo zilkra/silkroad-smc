@@ -1,7 +1,7 @@
 # UserStatistics.dll — message inventory
 
 Source: `UserStatistics.dll` (Ghidra export of the retail `SMPlugins\UserStatistics.dll`).
-Every line number below was read in that export.
+
 
 ## What the plugin is
 
@@ -43,7 +43,7 @@ plugins. Nothing in this DLL is a wire message.
 
 1. **Who fills the counter table.** `DAT_1003d100` slot `+0x18`/`+0x1c` returns a counter per shard, but the producer is
    in the console host, not in this plugin; the export shows only the consumer side. Tracking the producer means
-   analysing `SMC.exe.c` (out of scope for this inventory).
+   analysing `SMC.exe` (out of scope for this inventory).
 2. **`Detail_Statistics` permission string.** The name looks like a console permission/role id rather than a message; it is
    passed to slot `+0x70`, the same slot other plugins use as a lookup.
 3. **No `0x3xx` message anywhere.** The plugin's own name in the plugin map lists three "named msgs"; if those exist they

@@ -1,7 +1,7 @@
 # IPBlock.dll — message inventory
 
 Source: `IPBlock.dll` (Ghidra 12.1.2 export of the retail
-`SMPlugins\IPBlock.dll`). Every line number below was read in that export.
+`SMPlugins\IPBlock.dll`). 
 
 ## What the plugin is
 
@@ -31,7 +31,7 @@ checker across the existing rows (`"IP Range[%d.%d.%d.%d ~ %d.%d.%d.%d] was Over
   (IPBlock.dll) saves `*(int **)(param_1 + 4)` (the `ISMNet`) and calls exactly one
   of its slots, `+0x2c` (get the parent/manager object). Nothing else on that object is used.
 
-| Direction | Opcode | Name (descriptive) | Body layout | Export function + line | Confidence |
+| Direction | Opcode | Name (descriptive) | Body layout | Function | Confidence |
 |---|---|---|---|---|---|
 | — | — | *(none)* | — | — | HIGH — absence verified by exhaustive search of the DLL for the framework's send/allocate/handler-register patterns |
 
