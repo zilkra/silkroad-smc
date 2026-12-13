@@ -7,13 +7,13 @@ using Silkroad.Net;
 namespace Silkroad.Smc.Plugins.SrUserData
 {
     /// <summary>
-    /// The SR_UserData plugin of the console (the shard user-data browser), as a pure codec: eight relayed
-    /// page requests and the five answers, plus the relay failure. The shared vectors in
+    /// The SR_UserData plugin of the console (the shard user-data browser), as a pure codec: the relayed
+    /// requests (every one only reads) and the answers, plus the relay failure. The shared vectors in
     /// <c>vectors/&lt;game build&gt;/sr_user_data.txt</c> pin every message.
     /// <para>
     /// Every request is relayed to a shard manager: the builders return the inner message and the caller
-    /// sends it to the shard body. Several builders take the inner opcode and selector bytes because the
-    /// export does not settle them (unconfirmed).
+    /// sends it to the shard body. The inner opcode is a literal at every retail send site and is fixed in each
+    /// builder; no builder takes an opcode.
     /// </para>
     /// </summary>
     public static class SrUserDataCodec
@@ -26,6 +26,12 @@ namespace Silkroad.Smc.Plugins.SrUserData
 
         /// <summary>The inner opcode of the nickname search.</summary>
         public const ushort InnerNick = 0x4008;
+
+        /// <summary>The inner opcode of the trijob ranking request (SR_UserData.dll FUN_1001c000).</summary>
+        public const ushort InnerRanking = 0x400c;
+
+        /// <summary>The inner opcode of the fortress / union request (SR_UserData.dll FUN_10019a90).</summary>
+        public const ushort InnerSiege = 0x4010;
 
         /// <summary>The user/character page answer.</summary>
         public const ushort OpPageData = 0x8002;
@@ -51,9 +57,9 @@ namespace Silkroad.Smc.Plugins.SrUserData
         private const int ItemRecordBytes = 0x17;
 
         /// <summary>
-        /// The inner 0x4001 history-by-serial query: the bytes 4 and 0, the serial, three strings (empty,
-        /// empty and "SMC"), then the u32 0x32. Unconfirmed: the two leading bytes' width is not visible in
-        /// the export.
+        /// The inner 0x4001 history-by-serial query (SR_UserData.dll FUN_10010380 and FUN_10013a30): the bytes 4 and 0,
+        /// four strings in the order "SMC", "", "", serial, then the u32 0x32. The serial is the decimal text of a u64.
+        /// The older builder put the serial first and "SMC" last; the shard reads the serial from the fourth string.
         /// </summary>
         public static Packet BuildHistoryBySerial(string serial, Encoding? encoding = null)
         {
@@ -72,33 +78,64 @@ namespace Silkroad.Smc.Plugins.SrUserData
                 return new Packet();
             }
             BodyWriter writer = new BodyWriter();
-            writer.U8(4).U8(0).String(serial).String(Array.Empty<byte>()).String(Array.Empty<byte>())
-                .String(new byte[] { (byte)'S', (byte)'M', (byte)'C' }).U32(0x32);
+            writer.U8(4).U8(0).String(new byte[] { (byte)'S', (byte)'M', (byte)'C' }).String(Array.Empty<byte>())
+                .String(Array.Empty<byte>()).String(serial).U32(0x32);
             return new Packet { Opcode = InnerHistory, Body = writer.ToArray() };
         }
 
         /// <summary>
-        /// The inner 0x4002 character-detail query: the page byte, <c>[u16 len]</c> character name, then the four
-        /// raw bytes of <paramref name="extra"/>. Unconfirmed: the page value and the four-byte trailer.
+        /// The inner 0x4002 page requests: the page byte, the name as <c>[u16 len]</c>, then a tail that depends on the
+        /// page. Pages 1, 6, 9 take a character name, 5, 8, 0xc a guild name, 2, 3, 4, 0xe a character name (the "target"
+        /// combo), all with no tail. Page 7 (character name) and page 0xb (guild name, the guild storage page) carry the
+        /// u32 0. Page 0xa ("Show Detail Information") carries <paramref name="extra"/>, the item data of the selected
+        /// list row, which is not decoded. Any other page gives an empty packet, and so does a non-zero
+        /// <paramref name="extra"/> for a page that does not take it. The older builder always appended four bytes.
         /// </summary>
-        public static Packet BuildCharDetail(byte page, string charName, uint extra, Encoding? encoding = null)
+        public static Packet BuildCharDetail(byte page, string name, uint extra, Encoding? encoding = null)
         {
-            if (charName == null)
+            if (name == null)
             {
-                throw new ArgumentNullException(nameof(charName));
+                throw new ArgumentNullException(nameof(name));
             }
-            return BuildCharDetail(page, WireText.Encode(charName, encoding, nameof(charName)), extra);
+            return BuildCharDetail(page, WireText.Encode(name, encoding, nameof(name)), extra);
         }
 
-        /// <summary>The character-detail query with the name as raw bytes.</summary>
-        public static Packet BuildCharDetail(byte page, ReadOnlySpan<byte> charName, uint extra)
+        /// <summary>The page request with the name as raw bytes.</summary>
+        public static Packet BuildCharDetail(byte page, ReadOnlySpan<byte> name, uint extra)
         {
-            if (charName.Length > 0xffff)
+            bool tail;
+            switch (page)
+            {
+                case 1: case 2: case 3: case 4: case 5: case 6: case 8: case 9: case 0xc: case 0xe:
+                    if (extra != 0)
+                    {
+                        return new Packet();
+                    }
+                    tail = false;
+                    break;
+                case 7: case 0xb:
+                    if (extra != 0)
+                    {
+                        return new Packet();
+                    }
+                    tail = true;
+                    break;
+                case 0xa:
+                    tail = true;
+                    break;
+                default:
+                    return new Packet();
+            }
+            if (name.Length > 0xffff)
             {
                 return new Packet();
             }
             BodyWriter writer = new BodyWriter();
-            writer.U8(page).String(charName).U32(extra);
+            writer.U8(page).String(name);
+            if (tail)
+            {
+                writer.U32(extra);
+            }
             return new Packet { Opcode = InnerDetail, Body = writer.ToArray() };
         }
 
@@ -125,102 +162,22 @@ namespace Silkroad.Smc.Plugins.SrUserData
         }
 
         /// <summary>
-        /// The one-string search used for characters and guilds: the builder's opcode, one selector byte and
-        /// the name. Unconfirmed: the opcode and selector values at the send sites.
+        /// The fortress / union request (SR_UserData.dll FUN_10019a90): 0x4010, the byte 1 (the shard's "QueryTarget",
+        /// 1 = fortress), then the u32 item data of the fortress combo. The plugin refuses a zero locally.
         /// </summary>
-        public static Packet BuildNameSearch(ushort innerOpcode, byte selector, string name, Encoding? encoding = null)
-        {
-            if (name == null)
-            {
-                throw new ArgumentNullException(nameof(name));
-            }
-            return BuildNameSearch(innerOpcode, selector, WireText.Encode(name, encoding, nameof(name)));
-        }
-
-        /// <summary>The one-string search with the name as raw bytes.</summary>
-        public static Packet BuildNameSearch(ushort innerOpcode, byte selector, ReadOnlySpan<byte> name)
-        {
-            if (name.Length > 0xffff)
-            {
-                return new Packet();
-            }
-            BodyWriter writer = new BodyWriter();
-            writer.U8(selector).String(name);
-            return new Packet { Opcode = innerOpcode, Body = writer.ToArray() };
-        }
-
-        /// <summary>
-        /// The item search: the builder's opcode, one selector byte, the key, then the opcode re-appended as a
-        /// u16. Unconfirmed: the opcode, the selector and the width of the re-appended opcode (2 bytes assumed).
-        /// </summary>
-        public static Packet BuildItemSearch(ushort innerOpcode, byte selector, string key, Encoding? encoding = null)
-        {
-            if (key == null)
-            {
-                throw new ArgumentNullException(nameof(key));
-            }
-            return BuildItemSearch(innerOpcode, selector, WireText.Encode(key, encoding, nameof(key)));
-        }
-
-        /// <summary>The item search with the key as raw bytes.</summary>
-        public static Packet BuildItemSearch(ushort innerOpcode, byte selector, ReadOnlySpan<byte> key)
-        {
-            if (key.Length > 0xffff)
-            {
-                return new Packet();
-            }
-            BodyWriter writer = new BodyWriter();
-            writer.U8(selector).String(key).U16(innerOpcode);
-            return new Packet { Opcode = innerOpcode, Body = writer.ToArray() };
-        }
-
-        /// <summary>
-        /// The character item-page search: the builder's opcode, one selector byte and the character name, then
-        /// the opcode as a u16 only when <paramref name="page7"/> is true. Unconfirmed: the opcode, the selector
-        /// and the re-appended opcode width.
-        /// </summary>
-        public static Packet BuildCharItemSearch(ushort innerOpcode, byte selector, string charName, bool page7, Encoding? encoding = null)
-        {
-            if (charName == null)
-            {
-                throw new ArgumentNullException(nameof(charName));
-            }
-            return BuildCharItemSearch(innerOpcode, selector, WireText.Encode(charName, encoding, nameof(charName)), page7);
-        }
-
-        /// <summary>The character item-page search with the name as raw bytes.</summary>
-        public static Packet BuildCharItemSearch(ushort innerOpcode, byte selector, ReadOnlySpan<byte> charName, bool page7)
-        {
-            if (charName.Length > 0xffff)
-            {
-                return new Packet();
-            }
-            BodyWriter writer = new BodyWriter();
-            writer.U8(selector).String(charName);
-            if (page7)
-            {
-                writer.U16(innerOpcode);
-            }
-            return new Packet { Opcode = innerOpcode, Body = writer.ToArray() };
-        }
-
-        /// <summary>
-        /// The siege-fortress page request: the builder's opcode, one selector byte and the eight raw bytes of
-        /// <paramref name="value"/>. Unconfirmed: the opcode, the selector and the eight-byte field.
-        /// </summary>
-        public static Packet BuildSiegeSearch(ushort innerOpcode, byte selector, ulong value)
+        public static Packet BuildSiegeSearch(uint fortressId)
         {
             BodyWriter writer = new BodyWriter();
-            writer.U8(selector).U32((uint)value).U32((uint)(value >> 32));
-            return new Packet { Opcode = innerOpcode, Body = writer.ToArray() };
+            writer.U8(1).U32(fortressId);
+            return new Packet { Opcode = InnerSiege, Body = writer.ToArray() };
         }
 
-        /// <summary>The two-combo refresh: the builder's opcode, then the two bytes. Unconfirmed: the opcode and both bytes.</summary>
-        public static Packet BuildTwoKeyRefresh(ushort innerOpcode, byte first, byte second)
+        /// <summary>The trijob ranking request (SR_UserData.dll FUN_1001c000): 0x400c, then the two combo bytes.</summary>
+        public static Packet BuildTwoKeyRefresh(byte first, byte second)
         {
             BodyWriter writer = new BodyWriter();
             writer.U8(first).U8(second);
-            return new Packet { Opcode = innerOpcode, Body = writer.ToArray() };
+            return new Packet { Opcode = InnerRanking, Body = writer.ToArray() };
         }
 
         /// <summary>

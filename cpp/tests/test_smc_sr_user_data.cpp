@@ -1,5 +1,5 @@
 // SR_UserData codec: the relayed page requests and the five answer bodies
-// (docs/plugins/SR_UserData.md; export lines cited in the codec).
+// (docs/plugins/SR_UserData.md).
 #include "check.h"
 #include "silkroad/net/byte_transport.h"
 #include "cli.h"
@@ -50,71 +50,51 @@ bool BodyIs(const silkroad::net::Packet &p, uint16_t op, const std::vector<uint8
 
 // ---- builders -----------------------------------------------------------------------------------
 
-// 4, 0, serial, "", "", "SMC", 0x32.
+namespace ud = silkroad::smc::sr_user_data;
+
+// FUN_10010380: 4, 0, "SMC", "", "", serial, 0x32. The old order put the serial first and "SMC" last.
 void test_sr_user_data_build_history_golden() {
-    const silkroad::net::Packet p = silkroad::smc::sr_user_data::BuildHistoryBySerial("123");
-    std::vector<uint8_t> want = {4, 0, 3, 0, '1', '2', '3', 0, 0, 0, 0, 3, 0, 'S', 'M', 'C',
-                                 0x32, 0, 0, 0};
-    BodyIs(p, 0x4001, want, "sr_user_data history golden");
+    std::vector<uint8_t> want = {4, 0, 3, 0, 'S', 'M', 'C', 0, 0, 0, 0, 3, 0, '1', '2', '3', 0x32, 0, 0, 0};
+    BodyIs(ud::BuildHistoryBySerial("123"), 0x4001, want, "sr_user_data history golden");
 }
 
-// page, name, four raw bytes.
-void test_sr_user_data_build_detail_golden() {
-    const silkroad::net::Packet p = silkroad::smc::sr_user_data::BuildCharDetail(1, "ab", 0x11223344u);
-    std::vector<uint8_t> want = {1, 2, 0, 'a', 'b', 0x44, 0x33, 0x22, 0x11};
-    BodyIs(p, 0x4002, want, "sr_user_data detail golden");
+// Pages with no tail: page, [u16 len]name. The old builder always added four bytes.
+void test_sr_user_data_build_detail_no_tail() {
+    BodyIs(ud::BuildCharDetail(1, "ab", 0), 0x4002, {1, 2, 0, 'a', 'b'}, "sr_user_data detail page 1");
+    BodyIs(ud::BuildCharDetail(0xc, "G", 0), 0x4002, {0xc, 1, 0, 'G'}, "sr_user_data detail guild page 0xc");
+    BodyIs(ud::BuildCharDetail(3, "ab", 0), 0x4002, {3, 2, 0, 'a', 'b'}, "sr_user_data target page 3");
+}
+
+// Pages 7 and 0xb carry u32 0; page 0xa carries the row data.
+void test_sr_user_data_build_detail_tails() {
+    BodyIs(ud::BuildCharDetail(7, "ab", 0), 0x4002, {7, 2, 0, 'a', 'b', 0, 0, 0, 0}, "sr_user_data page 7 tail is u32 0");
+    BodyIs(ud::BuildCharDetail(0xb, "G", 0), 0x4002, {0xb, 1, 0, 'G', 0, 0, 0, 0}, "sr_user_data page 0xb tail is u32 0");
+    BodyIs(ud::BuildCharDetail(0xa, "ab", 0x11223344u), 0x4002, {0xa, 2, 0, 'a', 'b', 0x44, 0x33, 0x22, 0x11},
+           "sr_user_data page 0xa row data");
+    check::eq_u(ud::BuildCharDetail(1, "ab", 5).opcode, 0, "sr_user_data extra on a page without tail refused");
+    check::eq_u(ud::BuildCharDetail(7, "ab", 5).opcode, 0, "sr_user_data extra on page 7 refused");
+    check::eq_u(ud::BuildCharDetail(0, "ab", 0).opcode, 0, "sr_user_data page 0 refused");
+    check::eq_u(ud::BuildCharDetail(0x12, "ab", 0).opcode, 0, "sr_user_data page 0x12 refused");
 }
 
 // mode, then [u16 len]nickname.
 void test_sr_user_data_build_nick_golden() {
-    const silkroad::net::Packet p = silkroad::smc::sr_user_data::BuildNickSearch(2, "nk");
-    std::vector<uint8_t> want = {2, 2, 0, 'n', 'k'};
-    BodyIs(p, 0x4008, want, "sr_user_data nick golden");
+    BodyIs(ud::BuildNickSearch(2, "nk"), 0x4008, {2, 2, 0, 'n', 'k'}, "sr_user_data nick golden");
 }
 
-// the two-byte opcode, one selector byte, then the name.
-void test_sr_user_data_build_name_search_golden() {
-    const silkroad::net::Packet p = silkroad::smc::sr_user_data::BuildNameSearch(0x4003, 7, "abc");
-    std::vector<uint8_t> want = {7, 3, 0, 'a', 'b', 'c'};
-    BodyIs(p, 0x4003, want, "sr_user_data name search golden");
-}
-
-// selector, key, then the opcode slot re-appended (2 bytes, unconfirmed).
-void test_sr_user_data_build_item_search_golden() {
-    const silkroad::net::Packet p = silkroad::smc::sr_user_data::BuildItemSearch(0x4006, 1, "k");
-    std::vector<uint8_t> want = {1, 1, 0, 'k', 0x06, 0x40};
-    BodyIs(p, 0x4006, want, "sr_user_data item search golden");
-}
-
-// the page-7 selector re-appends the opcode slot (2 bytes) after the name.
-void test_sr_user_data_build_char_item_golden() {
-    const silkroad::net::Packet plain = silkroad::smc::sr_user_data::BuildCharItemSearch(0x4005, 7, "ab", false);
-    std::vector<uint8_t> want = {7, 2, 0, 'a', 'b'};
-    BodyIs(plain, 0x4005, want, "sr_user_data char-item golden");
-    const silkroad::net::Packet page7 = silkroad::smc::sr_user_data::BuildCharItemSearch(0x4005, 7, "ab", true);
-    std::vector<uint8_t> more = {7, 2, 0, 'a', 'b', 0x05, 0x40};
-    BodyIs(page7, 0x4005, more, "sr_user_data char-item page7 golden");
-}
-
-// opcode, selector, eight raw bytes.
+// FUN_10019a90: u8 1, u32 fortress id (the old builder sent u8 + eight bytes).
 void test_sr_user_data_build_siege_golden() {
-    const silkroad::net::Packet p = silkroad::smc::sr_user_data::BuildSiegeSearch(0x4009, 1, 0x0102030405060708ull);
-    std::vector<uint8_t> want = {1, 8, 7, 6, 5, 4, 3, 2, 1};
-    BodyIs(p, 0x4009, want, "sr_user_data siege golden");
+    BodyIs(ud::BuildSiegeSearch(0x01020304u), 0x4010, {1, 4, 3, 2, 1}, "sr_user_data siege golden");
 }
 
-// opcode, then the two combo bytes.
+// FUN_1001c000: 0x400c, the two combo bytes.
 void test_sr_user_data_build_refresh_golden() {
-    const silkroad::net::Packet p = silkroad::smc::sr_user_data::BuildTwoKeyRefresh(0x400a, 3, 4);
-    std::vector<uint8_t> want = {3, 4};
-    BodyIs(p, 0x400a, want, "sr_user_data refresh golden");
+    BodyIs(ud::BuildTwoKeyRefresh(3, 4), 0x400c, {3, 4}, "sr_user_data refresh golden");
 }
 
 // A name that does not fit the u16 prefix is refused (empty packet).
 void test_sr_user_data_build_rejects_oversize() {
-    const std::string big(0x10000, 'x');
-    const silkroad::net::Packet p = silkroad::smc::sr_user_data::BuildNameSearch(0x4003, 1, big);
-    check::eq_u(p.opcode, 0, "sr_user_data oversize name refused");
+    check::eq_u(ud::BuildCharDetail(1, std::string(0x10000, 'x'), 0).opcode, 0, "sr_user_data oversize name refused");
 }
 
 // ---- page 1 (FUN_1000ea60) ------------------------------------------------------
@@ -463,8 +443,7 @@ void test_sr_user_data_parse_relay_failure() {
 
 }  // namespace
 
-// The verbs that take an inner opcode may relay only the opcodes the plugin knows, and they need --yes:
-// "refresh <body> 0x7xxx" must not become a send-any-opcode door.
+// Every verb of the plugin is a read: it needs no --yes, takes no opcode, and refuses a page retail does not send.
 struct RecordingTransport : silkroad::net::ByteTransport {
     size_t sent_bytes = 0;
     bool SendAll(const uint8_t *, int n) override { sent_bytes += static_cast<size_t>(n); return true; }
@@ -501,23 +480,31 @@ int RunUserDataCli(const std::vector<std::string> &tail, size_t &sent_bytes, std
     return rc;
 }
 
-void test_sr_user_data_opcode_gate() {
+void test_sr_user_data_verbs_are_reads() {
     size_t sent = 0;
     std::string text;
-    // An opcode outside the known list is refused even with --yes, and nothing reaches the wire.
-    check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "refresh", "1", "0x7203", "1", "2", "--yes"}, sent, text)), 2,
-                "sr_user_data refresh unknown opcode exit");
-    check::eq_u(static_cast<unsigned>(sent), 0, "sr_user_data refresh unknown opcode sends nothing");
-    check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "char", "1", "0x7005", "0", "bob", "--yes"}, sent, text)), 2,
-                "sr_user_data char unknown opcode exit");
-    check::eq_u(static_cast<unsigned>(sent), 0, "sr_user_data char unknown opcode sends nothing");
-    // The opcode-taking verbs are writes: without --yes nothing is sent, whatever the opcode.
-    check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "refresh", "1", "0x4001", "1", "2"}, sent, text)), 2,
-                "sr_user_data refresh needs --yes");
-    check::eq_u(static_cast<unsigned>(sent), 0, "sr_user_data refresh without --yes sends nothing");
-    // A known opcode with --yes goes through (the dead-answer wait then fails with 1).
-    check::is_true(RunUserDataCli({"sr-user-data", "refresh", "1", "0x4001", "1", "2", "--yes"}, sent, text) != 2 && sent > 0,
-                   "sr_user_data refresh known opcode with --yes is relayed");
+    // A read verb runs without --yes (the dead-answer wait then fails with 1, not the --yes refusal 2).
+    check::is_true(RunUserDataCli({"sr-user-data", "refresh", "1", "3", "4"}, sent, text) != 2 && sent > 0,
+                   "sr_user_data refresh needs no --yes");
+    check::is_true(RunUserDataCli({"sr-user-data", "siege", "1", "7"}, sent, text) != 2 && sent > 0,
+                   "sr_user_data siege needs no --yes");
+    check::is_true(RunUserDataCli({"sr-user-data", "char-item", "1", "7", "bob"}, sent, text) != 2 && sent > 0,
+                   "sr_user_data char-item needs no --yes");
+    // The old verbs took an inner opcode first: that argument now fails as a bad number or page and sends nothing.
+    check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "refresh", "1", "0x4007", "1", "2"}, sent, text)), 2,
+                "sr_user_data refresh with an opcode argument refused");
+    check::eq_u(static_cast<unsigned>(sent), 0, "sr_user_data refresh with an opcode argument sends nothing");
+    // A page that retail does not send for this verb is refused before anything is sent.
+    check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "char", "1", "5", "bob"}, sent, text)), 2,
+                "sr_user_data char with a guild page refused");
+    check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "detail", "1", "18", "bob"}, sent, text)), 2,
+                "sr_user_data detail page 18 refused");
+    check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "siege", "1", "0"}, sent, text)), 2,
+                "sr_user_data siege id 0 refused");
+    check::eq_u(static_cast<unsigned>(sent), 0, "sr_user_data refused verbs send nothing");
+    // The history serial is a number.
+    check::eq_u(static_cast<unsigned>(RunUserDataCli({"sr-user-data", "history", "1", "abc"}, sent, text)), 2,
+                "sr_user_data history serial must be numeric");
 }
 
 int run_smc_sr_user_data_tests() {
@@ -527,11 +514,9 @@ int run_smc_sr_user_data_tests() {
         mark = check::g_failures;
     };
     test_sr_user_data_build_history_golden(); done("test_sr_user_data_build_history_golden");
-    test_sr_user_data_build_detail_golden(); done("test_sr_user_data_build_detail_golden");
+    test_sr_user_data_build_detail_no_tail(); done("test_sr_user_data_build_detail_no_tail");
+    test_sr_user_data_build_detail_tails(); done("test_sr_user_data_build_detail_tails");
     test_sr_user_data_build_nick_golden(); done("test_sr_user_data_build_nick_golden");
-    test_sr_user_data_build_name_search_golden(); done("test_sr_user_data_build_name_search_golden");
-    test_sr_user_data_build_item_search_golden(); done("test_sr_user_data_build_item_search_golden");
-    test_sr_user_data_build_char_item_golden(); done("test_sr_user_data_build_char_item_golden");
     test_sr_user_data_build_siege_golden(); done("test_sr_user_data_build_siege_golden");
     test_sr_user_data_build_refresh_golden(); done("test_sr_user_data_build_refresh_golden");
     test_sr_user_data_build_rejects_oversize(); done("test_sr_user_data_build_rejects_oversize");
@@ -559,6 +544,6 @@ int run_smc_sr_user_data_tests() {
     test_sr_user_data_parse_union_without_flag(); done("test_sr_user_data_parse_union_without_flag");
     test_sr_user_data_parse_wrong_opcode(); done("test_sr_user_data_parse_wrong_opcode");
     test_sr_user_data_parse_relay_failure(); done("test_sr_user_data_parse_relay_failure");
-    test_sr_user_data_opcode_gate(); done("test_sr_user_data_opcode_gate");
+    test_sr_user_data_verbs_are_reads(); done("test_sr_user_data_verbs_are_reads");
     return 0;
 }

@@ -1,4 +1,7 @@
 // sr_user_data: the CLI verbs of this plugin (argument parsing, answer waiting, printing). The wire codec is in sr_user_data.cpp.
+//
+// Every request of this plugin is a read, so every verb is registered as a read. No verb takes an inner opcode or a
+// free selector byte: the opcode is fixed in each builder and the page is checked against the pages retail sends.
 
 #include "silkroad/smc/plugins/sr_user_data.h"
 #include "plugins/sr_user_data_verbs.h"
@@ -66,30 +69,6 @@ bool ParseUnsigned(const std::string &s, unsigned long long max, unsigned long l
     return true;
 }
 
-// An opcode argument: decimal, or hex with a 0x prefix.
-bool ParseOpcode(const std::string &s, uint16_t &out) {
-    unsigned long long v = 0;
-    bool ok = false;
-    if (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
-        for (size_t i = 2; i < s.size(); ++i) {
-            const char c = s[i];
-            unsigned digit = 0;
-            if (c >= '0' && c <= '9') digit = static_cast<unsigned>(c - '0');
-            else if (c >= 'a' && c <= 'f') digit = static_cast<unsigned>(c - 'a') + 10;
-            else if (c >= 'A' && c <= 'F') digit = static_cast<unsigned>(c - 'A') + 10;
-            else return false;
-            v = v * 16 + digit;
-            if (v > 0xffff) return false;
-        }
-        ok = true;
-    } else {
-        ok = ParseUnsigned(s, 0xffff, v);
-    }
-    if (!ok) return false;
-    out = static_cast<uint16_t>(v);
-    return true;
-}
-
 bool PickU64(const std::vector<std::string> &a, size_t i, unsigned long long max, const char *usage,
              uint64_t &out, std::ostream &os) {
     unsigned long long v = 0;
@@ -122,27 +101,6 @@ bool PickU32(const std::vector<std::string> &a, size_t i, const char *usage, uin
     uint64_t v = 0;
     if (!PickU64(a, i, 0xffffffffu, usage, v, os)) return false;
     out = static_cast<uint32_t>(v);
-    return true;
-}
-
-// The inner opcodes this plugin's documentation knows (docs/plugins/SR_UserData.md: 0x4001, 0x4002,
-// 0x4008 sent literally; 0x400c and 0x4010 are the answered slots). Nothing else may be relayed from here:
-// the verbs that take an opcode must not become a "send any shard opcode" door that skips --yes.
-bool KnownInnerOpcode(uint16_t op) {
-    return op == 0x4001 || op == 0x4002 || op == 0x4008 || op == 0x400c || op == 0x4010;
-}
-
-bool PickOpcode(const std::vector<std::string> &a, size_t i, const char *usage, uint16_t &out,
-                std::ostream &os) {
-    if (i >= a.size() || !ParseOpcode(a[i], out)) {
-        os << "usage: " << usage << "\n";
-        return false;
-    }
-    if (!KnownInnerOpcode(out)) {
-        os << "error: inner opcode is not one this plugin knows (0x4001, 0x4002, 0x4008, 0x400c, 0x4010)\nusage: "
-           << usage << "\n";
-        return false;
-    }
     return true;
 }
 
@@ -432,28 +390,74 @@ void RegisterSrUserDataVerbs() {
     RegisterVerb(Make("history", false, [](Link &link, const std::vector<std::string> &args,
                                            std::ostream &out) {
         const std::vector<std::string> a = Positional(args);
-        const char *usage = "sr-user-data history <shard-body-id> <item-serial-text>";
+        const char *usage = "sr-user-data history <shard-body-id> <item-serial>   (the serial is a decimal number)";
         uint16_t body_id = 0;
         std::string serial;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickText(a, 1, 0xffff, "serial", usage, serial, out)) return 2;
-        // The plugin registers no 0x8001 slot, but the retail shard answers 0x8001 (live check).
+        if (!PickText(a, 1, 20, "serial", usage, serial, out)) return 2;
+        unsigned long long unused = 0;
+        if (!ParseUnsigned(serial, 0xffffffffffffffffull, unused)) {
+            out << "error: the serial must be a decimal number\nusage: " << usage << "\n";
+            return 2;
+        }
         return RunQuery(link, args, out, "history", body_id, BuildHistoryBySerial(serial));
     }));
 
-    RegisterVerb(Make("detail", false, [](Link &link, const std::vector<std::string> &args,
-                                          std::ostream &out) {
+    // detail takes any page retail sends; char, guild, guild-storage and char-item are the same request with the pages
+    // grouped by what the name is.
+    auto page_verb = [](const char *verb, const char *usage_tail, const char *what, std::vector<uint8_t> pages) {
+        return Make(verb, false, [verb, usage_tail, what, pages](Link &link, const std::vector<std::string> &args,
+                                                                  std::ostream &out) {
+            const std::vector<std::string> a = Positional(args);
+            const std::string usage = std::string("sr-user-data ") + verb + " " + usage_tail;
+            uint16_t body_id = 0;
+            uint8_t page = 0;
+            std::string name;
+            if (!PickU16(a, 0, usage.c_str(), body_id, out)) return 2;
+            if (!PickU8(a, 1, usage.c_str(), page, out)) return 2;
+            bool allowed = false;
+            for (uint8_t p : pages) allowed = allowed || p == page;
+            if (!allowed) {
+                out << "error: this page is not one of the pages of this verb\nusage: " << usage << "\n";
+                return 2;
+            }
+            if (!PickText(a, 2, kMaxNameBytes, what, usage.c_str(), name, out)) return 2;
+            return RunQuery(link, args, out, verb, body_id, BuildCharDetail(page, name, 0));
+        });
+    };
+    RegisterVerb(page_verb("char", "<shard-body-id> <page 1|6|9> <character-name>", "character name", {1, 6, 9}));
+    RegisterVerb(page_verb("guild", "<shard-body-id> <page 5|8|12> <guild-name>", "guild name", {5, 8, 0xc}));
+    RegisterVerb(page_verb("char-item", "<shard-body-id> <page 2|3|4|7|14> <character-name>", "character name",
+                           {2, 3, 4, 7, 0xe}));
+
+    RegisterVerb(Make("detail", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
         const std::vector<std::string> a = Positional(args);
-        const char *usage = "sr-user-data detail <shard-body-id> <page> <char-name> [extra-u32]";
+        const char *usage = "sr-user-data detail <shard-body-id> <page 1-12|14> <name> [row-data-u32]   "
+                            "(row-data only for page 10)";
         uint16_t body_id = 0;
         uint8_t page = 0;
         std::string name;
         uint32_t extra = 0;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
         if (!PickU8(a, 1, usage, page, out)) return 2;
-        if (!PickText(a, 2, kMaxNameBytes, "character name", usage, name, out)) return 2;
+        if (!PickText(a, 2, kMaxNameBytes, "name", usage, name, out)) return 2;
         if (a.size() > 3 && !PickU32(a, 3, usage, extra, out)) return 2;
-        return RunQuery(link, args, out, "detail", body_id, BuildCharDetail(page, name, extra));
+        const silkroad::net::Packet req = BuildCharDetail(page, name, extra);
+        if (req.opcode == 0) {
+            out << "error: not a page retail sends, or row-data given for a page that has none\nusage: " << usage << "\n";
+            return 2;
+        }
+        return RunQuery(link, args, out, "detail", body_id, req);
+    }));
+
+    RegisterVerb(Make("guild-storage", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        const std::vector<std::string> a = Positional(args);
+        const char *usage = "sr-user-data guild-storage <shard-body-id> <guild-name>   (page 11)";
+        uint16_t body_id = 0;
+        std::string name;
+        if (!PickU16(a, 0, usage, body_id, out)) return 2;
+        if (!PickText(a, 1, kMaxNameBytes, "guild name", usage, name, out)) return 2;
+        return RunQuery(link, args, out, "guild-storage", body_id, BuildCharDetail(0xb, name, 0));
     }));
 
     RegisterVerb(Make("nick", false, [](Link &link, const std::vector<std::string> &args,
@@ -469,91 +473,30 @@ void RegisterSrUserDataVerbs() {
         return RunQuery(link, args, out, "nick", body_id, BuildNickSearch(mode, nick));
     }));
 
-    // char / guild share one shape; the opcode and selector are capture-gated (inventory open question 1), so these
-    // verbs (like item, char-item, siege and refresh) count as writes: they need --yes.
-    auto name_search = [](const char *verb, bool guild) {
-        return Make(verb, true, [guild](Link &link, const std::vector<std::string> &args,
-                                         std::ostream &out) {
-            const std::vector<std::string> a = Positional(args);
-            const std::string usage = std::string("sr-user-data ") + (guild ? "guild" : "char") +
-                                      " <shard-body-id> <inner-opcode> <selector> <name>";
-            uint16_t body_id = 0;
-            uint16_t opcode = 0;
-            uint8_t selector = 0;
-            std::string name;
-            if (!PickU16(a, 0, usage.c_str(), body_id, out)) return 2;
-            if (!PickOpcode(a, 1, usage.c_str(), opcode, out)) return 2;
-            if (!PickU8(a, 2, usage.c_str(), selector, out)) return 2;
-            if (!PickText(a, 3, kMaxNameBytes, guild ? "guild name" : "character name", usage.c_str(),
-                          name, out)) return 2;
-            return RunQuery(link, args, out, guild ? "guild" : "char", body_id,
-                            BuildNameSearch(opcode, selector, name));
-        });
-    };
-    RegisterVerb(name_search("char", false));
-    RegisterVerb(name_search("guild", true));
-
-    RegisterVerb(Make("item", true, [](Link &link, const std::vector<std::string> &args,
-                                        std::ostream &out) {
+    RegisterVerb(Make("siege", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
         const std::vector<std::string> a = Positional(args);
-        const char *usage =
-            "sr-user-data item <shard-body-id> <inner-opcode> <selector> <key>";
+        const char *usage = "sr-user-data siege <shard-body-id> <fortress-id-u32>   (not zero)";
         uint16_t body_id = 0;
-        uint16_t opcode = 0;
-        uint8_t selector = 0;
-        std::string key;
+        uint32_t id = 0;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickOpcode(a, 1, usage, opcode, out)) return 2;
-        if (!PickU8(a, 2, usage, selector, out)) return 2;
-        if (!PickText(a, 3, kMaxNameBytes, "key", usage, key, out)) return 2;
-        return RunQuery(link, args, out, "item", body_id, BuildItemSearch(opcode, selector, key));
+        if (!PickU32(a, 1, usage, id, out)) return 2;
+        if (id == 0) {
+            out << "error: the fortress id is zero\nusage: " << usage << "\n";
+            return 2;
+        }
+        return RunQuery(link, args, out, "siege", body_id, BuildSiegeSearch(id));
     }));
 
-    RegisterVerb(WithFlag("--page7", Make("char-item", true, [](Link &link, const std::vector<std::string> &args,
-                                             std::ostream &out) {
+    RegisterVerb(Make("refresh", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
         const std::vector<std::string> a = Positional(args);
-        const char *usage =
-            "sr-user-data char-item <shard-body-id> <inner-opcode> <selector> <char-name> [--page7]";
+        const char *usage = "sr-user-data refresh <shard-body-id> <first-u8> <second-u8>   (trijob ranking, 0x400c)";
         uint16_t body_id = 0;
-        uint16_t opcode = 0;
-        uint8_t selector = 0;
-        std::string name;
-        if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickOpcode(a, 1, usage, opcode, out)) return 2;
-        if (!PickU8(a, 2, usage, selector, out)) return 2;
-        if (!PickText(a, 3, kMaxNameBytes, "character name", usage, name, out)) return 2;
-        return RunQuery(link, args, out, "char-item", body_id,
-                        BuildCharItemSearch(opcode, selector, name, HasFlag(a, "--page7")));
-    })));
-
-    RegisterVerb(Make("siege", true, [](Link &link, const std::vector<std::string> &args,
-                                         std::ostream &out) {
-        const std::vector<std::string> a = Positional(args);
-        const char *usage = "sr-user-data siege <shard-body-id> <inner-opcode> <selector> <value-u64>";
-        uint16_t body_id = 0;
-        uint16_t opcode = 0;
-        uint8_t selector = 0;
-        uint64_t value = 0;
-        if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickOpcode(a, 1, usage, opcode, out)) return 2;
-        if (!PickU8(a, 2, usage, selector, out)) return 2;
-        if (!PickU64(a, 3, 0xffffffffffffffffull, usage, value, out)) return 2;
-        return RunQuery(link, args, out, "siege", body_id, BuildSiegeSearch(opcode, selector, value));
-    }));
-
-    RegisterVerb(Make("refresh", true, [](Link &link, const std::vector<std::string> &args,
-                                            std::ostream &out) {
-        const std::vector<std::string> a = Positional(args);
-        const char *usage = "sr-user-data refresh <shard-body-id> <inner-opcode> <first> <second>";
-        uint16_t body_id = 0;
-        uint16_t opcode = 0;
         uint8_t first = 0;
         uint8_t second = 0;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickOpcode(a, 1, usage, opcode, out)) return 2;
-        if (!PickU8(a, 2, usage, first, out)) return 2;
-        if (!PickU8(a, 3, usage, second, out)) return 2;
-        return RunQuery(link, args, out, "refresh", body_id, BuildTwoKeyRefresh(opcode, first, second));
+        if (!PickU8(a, 1, usage, first, out)) return 2;
+        if (!PickU8(a, 2, usage, second, out)) return 2;
+        return RunQuery(link, args, out, "refresh", body_id, BuildTwoKeyRefresh(first, second));
     }));
 }
 

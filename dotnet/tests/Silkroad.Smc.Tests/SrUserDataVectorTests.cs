@@ -33,7 +33,7 @@ namespace Silkroad.Smc.Tests
 
                 case "detail":
                     VectorChecks.AssertBuilt(c, SrUserDataCodec.BuildCharDetail(
-                        (byte)c.Num("page_u8"), c.Str("char_name"), c.Num("extra_u32")));
+                        (byte)c.Num("page_u8"), c.Str("name"), c.Num("extra_u32")));
                     break;
 
                 case "nick":
@@ -41,30 +41,12 @@ namespace Silkroad.Smc.Tests
                         (byte)c.Num("mode_u8"), c.Str("nickname")));
                     break;
 
-                case "name_search":
-                    VectorChecks.AssertBuilt(c, SrUserDataCodec.BuildNameSearch(
-                        (ushort)c.Num("inner_opcode_u16"), (byte)c.Num("selector_u8"), c.Str("name")));
-                    break;
-
-                case "item_search":
-                    VectorChecks.AssertBuilt(c, SrUserDataCodec.BuildItemSearch(
-                        (ushort)c.Num("inner_opcode_u16"), (byte)c.Num("selector_u8"), c.Str("key")));
-                    break;
-
-                case "char_item":
-                    VectorChecks.AssertBuilt(c, SrUserDataCodec.BuildCharItemSearch(
-                        (ushort)c.Num("inner_opcode_u16"), (byte)c.Num("selector_u8"), c.Str("char_name"),
-                        c.Flag("page7")));
-                    break;
-
                 case "siege_search":
-                    VectorChecks.AssertBuilt(c, SrUserDataCodec.BuildSiegeSearch(
-                        (ushort)c.Num("inner_opcode_u16"), (byte)c.Num("selector_u8"), U64(c, "value")));
+                    VectorChecks.AssertBuilt(c, SrUserDataCodec.BuildSiegeSearch(c.Num("fortress_id_u32")));
                     break;
-
                 case "refresh":
                     VectorChecks.AssertBuilt(c, SrUserDataCodec.BuildTwoKeyRefresh(
-                        (ushort)c.Num("inner_opcode_u16"), (byte)c.Num("first_u8"), (byte)c.Num("second_u8")));
+                        (byte)c.Num("first_u8"), (byte)c.Num("second_u8")));
                     break;
 
                 case "page_data":

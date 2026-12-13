@@ -1,23 +1,12 @@
-# SR_UserData.dll — message inventory
+# SR_UserData.dll: message notes
 
-Source: `SR_UserData.dll` (Ghidra 12.1.2 export of the retail
-`SMPlugins\SR_UserData.dll`). 
+Source: the retail `SMPlugins\SR_UserData.dll` and, for what the shard does with a message, `SR_ShardManager.exe`.
+Function names are those of the retail files.
 
-Framework facts used here: entry point `CreatePlugin(sPluginCreateInfo *)` @ SR_UserData.dll stores the
-plugin's `ISMNet` (`DAT_100bf3a4 = *(int **)(param_1 + 4)`), the console-side interface
-(`DAT_100bf3a0`, the server list) and a manager object; the plugin object is a `CSR_UserData`.
-A message keeps its opcode at `+0x1050`, the write cursor/limit at `+0x103e`/`+0x104c`, the body at `+0x1034`, the
-length word at `+0x1054` and the read cursor at `+0x103c` (write these fields directly).
-`FUN_1000fb10(ptr)` is the raw append (`_memcpy` of `unaff_DI` bytes, cursor bump,
-length-word rewrite) — **the width lives in `DI` and this export never shows the `DI` load**;
-`FUN_1000fba0()` is the string append (`lstrlenA`, `u16` length, bytes);
-`FUN_10037df0(dest,n)` is the read-n-bytes helper and `FUN_1000f5d0(str&)` reads one
-`[u16 len][bytes]` string.
-
-**Width legend for the table below.** Every numeric field the plugin *appends* goes through `FUN_1000fb10`, so its
-width is not fixed by the export (unconfirmed) unless the code writes the cursor itself — which happens only in
-`FUN_1001c5b0`. Every field the plugin *reads* is fixed, because the reader takes the size as an
-argument (`FUN_10037df0(dest,n)`).
+The plugin stores the plugin's `ISMNet`, the console's server list (its slot `+0x24` resolves a shard index to a record;
+the record word `+0x226` is the body id written into every `0x7203` relay) and a manager object. `FUN_1000fb10` is the raw
+append (the width is in `edi` before the call), `FUN_1000fba0` appends a C string as `[u16 len][bytes]` and `FUN_10011d80`
+a `std::string` the same way. `FUN_10037df0(dest, n)` reads n bytes and `FUN_1000f5d0(str&)` one `[u16 len][bytes]` string.
 
 ## What the plugin is
 
@@ -49,30 +38,39 @@ Registrations:
 | `0x8028` | `FUN_10001c10` | `0x800c` |
 | `0x802c` | `FUN_10001b30` | `0x8010` |
 
-### Sends — all `0x7203` relays to one shard body
+### Sends: all `0x7203` relays to one shard body, all reads
 
-Fourteen allocate/send sites exist (`DAT_100bf3a4` is used only). Every one starts with the same envelope:
-`targetBodyId: u16` (the shard record word at `+0x226`, read through `DAT_100bf3a0 + 0x24`), `innerOpcode: u16`,
-then the page-specific tail. The inner opcode is written from a stack slot in 10 of the 14 sites and the store is
-not in the export; it is a literal in three (`0x4001`, `0x4001`, `0x4002`) and a direct
-cursor write in one (`0x4008`).
+Every send starts with `[u16 body id][u16 inner opcode]`. The inner opcode is a literal at every send site. The shard
+registers `0x4001`, `0x4002`, `0x4008`, `0x400c` and `0x4010` as selectors (`SR_ShardManager.exe` `FUN_004117a0`,
+`FUN_00411960`, `FUN_00411ab0`, `FUN_004119d0`, `FUN_00411880`); nothing in this plugin writes data. The widths below are
+the values of `edi` before each append, read from the disassembly.
 
-| Direction | Opcode | Name (descriptive) | Body layout (field: type, in order) | Function | Confidence |
-|---|---|---|---|---|---|
-| send | `0x7203` inner `0x4001` | character/asset history by serial (from the "Show History by Serial" menu) | `targetBodyId: u16`, `innerOpcode: u16 = 0x4001`, `4: 1 byte`, `0: 1 byte`, then FOUR `[u16 len]bytes` strings (the serial text, `""`, `""`, `"SMC"` built), then `0x32` | `FUN_10010380` @ SR_UserData.dll FUN_10010380 (send) | order read from the appends; unconfirmed — the `4`/`0`/`0x32` widths and the last field's type. The `%I64d` text is NOT on the wire: it goes to a window control |
-| send | `0x7203` inner `0x4001` | same history query, second entry point (character item page) | `targetBodyId: u16`, `innerOpcode: u16 = 0x4001`, `4: 1 byte`, `0: 1 byte`, then four `[u16 len]bytes` strings and `0x32` — the same shape as the row above | `FUN_10013a30` @ SR_UserData.dll FUN_10013a30 (send) | same reading as the row above (`0x4001` literal; strings) |
-| send | `0x7203` inner `0x4002` | character detail page ("Show Detail Information") | `targetBodyId: u16`, `innerOpcode: u16 = 0x4002`, `page: 1 byte`, `charName: [u16 len]bytes` (`FUN_1000fba0`), `extra: 4 raw bytes` (`FUN_1000fb10(auStack_4c)`) | `FUN_10017340` @ SR_UserData.dll FUN_1000fba0 (send), reached from the detail menu `"Show Detail Information"` | HIGH on the opcode and the string framing; unconfirmed on the `page` byte and on `extra`, which is FOUR RAW BYTES (the export appends an `undefined1[4]`, not a second string) |
-| send | `0x7203` inner `0x4008` | find a nickname on every shard, mode `1/2/3` | `targetBodyId: u16`, `innerOpcode: u16 = 0x4008` (**direct cursor write**), `mode: 1 byte` (`param_2`), `nickname: [u16 len]bytes` — one message per shard in the console's server list | `FUN_1001c5b0` @ SR_UserData.dll FUN_1001c5b0 (send); called with mode `3`, `2`, `1` | HIGH — this is the only builder whose field widths are written byte-for-byte into the cursor |
-| send | `0x7203` inner `(not in export)` | character search by name — user page | `targetBodyId: u16`, `innerOpcode: u16`, `selector: 1 byte`, `charName: [u16 len]bytes`; guard `"please type char name or select shard"`, name length `< 0x21`; afterwards the page's controls `0x414`/`0x3e9`/`0x415` are reset | `FUN_1000e840` @ SR_UserData.dll FUN_1000e840 (send) | unconfirmed — the inner opcode's store is missing from the export; its width is the 2 bytes the append covers (the same shape as the `0x4007` sites in SR_UserEdit) |
-| send | `0x7203` inner `(not in export)` | item search (item page, search box `0x446`) | `targetBodyId: u16`, `innerOpcode: u16`, `selector: 1 byte`, `key: [u16 len]bytes`, then `&stack0xffffffc0` -- the opcode slot -- again, i.e. the inner opcode re-appended as 2 bytes; guard `"please type guild name or select shard"`, key length `< 0x21`; the page's columns are `"ItemName"`/`"ItemSerial"`/`"Count or Durability"`/`"Description"` | `FUN_1000ff00` @ SR_UserData.dll FUN_1000ff00 (send) | unconfirmed (inner opcode; 2-byte width of the re-appended opcode slot assumed) |
-| send | `0x7203` inner `(not in export)` | guild search (guild page) | `targetBodyId: u16`, `innerOpcode: u16`, `1 byte`, `guildName: [u16 len]bytes`; guard `"please type guild name or select shard"`, name length `< 0x21`; resets `0x429`… | `FUN_10012cc0` @ SR_UserData.dll FUN_10012cc0 (send) | unconfirmed (inner opcode) |
-| send | `0x7203` inner `(not in export)` | character item-page search (with a target selector) | `targetBodyId: u16`, `innerOpcode: u16`, `1 byte`, `charName: [u16 len]bytes`, and **only when the page selector is 7** the opcode slot (`&stack0xffffffc0`) re-appended as 2 bytes (`if ((char)((uint)unaff_EDI >> 0x18) == '\a')`); guard `"please type char name or select shard or select target"` | `FUN_100135c0` @ SR_UserData.dll FUN_100135c0 (send) | unconfirmed (inner opcode, and the selector is only visible as a register byte) |
-| send | `0x7203` inner `(not in export)` | character search (second character page) | `targetBodyId: u16`, `innerOpcode: u16`, `1 byte`, `charName: [u16 len]bytes`; guard `"please type char name or select shard"`; resets `0x414`/`0x3e9`/`0x415` | `FUN_10016480` @ SR_UserData.dll FUN_10016480 (send) | unconfirmed (inner opcode) |
-| send | `0x7203` inner `(not in export)` | guild search (second guild page) | `targetBodyId: u16`, `innerOpcode: u16`, `1 byte`, `guildName: [u16 len]bytes`; guard `"please type guild name or select shard"` | `FUN_10018910` @ SR_UserData.dll FUN_10018910 (send) | unconfirmed (inner opcode) |
-| send | `0x7203` inner `(not in export)` | siege-fortress page (NOT a nameless refresh) | `targetBodyId: u16`, `innerOpcode: u16`, `selector: 1 byte`, `value: 8 raw bytes` (no string at all); guards `"Cannot found shard : %d"` and `"please type siege fortress name or select shard"`; the reply resets `0x459`/`0x3e9`/`0x415` | `FUN_10019a90` @ SR_UserData.dll FUN_10019a90 (send) | unconfirmed — opcode, selector and the eight-byte field's meaning; the field is EIGHT bytes (`auStack_c[8]`), not the four this row had |
-| send | `0x7203` inner `(not in export)` | character search (third character page) | `targetBodyId: u16`, `innerOpcode: u16`, `1 byte`, `charName: [u16 len]bytes`; guard `"please type char name or select shard"` | `FUN_1001a1d0` @ SR_UserData.dll FUN_1001a1d0 (send) | unconfirmed (inner opcode) |
-| send | `0x7203` inner `(not in export)` | guild search (third guild page) | `targetBodyId: u16`, `innerOpcode: u16`, `1 byte`, `guildName: [u16 len]bytes`; guard `"please type guild name or select shard"` | `FUN_1001b9f0` @ SR_UserData.dll FUN_1001b9f0 (send) | unconfirmed (inner opcode) |
-| send | `0x7203` inner `(not in export)` | three-combo refresh | `targetBodyId: u16`, `innerOpcode: u16`, `first: 1 byte`, `second: 1 byte` — the opcode is the first append; three `FUN_1003c9e0` combo reads supply the shard and the two bytes | `FUN_1001c000` @ SR_UserData.dll FUN_1003c9e0 (send) | unconfirmed — opcode and both values |
+| Inner opcode | Request | Body after the opcode | Function | Status |
+|---|---|---|---|---|
+| `0x4001` | history by serial ("Show History by Serial") | u8 4, u8 0, string `"SMC"`, string `""`, string `""`, string serial, u32 `0x32` | `FUN_10010380`, `FUN_10013a30` (identical) | settled |
+| `0x4002` | character page 1 | u8 1, string character name | `FUN_1000e840` | settled |
+| `0x4002` | guild page 5, 8, 0xc | u8 page, string guild name | `FUN_10018910`, `FUN_10012cc0`, `FUN_1001b9f0` | settled |
+| `0x4002` | character page 6, 9 | u8 page, string character name | `FUN_1001a1d0`, `FUN_10016480` | settled |
+| `0x4002` | "Show Detail Information", page 0xa | u8 0xa, string character name, u32 row data | `FUN_10017340` | settled; the row data is not decoded |
+| `0x4002` | guild storage page 0xb | u8 0xb, string guild name, u32 0 | `FUN_1000ff00` | settled |
+| `0x4002` | target pages 2, 3, 4, 7, 0xe | u8 page (the item data of the "target" combo, never 0), string character name, and only for page 7 a u32 0 | `FUN_100135c0` | settled |
+| `0x4008` | nickname search on every shard | u8 mode, string nickname (written straight into the cursor) | `FUN_1001c5b0` | settled |
+| `0x400c` | trijob ranking | u8 and u8 from two combos (the body id comes from a third) | `FUN_1001c000` | settled |
+| `0x4010` | fortress / union page | u8 1, u32 item data of the fortress combo (never 0) | `FUN_10019a90` | settled |
+
+Details that matter:
+
+- **History.** The serial is the last of the four strings. Earlier notes had it first and `"SMC"` last, so the shard looked
+  up `"SMC"`. The serial is the decimal text of a u64 (`%I64d` of the list row).
+- **No trailer on the name pages.** Pages 1, 5, 6, 8, 9, 0xc and 2, 3, 4, 0xe send nothing after the name. A u32 follows
+  only on pages 7 (0), 0xa (row data) and 0xb (0). Earlier notes appended four bytes to every page and, for pages 7 and 0xb, the opcode as
+  a u16 where retail writes the u32 0 (`0x10010017` to `0x10010027` and `0x100136e4` to `0x100136f7` overwrite the
+  opcode slot with 0 and append four bytes).
+- **Page 0xb** carries a guild name, not an item key.
+- **Fortress request.** The u8 is the literal 1, the shard's "QueryTarget" (`SR_ShardManager.exe FUN_0047dd80` logs
+  "Unknown QueryTarget is Request!!! [%d]" for anything else), then the u32. Earlier notes had eight bytes.
+- Local guards: names must be under 0x21 bytes ("character name is under %d bytes"), the guild storage page says
+  "guild name must be under %d bytes".
 
 ### Receives
 
@@ -85,19 +83,22 @@ cursor write in one (`0x4008`).
 | recv | `0x8010` | result of a request + **union (alliance) member list** | `result: u8`; if `result == 2`: `errorCode: u8` and the pages are cleared; otherwise `flag: u8` and if that flag is `1` the union parser runs: `unionName: [u16 len]bytes`, `u16`, `8 bytes` printed `%I64d`, `memberCount: u32`, then per member: `name: [u16 len]bytes`, `rank: u8` (`1` Commander / `2` Vice Commander / `4` Officer / `8` Manufacturer / `0x10` Tamer / `0x20` Engineer / other → `"Unknown"`); after the members `u32 count` and that many `u32` records; then `u8`, `u32 count` and per entry `u8` + `[u16 len]` string; trailing bytes ignored | handler `FUN_10001b30` @ SR_UserData.dll FUN_10019110 → `FUN_10019110` | HIGH on the result bytes and on the union record (all sizes explicit); unconfirmed on the meaning of the second list and on the per-member tail after the rank byte (nothing is read there) |
 | recv | `0xb203` | generic `0x7203` relay result | not decompiled (bare label) | `&LAB_10001dc0` @ SR_UserData.dll LAB_10001dc0 (label declared) | unconfirmed |
 
-## Request → answer pairing and result codes
+## Request and answer pairing
 
 | Request | Answer | Notes |
 |---|---|---|
-| `0x7203` → inner `0x4002` | `0x8002` | `0x4002 + 0x4000 = 0x8002`; both values are literals (and register). This is the natural pair for the page traffic: the request carries a page byte and a name, and `0x8002` answers with `result`, `page` and the page payload |
-| `0x7203` → inner `0x4008` | `0x8008` | `0x4008 + 0x4000 = 0x8008`; both values are literal/raw-written |
-| `0x7203` → inner `0x400c` | `0x800c` | the answer slot exists but **no send site shows the literal `0x400c`** — pairing is by the `+0x4000` rule only |
-| `0x7203` → inner `0x4010` | `0x8010` | same: the answer slot exists and the payload is a union member list, but no send shows `0x4010` |
-| `0x7203` → inner `0x4001` | *(none)* | `0x4001` is sent twice and `0x8001` is not in the handler table; only the generic `0xb203` relay result can come back, so the actual data must arrive as one of the registered `0x80xx` messages (or as a push outside the table) |
-| `0x7203` (any) | `0xb203` | the relay envelope's own result (undecoded) |
+| inner `0x4002` | `0x8002` | `result`, `page` and the page payload |
+| inner `0x4008` | `0x8008` | |
+| inner `0x400c` | `0x800c` | the trijob ranking |
+| inner `0x4010` | `0x8010` | the union and siege page |
+| inner `0x4001` | not registered | the shard builds `0x8001` on a parse failure (`FUN_004117a0`); the plugin has no handler. Whether a success comes back as `0x8001` is not settled |
+| any | `0xb203` | the relay result; the plugin does not parse it |
 
-Result / error codes the export fixes:
+Result and error codes:
 
+* The error code after result 2 is printed by `FUN_10001750` as "query error": 2 unknown, 3 invalid operation, 4 cannot find
+  target, 5 invalid request message, 6 cannot find character, 7 database query failed, 8 invalid session id, 9 invalid overlap
+  id, 12 invalid storage type. Codes 10 and 11 print nothing, so a page 0 request that gets error 11 shows nothing in retail.
 * The three "operation result" handlers (`0x8008`, `0x800c`, `0x8010`) all read the same first
   byte and compare it with `2`: `2` = failure and is followed by a second byte (`errorCode`) which is *not*
   interpreted — the code only clears every page and returns. Any other value
@@ -125,39 +126,36 @@ Label: accepted by retail server (the shard on the test server answered; no byte
 * `0x4002` page request: page 0 -> `0x8002 {02, 0b}` (error 11), pages 1, 2, 3 -> data for an existing character
   (page 1 = the user/character page, 2 and 3 undecoded payloads of 356 and 2552 bytes).
 * `0x4008` nickname modes 1 and 3 -> `0x8008 {02, 07}`, mode 2 -> a list (`test3 : RyuzakiW`...).
-* Still Unconfirmed: the meaning of the page 2/3 payloads, of `char` / `guild` / `item` selectors, and the `0x8001` success body.
+* Still not settled: the meaning of the page 2/3 payloads and the `0x8001` success body.
 
+
+## Console verbs
+
+All verbs are reads and need no `--yes`. None takes an opcode or a selector byte; the page is checked against the pages
+retail sends.
+
+| Verb | Sends |
+|---|---|
+| `history <body> <serial>` | `0x4001` |
+| `detail <body> <page> <name> [row-data]` | `0x4002`, pages 1 to 12 and 14 (row data only for page 10) |
+| `char <body> <1\|6\|9> <name>` | `0x4002` character pages |
+| `guild <body> <5\|8\|12> <name>` | `0x4002` guild pages |
+| `guild-storage <body> <guild>` | `0x4002` page 11 |
+| `char-item <body> <2\|3\|4\|7\|14> <name>` | `0x4002` target pages |
+| `nick <body> <mode> <nickname>` | `0x4008` |
+| `refresh <body> <first> <second>` | `0x400c` |
+| `siege <body> <fortress-id>` | `0x4010` |
+
+Changed in v0.7.1: `char`, `guild`, `item`, `char-item`, `siege` and `refresh` were registered as writes and took an inner
+opcode and a selector. `item` is now `guild-storage` (it was the guild storage page, not an item search).
 
 ## Open questions
 
-1. **The inner opcode of 10 of the 14 send sites.** Only `0x4001`, `0x4002` and `0x4008`
-    are written literally. Everywhere else the value is appended from a stack slot
-   (`&stack0xffffffc0`, `&stack0xffffffbf`, `&stack0xfffffff0`, `&uStack_34`, …) whose store the decompiler dropped,
-   so the "search by name" sites cannot be told apart by opcode from this export. A capture of one click per page
-   is the only way to fix them.
-2. **Append widths.** `FUN_1000fb10` copies `DI` bytes and the export shows no `DI` load at any of
-   the ~40 call sites, so all *sent* numeric widths are unknown except in `FUN_1001c5b0`, which writes the cursor
-   itself. Reading is unaffected (sizes are arguments).
-3. **`0x4001`'s answer.** The history request is sent with `0x4001` but `0x8001` has no handler; the only other
-   registered answers are `0x8002`/`0x8008`/`0x800c`/`0x8010`. Either the shard answers with one of those (a
-   different message type than the request) or the answer is a push the table does not show.
-4. **The `0x8008`/`0x800c` payloads.** Both handlers delegate to parsers (`FUN_1001cd40`,
-   `FUN_1001c140`); their field lists are now in the receive table above (record sizes and the
-   continuation bytes are explicit `FUN_10037df0` arguments). What the 23-byte item record and the
-   128+64 nickname record *mean* is still unconfirmed.
-5. **`0x8002` field meanings.** The field *sizes* are exact, but the plugin only uses the two 8-byte values and the
-   strings in an obvious way; the remaining ~20 scalars are written into named edit boxes through the window vtable
-   (`+0x1c`/`+0x20`/`+0x28` calls) that the export does not resolve to control ids.
-6. **The `page`/selector bytes.** Almost every send carries one byte between the opcode and the string, and one site
-   carries a page selector as a register byte only (`unaff_EDI >> 0x18 == 7`). The `0x8002` dispatcher proves
-   that this DLL numbers its data pages `1`–`0x12`, so the byte is very likely that page number — but no
-   send site shows the two bytes being assigned from the same constant, so the correspondence is inferred, not read.
-7. **Pages `2`–`0x12` payloads.** Only page `1` was decoded field by field. The other pages are read by
-   `FUN_10013db0`, `FUN_10018330`, `FUN_1001a4c0`, `FUN_10012180`,
-   `FUN_100175e0`, `FUN_100106e0`, `FUN_1001af30` and `FUN_10014820` (which
-   reads a `u16` first); each of those needs its own read-out before the item, guild, union, rent and history
-   pages can be specified. Their row/column headers are known from the UI strings (item list, character
-   items, guild, union, rent) but not the byte layout behind them.
+1. The payloads of the `0x8002` pages 2 to 0x12 (only page 1 is decoded). Page 0x12 is not requested by any send site.
+2. Whether a successful history comes back as `0x8001`, and its body.
+3. What the u32 row data of page 0xa holds.
+4. The meaning of the 23-byte item record (`0x800c`), of the nickname record fields and of the `0x8002` page 1 fields not
+   listed below. The `0x8010` tail after the siege flags was not re-derived byte by byte.
 
 ## Page 1 fields matched to a database row (live run 2026-12-12)
 

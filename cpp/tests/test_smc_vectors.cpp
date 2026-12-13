@@ -1338,30 +1338,15 @@ void SrUserDataCase(const Case &c) {
         CheckBuilt(v, silkroad::smc::sr_user_data::BuildHistoryBySerial(v.Str("serial")));
     } else if (kind == "detail") {
         CheckBuilt(v, silkroad::smc::sr_user_data::BuildCharDetail(static_cast<uint8_t>(v.Num("page_u8")),
-                                                        v.Str("char_name"), v.Num("extra_u32")));
+                                                        v.Str("name"), v.Num("extra_u32")));
     } else if (kind == "nick") {
         CheckBuilt(v, silkroad::smc::sr_user_data::BuildNickSearch(static_cast<uint8_t>(v.Num("mode_u8")),
                                                          v.Str("nickname")));
-    } else if (kind == "name_search") {
-        CheckBuilt(v, silkroad::smc::sr_user_data::BuildNameSearch(v.Num("inner_opcode_u16"),
-                                                         static_cast<uint8_t>(v.Num("selector_u8")),
-                                                         v.Str("name")));
-    } else if (kind == "item_search") {
-        CheckBuilt(v, silkroad::smc::sr_user_data::BuildItemSearch(v.Num("inner_opcode_u16"),
-                                                         static_cast<uint8_t>(v.Num("selector_u8")),
-                                                         v.Str("key")));
-    } else if (kind == "char_item") {
-        CheckBuilt(v, silkroad::smc::sr_user_data::BuildCharItemSearch(
-                          v.Num("inner_opcode_u16"), static_cast<uint8_t>(v.Num("selector_u8")),
-                          v.Str("char_name"), v.Flag("page7")));
     } else if (kind == "siege_search") {
-        CheckBuilt(v, silkroad::smc::sr_user_data::BuildSiegeSearch(v.Num("inner_opcode_u16"),
-                                                          static_cast<uint8_t>(v.Num("selector_u8")),
-                                                          DecU64(v, "value")));
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildSiegeSearch(v.Num("fortress_id_u32")));
     } else if (kind == "refresh") {
-        CheckBuilt(v, silkroad::smc::sr_user_data::BuildTwoKeyRefresh(
-                          v.Num("inner_opcode_u16"), static_cast<uint8_t>(v.Num("first_u8")),
-                          static_cast<uint8_t>(v.Num("second_u8"))));
+        CheckBuilt(v, silkroad::smc::sr_user_data::BuildTwoKeyRefresh(static_cast<uint8_t>(v.Num("first_u8")),
+                                                                      static_cast<uint8_t>(v.Num("second_u8"))));
     } else if (kind == "page_data") {
         silkroad::smc::sr_user_data::PageDataResult r;
         const bool ok = silkroad::smc::sr_user_data::ParsePageData(Pkt(v), r, why);
