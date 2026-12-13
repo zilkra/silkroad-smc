@@ -56,8 +56,8 @@ Commands that change the server need `--yes`. Add `--json` for output that a scr
 - ✅ Rename a shard, set its maximum players, set it to operating, hidden or examine
 - ✅ Reload the launcher notices and the franchise IP list
 - 🧪 List the server processes with their ids, ports and states
-- 🧪 Launch, shut down or kill a server process, start or stop its service
-- 🧪 List the version of every module and upload a patch
+- 🧪 Launch, shut down or kill a server process, start or stop its service, with the retail console's safety checks
+- 🧪 List the version of every module (uploading a patch is not supported yet)
 
 **Notices**
 - ✅ List, add, edit and delete launcher notices
@@ -68,7 +68,7 @@ Commands that change the server need `--yes`. Add `--json` for output that a scr
 - ✅ Search accounts, and register, update or lift a punishment such as a ban
 - ✅ Look up a character and its details, or search by nickname
 - 🧪 Kick a logged-in user
-- 🧪 Edit, rename or delete characters, and edit, add or delete items
+- 🧪 Delete or rename a character, change a guild nickname, find items (stat and item edits are in the library only)
 - 🧪 Register suspected users (listing them is ✅)
 
 **Logs and reports**
@@ -81,7 +81,7 @@ Commands that change the server need `--yes`. Add `--json` for output that a scr
 - ✅ Receive calls from players
 - 🧪 Answer, search and process the calls
 - 🧪 Manage SMC accounts and their permissions
-- 🧪 Manage the event schedule of a shard, and read its log
+- 🧪 Read the event schedule of a shard and its log, delete a schedule
 
 **For programs**
 - JSON output, clear exit codes, and `--yes` as a guard on every command that changes the server

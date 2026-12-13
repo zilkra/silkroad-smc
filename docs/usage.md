@@ -159,37 +159,35 @@ Commands marked "unconfirmed" there send a layout that is not confirmed. Use the
 | `architecture` | none | read | Prints the number of records in each server list and the shard ids. |
 
 ### cas (GM calls)
-
 | Verb | Arguments | Kind |
 |---|---|---|
 | `char` | `<body-id> <character-name>` | read |
-| `char-flag` | `<body-id> <flag-u8> <character-name>` | read |
-| `chat-log` | `<key-u32> <field-u16> <account> <character>` | read |
-| `search` | `<text1> <text2> <flag1-u8> <flag2-u8> <value1-u32> <value2-u32> [text3] [text4] [text5]` | read |
-| `query` | `<category-u16> <flag-u8> <string1> <string2> <query>` | read |
-| `stats` | `<category-u8> <begin> <end>` | read |
+| `char-flag` | `<body-id> <flag-u8: 1 lookup for a CAS item, 2 lookup to invite the player> <character-name>` | read |
+| `search` | `<begin> <end> <category-u8> <finish-type-u8> <shard-u16> <serial-u32> [report-user] [report-char] [target-char]` | read |
+| `query` | `<shard-u16> <query-by-u8> <query> <begin> <end>` (query at most 20 bytes) | read |
+| `stats` | `<category-u8: 2 hour, 3 shard, 4 category, 5 GM, 6 GM process> <begin> <end>` | read |
 | `list` | none | read |
-| `events` | `<seconds>` (listens for pushed GM call events, up to 86400) | read |
-| `chat` | `<op-u8: 0 invite, 1 close, 2 chat line> <gmcall-id-u32> [text]` | write |
+| `events` | `<seconds>` (prints the pushed GM-call events `0x3417` and item updates `0x3415`, up to 86400 s) | read |
+| `chat` | `<op-u8: 0 invite, 1 close, 2 chat line> <id-u32> [text]` | write |
 | `action` | `<cas-index-u32>` | write |
 | `action-flag` | `<action-u8> <cas-index-u32> <flag-u8>` | write |
 | `action-2text` | `<action-u8> <cas-index-u32> <text1> <text2>` | write |
 | `action-3text` | `<action-u8> <cas-index-u32> <text1> <text2> <text3>` | write |
 
-### concurrent-user-log
+Dates are written like the retail console writes them, `Y-M-D h:m:s` without zero padding, for example `2026-1-2 03:04:05`.
 
+### concurrent-user-log
 | Verb | Arguments | Kind |
 |---|---|---|
-| `log` | `<period 0-65535> <shard-index 0-255> <begin-time> <end-time>` | read |
+| `log` | `<shard-id, 0 = all shards> <period 0 hour, 1 day, 2 week, 3 month> <begin-time> <end-time>` | read |
+
+Each row shows its begin and end time, the shard and the number of users.
 
 ### module-patch
-
 | Verb | Arguments | Kind |
 |---|---|---|
 | `versions` | none | read |
-| `upload` | `<module-key 0-255> <menu-choice 0-255> <file>` (a number can also be written `0x1f`) | write |
-
-`upload` patches the server. Do not run it on a live server before you have read the plugin notes.
+| `upload` | refused: the file transfer step of a patch is not known yet, so nothing is sent | write |
 
 ### notice (launcher notices)
 
@@ -232,13 +230,15 @@ The subject is at most 80 bytes and the text at most 1024 bytes.
 | `stop-service` | `<node-id>` | write |
 | `rename-shard` | `<shard-id> <name>` (at most 16 bytes) | write |
 | `set-max-user` | `<shard-id> <max-users>` | write |
-| `set-service-type` | `<shard-id> <type: 0 operating, 1 hidden, 2 examine>` | write |
+| `set-service-type` | `<shard-id> <operating\|examine\|hidden>` (or 0 operating, 1 examine, 2 hidden) | write |
 | `refresh-article` | none | write |
 | `refresh-franchise-ip` | none | write |
 | `suspect-register` | `<shard-body-id> <jid> [<jid> ...]` | write |
 | `suspect-unregister` | `<shard-body-id> <jid> [<jid> ...]` | write |
 
-`launch`, `shutdown`, `kill`, `start-service` and `stop-service` start and stop real server processes.
+`launch`, `shutdown`, `kill`, `start-service` and `stop-service` start and stop real server processes. They first read the
+server list and refuse what the retail console refuses: for example shutting down the GlobalManager, the certification server
+or a MachineManager, a node that is already offline, or a node that is not in the list.
 
 ### sr-notice (in-game notice)
 
@@ -247,60 +247,52 @@ The subject is at most 80 bytes and the text at most 1024 bytes.
 | `send` | `<shard-body-id> <text>` (one shard per call) | write |
 
 ### sr-scheduler
-
 | Verb | Arguments | Kind |
 |---|---|---|
-| `schedules` | `<body-id> <define-index>` | read |
+| `defines` | `<body-id>` | read |
+| `schedules` | `<body-id> <define-index>` (the index of a row of `defines`) | read |
 | `log` | `<body-id> <begin-time> <end-time>` | read |
-| `defines` | `<body-id> [f1] [define-index] [f3] [f4]` | write |
-| `update` | `<body-id> <f1-u8> <f2-u32> <schedule-index-u32> <f4-u32>` | write |
+| `delete` | `<body-id> <define-index> <schedule-index>` | write |
+
+There is no `update`: the retail ShardManager acknowledges an update and changes nothing. Creating a schedule is in the
+library only (`BuildScheduleCreate`).
 
 ### sr-statistics
-
 | Verb | Arguments | Kind |
 |---|---|---|
-| `report` | `<body-id> <kind> [value] [date1] [date2] [flag]` | read |
+| `report` | `<body-id> <kind> [value] [date1] [date2]` | read |
 
-The arguments after `<kind>` depend on the kind: kind 2 takes a value from 1 to 127, kind 3 takes a date, kind 8
-takes two dates, and kind 13 takes a value from 10 to 60 and two dates. Kinds 1, 6, 9, 11 and 25 take none. Kinds 3,
-4, 5, 7 and 10 also accept a last byte. See `docs/plugins/SR_Statistics.md` for what each kind runs.
+Kind 2 takes a value from 1 to 127, kind 3 takes a date, kind 8 takes begin and end dates, and kind 13 takes a value from 10
+to 60 and two dates. Dates are written `Y-M-D hh:mm:ss`, for example `2026-12-1 00:00:00`. Kinds 1, 4, 5, 6, 7, 9, 10, 11
+and 25 take no argument. Like the retail console, kinds 3 and 5 always ask for buckets of 5 levels and kinds 4, 7 and 10 for
+the top 100. A query error is shown with the retail text, for example `error code 4 (cannot find target)`.
 
 ### sr-user-data
-
 | Verb | Arguments | Kind |
 |---|---|---|
-| `history` | `<shard-body-id> <item-serial>` | read |
-| `detail` | `<shard-body-id> <page> <character-name> [extra-u32]` | read |
+| `history` | `<shard-body-id> <item-serial>` (decimal) | read |
+| `detail` | `<shard-body-id> <page> <character-name> [row-data-u32]` | read |
 | `nick` | `<shard-body-id> <mode 1-3> <nickname>` | read |
-| `char` | `<shard-body-id> <inner-opcode> <selector> <name>` | write |
-| `guild` | `<shard-body-id> <inner-opcode> <selector> <name>` | write |
-| `item` | `<shard-body-id> <inner-opcode> <selector> <key>` | write |
-| `char-item` | `<shard-body-id> <inner-opcode> <selector> <character-name> [--page7]` | write |
-| `siege` | `<shard-body-id> <inner-opcode> <selector> <value>` | write |
-| `refresh` | `<shard-body-id> <inner-opcode> <first> <second>` | write |
-
-`char`, `guild`, `item`, `char-item`, `siege` and `refresh` send an inner opcode that you give. They exist for
-testing and are not confirmed.
+| `char` | `<shard-body-id> <page 1, 6 or 9> <character-name>` | read |
+| `guild` | `<shard-body-id> <page 5, 8 or 12> <guild-name>` | read |
+| `guild-storage` | `<shard-body-id> <guild-name>` | read |
+| `char-item` | `<shard-body-id> <page 2, 3, 4, 7 or 14> <character-name>` | read |
+| `siege` | `<shard-body-id> <fortress-id-u32>` | read |
+| `refresh` | `<shard-body-id> <first-u8> <second-u8>` (job ranking) | read |
 
 ### sr-user-edit (edit characters and items)
-
 | Verb | Arguments | Kind |
 |---|---|---|
 | `account` | `<user-name>` | read |
-| `lookup` | `<shard-body-id> <sel1> <sel2> <character-name>` | write |
-| `guild` | `<shard-body-id> <sel1> <sel2> <guild-name>` | write |
-| `delete` | `<shard-body-id> <sel1> <sel2> <character-name> [hex-tail]` | write |
-| `char-edit` | `<shard-body-id> <sel1> <sel2> <character-name> [hex-tail]` | write |
-| `item-edit` | `<shard-body-id> <sel1> <sel2> <sel3> <item-serial>` | write |
-| `item-delete` | `<shard-body-id> <sel1> <sel2> <sel3> <item-serial> [hex-tail]` | write |
-| `add-item` | `<shard-body-id> <sel1> <sel2> <sel3> <item-serial> [hex-tail]` | write |
-| `rename` | `<shard-body-id> <sel1> <sel2> <hex-object-fields> <new-name>` | write |
-| `member-nick` | `<shard-body-id> <sel1> <sel2> <text1> [text2] [text3]` | write |
-| `numeric` | `<shard-body-id> <sel1> <sel2> <text1> <text2> <flag> <value-u32> <mid-u16> <last-u32>` | write |
-| `send` | `<shard-body-id> <hex-body>` | write |
+| `lookup` | `<shard-body-id> <character-name>` | read |
+| `guild` | `<shard-body-id> <guild-name>` | read |
+| `item-search` | `<shard-body-id> <inventory\|avatar\|storage\|guild-storage> <name\|serial> <name-or-decimal-serial>` | read |
+| `delete` | `<shard-body-id> <character-name>` (deletes the character permanently) | write |
+| `rename` | `<shard-body-id> <user-jid> <char-id> <old-name> <new-name>` (the JID is the one `account` returns) | write |
+| `member-nick` | `<shard-body-id> <guild-name> <character-name> <new-nick>` | write |
 
-All of these change character or item data on the shard, and the meaning of the selector bytes is not confirmed.
-Do not run them on a live server.
+The reading verbs can only read. Stat, PK, guild and item edits are in the library, but have no verb until it is proven
+which field of the retail window each value goes to.
 
 ### sr-user-log (logs, all read-only)
 
@@ -313,10 +305,11 @@ Do not run them on a live server.
 | `smlog` | `<user-id> <category-u8> <begin-time> <end-time>` (an empty user id means every user, category 0 means all) |
 
 ### sr-user-punishment
-
 | Verb | Arguments | Kind |
 |---|---|---|
-| `list` | `<query> [flag-u8]` (searches the user list, query at most 128 bytes) | read |
+| `list` | `<user-id>` (searches the user list, at most 128 bytes) | read |
+| `blocked` | none (users that are blocked now) | read |
+| `expired` | none (users whose block has expired) | read |
 | `punishments` | `<user-id>` | read |
 | `register` | `<serial-u32> <user-jid-u32> <block-type-u8> <template> <shard-id-u16> <text1> <text2> <text3> <text4> <text5> <date1> <date2> <date3> <date4>` | write |
 | `update` | the same arguments as `register` | write |

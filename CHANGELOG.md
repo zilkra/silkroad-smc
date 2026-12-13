@@ -6,6 +6,61 @@ All notable changes to silkroad-smc are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-13
+
+Every message was checked against the retail machine code, including the ones a retail server had accepted. A server
+that answers does not prove that every field means what we called it, and some did not. Update from 0.7.0, and do not use
+its `sr-user-edit` and `sr-scheduler update` commands.
+
+### Fixed
+
+- `server-control set-service-type`: hidden and examine were swapped. 1 is examine and 2 is hidden; the words
+  `operating`, `examine` and `hidden` are accepted too.
+- `concurrent-user-log log`: shard and period were swapped. The answer is decoded into begin, end, shard and users.
+- `sr-user-edit`: the reading verbs accepted selector bytes that write, so a lookup could delete a character, and
+  `delete` with extra values sent the character stat update. Reading verbs now only read, `delete` only deletes, and the
+  item search, item delete and guild edit send what retail sends.
+- `sr-scheduler`: `defines` sent bytes retail does not send, and `update` could create or delete. `update` is removed: the
+  retail ShardManager acknowledges an update and changes nothing. `schedules` shows the schedule records, and there is a
+  `delete`.
+- `sr-statistics report`: kinds 4, 7 and 10 asked for the top 4, 7 or 10 instead of the top 100, and kinds 3 and 5 for the
+  wrong level steps. Kinds 2 and 4 showed only their first row, and kind 3 showed no dates.
+- `server-control launch`, `shutdown`, `kill`, `start-service` and `stop-service` refuse what the retail console refuses,
+  for example shutting down the GlobalManager.
+- `server-control suspect-show` reported every answer as a failure; `refresh-article` read its result from the wrong byte.
+- `notice add`, `edit` and `delete` and the `sr-user-edit` writes exit 1 when the server answers that they failed.
+- CAS: `search` and `query` sent their fields in the wrong order, and `events` read the two pushes with each other's parser.
+- `sr-user-data`: the history request, the page requests and the siege request sent wrong fields. All its verbs are reads.
+- `user-control query`: the row fields were misnamed (what was called an IP address is the login time).
+- `sr-user-punishment list` sent a flag the console never sends; `blocked` and `expired` are new.
+- A login without the console permission says "access denied" instead of "bad user name or password".
+
+### Removed
+
+- `module-patch upload` is refused: the file transfer step of a patch is not known yet.
+- `cas chat-log`: it uploads a conversation and is not a read.
+- `sr-user-edit send`, `char-edit`, `item-edit`, `item-delete`, `add-item` and `numeric`: which field of the retail window
+  each value goes to is not proven. The library keeps typed builders where the widths are proven.
+
+### Changed (library)
+
+Breaking for code that used these, in C++ and .NET:
+
+- ServerControl: the hidden and examine constants are swapped; `SuspectUserAnswer` has `result` and `command`;
+  `ParseArticleAnswer` returns an `ArticleAnswer`.
+- ConcurrentUserLog: `BuildGetConcurrentUserLog(shard_id, period, ...)`; the answer is `{shard_id, records}`.
+- SR_Scheduler: `BuildScheduleDefineList`, `BuildScheduleCreate(define, ScheduleRecord)`, `BuildScheduleDelete`;
+  `BuildScheduleUpdate` is removed; `DefineListResult` has `server_time`; `ScheduleListResult` has the records.
+- SR_Statistics: `StatisticsQuery.flag` is removed; new `ReportErrorText` and `DecodeLastLogout`.
+- SR_UserEdit: `BuildCharDeleteFull` and `BuildItemEdit` are removed; new `BuildCharStatEdit`, `BuildItemSearch` and
+  `BuildItemSearchBySerial`; the lookups refuse a write mode; the answers carry a parsed header.
+- SR_UserData: `BuildNameSearch`, `BuildItemSearch` and `BuildCharItemSearch` are removed; `BuildSiegeSearch` and
+  `BuildTwoKeyRefresh` no longer take an opcode.
+- CAS: new field order of `SearchRequest` and `BuildSearchQuery`; `ParseItemEvent` is now `ParseGmCallEvent`, and
+  `ParseItemUpdate` is new.
+- UserControl: the `UserRow` fields are `user_id`, `jid`, `client_ip`, `grade`, `content_id`, `shard_id` and `login_time`.
+- Session: `LoginError` has `AccessDenied`.
+
 ## [0.7.0] - 2026-12-13
 
 ### Added
@@ -155,6 +210,7 @@ First public release.
 - Windows and Linux support.
 - A manifest of the retail files by hash, a contribution guide and a manual CI workflow.
 
+[0.7.1]: https://github.com/zilkra/silkroad-smc/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/zilkra/silkroad-smc/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/zilkra/silkroad-smc/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/zilkra/silkroad-smc/compare/v0.4.0...v0.5.0

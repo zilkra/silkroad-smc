@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(silkroad_smc VERSION 0.7.0 LANGUAGES CXX)
+project(silkroad_smc VERSION 0.7.1 LANGUAGES CXX)
 
 # The console, the tests and the examples are built by default only when this is the top-level project, so a parent
 # project that pulls the library in with add_subdirectory gets the library alone.
