@@ -37,6 +37,17 @@ namespace Silkroad.Smc.Tests
                     {
                         Assert.Null(editError);
                         Assert.Equal(c.Bytes("body_hex"), edit!.Body);
+                        Assert.Equal(c.Raw("failed") == "1", edit.Failed);
+                        if (edit.Failed)
+                        {
+                            Assert.Equal(c.Num("error_code_u8"), (uint)edit.ErrorCode);
+                        }
+                        else
+                        {
+                            Assert.Equal(c.Num("mode_u8"), (uint)edit.Mode);
+                            Assert.Equal(c.Num("page_u8"), (uint)edit.Page);
+                            Assert.Equal(c.Bytes("payload_hex"), edit.Payload);
+                        }
                     }
                     else
                     {
@@ -50,6 +61,11 @@ namespace Silkroad.Smc.Tests
                     {
                         Assert.Null(accountError);
                         Assert.Equal(c.Bytes("body_hex"), account!.Body);
+                        Assert.Equal(c.Raw("failed") == "1", account.Failed);
+                        if (account.Failed)
+                        {
+                            Assert.Equal(c.Num("error_code_u8"), (uint)account.ErrorCode);
+                        }
                     }
                     else
                     {
@@ -97,9 +113,12 @@ namespace Silkroad.Smc.Tests
                 case "char_delete":
                     VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildCharDelete((byte)c.Num("sel1_u8"), (byte)c.Num("sel2_u8"), c.Str("char_name")));
                     break;
-                case "char_delete_full":
-                    VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildCharDeleteFull(
-                        (byte)c.Num("sel1_u8"), (byte)c.Num("sel2_u8"), c.Str("char_name"), Parts(c, "tail")));
+                case "char_stat_edit":
+                    VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildCharStatEdit(
+                        c.Str("name"), (byte)c.Num("byte_a_u8"), (byte)c.Num("byte_b_u8"), (ushort)c.Num("word_a_u16"),
+                        (ushort)c.Num("word_b_u16"), (ushort)c.Num("word_c_u16"), c.Num("dword_u32"),
+                        ulong.Parse(c.Raw("qword_a_u64"), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture),
+                        ulong.Parse(c.Raw("qword_b_u64"), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture)));
                     break;
                 case "char_edit":
                     VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildCharEdit(
@@ -109,17 +128,20 @@ namespace Silkroad.Smc.Tests
                     VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildRecordEdit(c.Str("text"), (ushort)c.Num("f0_u16"), c.Num("f1_u32"),
                         c.Num("f2_u32"), c.Num("f3_u32"), (ushort)c.Num("f4_u16")));
                     break;
-                case "item_edit":
-                    VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildItemEdit(
-                        (byte)c.Num("sel1_u8"), (byte)c.Num("sel2_u8"), (byte)c.Num("sel3_u8"), c.Str("serial")));
+                case "item_search":
+                    VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildItemSearch((byte)c.Num("page_u8"), c.Str("owner_name")));
+                    break;
+                case "item_search_serial":
+                    VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildItemSearchBySerial(
+                        (byte)c.Num("page_u8"), ulong.Parse(c.Raw("serial_u64"), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture)));
                     break;
                 case "item_delete":
                     VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildItemDelete(
-                        (byte)c.Num("sel1_u8"), (byte)c.Num("sel2_u8"), (byte)c.Num("sel3_u8"), c.Str("serial"), Parts(c, "tail")));
+                        (byte)c.Num("sel1_u8"), (byte)c.Num("sel2_u8"), (byte)c.Num("sel3_u8"), c.Str("owner"), Parts(c, "tail")));
                     break;
                 case "add_item":
                     VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildAddItem(
-                        (byte)c.Num("sel1_u8"), (byte)c.Num("sel2_u8"), (byte)c.Num("sel3_u8"), c.Str("serial"), Parts(c, "tail")));
+                        (byte)c.Num("sel1_u8"), (byte)c.Num("sel2_u8"), (byte)c.Num("sel3_u8"), c.Str("owner"), Parts(c, "tail")));
                     break;
                 case "rename":
                     VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildRenameChar(
@@ -144,8 +166,8 @@ namespace Silkroad.Smc.Tests
                     break;
                 case "numeric":
                     VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildNumericEdit(
-                        (byte)c.Num("sel1_u8"), (byte)c.Num("sel2_u8"), c.Str("text1"), c.Str("text2"), (byte)c.Num("flag_u8"),
-                        c.Num("value_u32"), (ushort)c.Num("mid_u16"), c.Num("last_u32")));
+                        c.Str("text1"), c.Str("text2"), (byte)c.Num("flag_u8"), c.Num("value_a_u32"), c.Num("value_b_u32"),
+                        c.Num("value_c_u32")));
                     break;
                 default:
                     throw new Xunit.Sdk.XunitException("unknown message " + c.Raw("message"));

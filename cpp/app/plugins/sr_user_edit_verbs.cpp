@@ -1,4 +1,8 @@
 // sr_user_edit: the CLI verbs of this plugin (argument parsing, answer waiting, printing). The wire codec is in sr_user_edit.cpp.
+//
+// No verb takes selector bytes: every verb sends one fixed (mode, page[, sub]) of SR_UserEdit.dll. The reading verbs (account, lookup,
+// guild, item-search) build only mode 0 and are registered as reads; the writing verbs (delete, rename, member-nick) are registered as
+// writes and need --yes.
 
 #include "silkroad/smc/plugins/sr_user_edit.h"
 #include "plugins/sr_user_edit_verbs.h"
@@ -64,40 +68,6 @@ bool ParseUnsigned(const std::string &s, unsigned long long max, unsigned long l
     return true;
 }
 
-int HexDigit(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-// A compact hex byte string ("07 40" or "0740"); spaces and tabs are skipped.
-bool ParseHex(const std::string &s, std::vector<uint8_t> &out) {
-    out.clear();
-    int high = -1;
-    for (char ch : s) {
-        if (ch == ' ' || ch == '\t') continue;
-        const int d = HexDigit(ch);
-        if (d < 0) return false;
-        if (high < 0) {
-            high = d;
-        } else {
-            out.push_back(static_cast<uint8_t>((high << 4) | d));
-            high = -1;
-        }
-    }
-    return high < 0;
-}
-
-bool PickHex(const std::vector<std::string> &a, size_t i, const char *usage, std::vector<uint8_t> &out,
-             std::ostream &os) {
-    if (i >= a.size() || !ParseHex(a[i], out)) {
-        os << "usage: " << usage << "\n";
-        return false;
-    }
-    return true;
-}
-
 bool PickU64(const std::vector<std::string> &a, size_t i, unsigned long long max, const char *usage,
              uint64_t &out, std::ostream &os) {
     unsigned long long v = 0;
@@ -106,14 +76,6 @@ bool PickU64(const std::vector<std::string> &a, size_t i, unsigned long long max
         return false;
     }
     out = static_cast<uint64_t>(v);
-    return true;
-}
-
-bool PickU8(const std::vector<std::string> &a, size_t i, const char *usage, uint8_t &out,
-            std::ostream &os) {
-    uint64_t v = 0;
-    if (!PickU64(a, i, 0xff, usage, v, os)) return false;
-    out = static_cast<uint8_t>(v);
     return true;
 }
 
@@ -145,13 +107,6 @@ bool PickText(const std::vector<std::string> &a, size_t i, size_t max, const cha
     }
     out = a[i];
     return true;
-}
-
-// Hex bytes -> typed tail parts, one Part::Byte per byte.
-std::vector<Part> BytesToParts(const std::vector<uint8_t> &bytes) {
-    std::vector<Part> parts;
-    for (uint8_t b : bytes) parts.push_back(BytePart(b));
-    return parts;
 }
 
 // ---- answers ------------------------------------------------------------------------------------
@@ -196,13 +151,20 @@ int PrintEditAnswer(const silkroad::net::Packet &pkt, bool json, std::ostream &o
         if (!ParseEditResult(pkt, r, why)) {
             return Fail(out, json, nullptr, nullptr, Cat("malformed 0x8007 body: ", why), 1);
         }
-        // Unconfirmed: the handler is unresolved, so the body is reported verbatim.
+        if (r.failed) {
+            return Fail(out, json, nullptr, nullptr,
+                        Cat("the server answered \"failed\": query error ", static_cast<unsigned>(r.error_code), " (",
+                            EditErrorText(r.error_code), ")"), 1);
+        }
+        // The page payloads are not decoded, so the body after mode and page is reported verbatim.
         if (json) {
-            out << "{\"opcode\":\"0x8007\",\"ok\":true,\"bytes\":" << r.body.size() << ",\"body\":\""
-                << Hex(r.body) << "\"}\n";
+            out << "{\"opcode\":\"0x8007\",\"ok\":true,\"mode\":" << static_cast<unsigned>(r.mode) << ",\"page\":"
+                << static_cast<unsigned>(r.page) << ",\"bytes\":" << r.payload.size() << ",\"payload\":\"" << Hex(r.payload)
+                << "\"}\n";
         } else {
-            out << "0x8007 answer: " << r.body.size() << " byte(s)";
-            if (!r.body.empty()) out << ": " << Hex(r.body);
+            out << "0x8007 answer: mode " << static_cast<unsigned>(r.mode) << ", page " << static_cast<unsigned>(r.page) << ", "
+                << r.payload.size() << " byte(s)";
+            if (!r.payload.empty()) out << ": " << Hex(r.payload);
             out << "\n";
         }
         return 0;
@@ -212,6 +174,11 @@ int PrintEditAnswer(const silkroad::net::Packet &pkt, bool json, std::ostream &o
         std::string why;
         if (!ParseAccountResult(pkt, r, why)) {
             return Fail(out, json, nullptr, nullptr, Cat("malformed 0xb411 body: ", why), 1);
+        }
+        if (r.failed) {
+            return Fail(out, json, nullptr, nullptr,
+                        Cat("the server answered \"failed\": ", r.error_code == 1 ? "cannot find user" : "internal error",
+                            " (code ", static_cast<unsigned>(r.error_code), ")"), 1);
         }
         if (json) {
             out << "{\"opcode\":\"0xb411\",\"ok\":true,\"bytes\":" << r.body.size() << ",\"body\":\""
@@ -279,221 +246,124 @@ void RegisterSrUserEditVerbs() {
         return PrintEditAnswer(answer->pkt, json, out);
     }));
 
-    RegisterVerb(Make("lookup", true, [](Link &link, const std::vector<std::string> &args,
+    // Reads: fixed mode 0, so none of them can change anything on the shard.
+    RegisterVerb(Make("lookup", false, [](Link &link, const std::vector<std::string> &args,
                                           std::ostream &out) {
         const std::vector<std::string> a = Positional(args);
-        const char *usage = "sr-user-edit lookup <shard-body-id> <sel1> <sel2> <char-name>  (WRITE: sends 0x4007, the edit-carrying family; "
-            "selector meaning is not confirmed)";
+        const char *usage = "sr-user-edit lookup <shard-body-id> <char-name>   (read: mode 0, page 3)";
         uint16_t body_id = 0;
-        uint8_t sel1 = 0;
-        uint8_t sel2 = 0;
         std::string name;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickU8(a, 1, usage, sel1, out)) return 2;
-        if (!PickU8(a, 2, usage, sel2, out)) return 2;
-        if (!PickText(a, 3, kMaxCharNameBytes, "character name", usage, name, out)) return 2;
-        return RunRelayed(link, args, out, body_id, BuildCharLookup(sel1, sel2, name));
+        if (!PickText(a, 1, kMaxCharNameBytes, "character name", usage, name, out)) return 2;
+        return RunRelayed(link, args, out, body_id, BuildCharLookup(kModeRead, 3, name));
     }));
 
-    RegisterVerb(Make("guild", true, [](Link &link, const std::vector<std::string> &args,
+    RegisterVerb(Make("guild", false, [](Link &link, const std::vector<std::string> &args,
                                          std::ostream &out) {
         const std::vector<std::string> a = Positional(args);
-        const char *usage = "sr-user-edit guild <shard-body-id> <sel1> <sel2> <guild-name>  (WRITE: sends 0x4007, the edit-carrying family; "
-            "selector meaning is not confirmed)";
+        const char *usage = "sr-user-edit guild <shard-body-id> <guild-name>   (read: mode 0, page 0xd)";
         uint16_t body_id = 0;
-        uint8_t sel1 = 0;
-        uint8_t sel2 = 0;
         std::string name;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickU8(a, 1, usage, sel1, out)) return 2;
-        if (!PickU8(a, 2, usage, sel2, out)) return 2;
-        if (!PickText(a, 3, kMaxCharNameBytes, "guild name", usage, name, out)) return 2;
-        return RunRelayed(link, args, out, body_id, BuildGuildLookup(sel1, sel2, name));
+        if (!PickText(a, 1, kMaxCharNameBytes, "guild name", usage, name, out)) return 2;
+        return RunRelayed(link, args, out, body_id, BuildGuildLookup(kModeRead, 0xd, name));
     }));
 
-    RegisterVerb(Make("delete", true, [](Link &link, const std::vector<std::string> &args,
-                                         std::ostream &out) {
+    RegisterVerb(Make("item-search", false, [](Link &link, const std::vector<std::string> &args,
+                                               std::ostream &out) {
         const std::vector<std::string> a = Positional(args);
-        const char *usage = "sr-user-edit delete <shard-body-id> <sel1> <sel2> <char-name> [hex-tail]";
+        const char *usage = "sr-user-edit item-search <shard-body-id> <inventory|avatar|storage|guild-storage> "
+                            "<name|serial> <character-or-guild-name|decimal-serial>   (read)";
         uint16_t body_id = 0;
-        uint8_t sel1 = 0;
-        uint8_t sel2 = 0;
-        std::string name;
-        std::vector<uint8_t> tail_bytes;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickU8(a, 1, usage, sel1, out)) return 2;
-        if (!PickU8(a, 2, usage, sel2, out)) return 2;
-        if (!PickText(a, 3, kMaxCharNameBytes, "character name", usage, name, out)) return 2;
-        if (a.size() > 4 && !PickHex(a, 4, usage, tail_bytes, out)) return 2;
-        // The confirmed delete has no tail; the full-record variant has
-        // eight unconfirmed fields, which the caller supplies as hex bytes.
-        const silkroad::net::Packet req =
-            tail_bytes.empty() ? BuildCharDelete(sel1, sel2, name)
-                               : BuildCharDeleteFull(sel1, sel2, name, BytesToParts(tail_bytes));
+        if (a.size() != 4) {
+            out << "usage: " << usage << "\n";
+            return 2;
+        }
+        uint8_t page = 0;
+        if (a[1] == "inventory") page = 9;
+        else if (a[1] == "avatar") page = 0x13;
+        else if (a[1] == "storage") page = 0xa;
+        else if (a[1] == "guild-storage") page = 0xb;
+        else {
+            out << "usage: " << usage << "\n";
+            return 2;
+        }
+        silkroad::net::Packet req;
+        if (a[2] == "name") {
+            std::string name;
+            if (!PickText(a, 3, kMaxCharNameBytes, "name", usage, name, out)) return 2;
+            if (name.empty()) {
+                out << "error: the name is empty\nusage: " << usage << "\n";
+                return 2;
+            }
+            req = BuildItemSearch(page, name);
+        } else if (a[2] == "serial") {
+            uint64_t serial = 0;
+            if (!PickU64(a, 3, 0xffffffffffffffffull, usage, serial, out)) return 2;
+            req = BuildItemSearchBySerial(page, serial);
+        } else {
+            out << "usage: " << usage << "\n";
+            return 2;
+        }
         return RunRelayed(link, args, out, body_id, req);
     }));
 
-    RegisterVerb(Make("char-edit", true, [](Link &link, const std::vector<std::string> &args,
-                                            std::ostream &out) {
+    // Writes: fixed mode 1 and a fixed page, --yes required.
+    RegisterVerb(Make("delete", true, [](Link &link, const std::vector<std::string> &args,
+                                         std::ostream &out) {
         const std::vector<std::string> a = Positional(args);
-        const char *usage = "sr-user-edit char-edit <shard-body-id> <sel1> <sel2> <char-name> [hex-tail]";
+        const char *usage = "sr-user-edit delete <shard-body-id> <char-name>   (WRITE: deletes the character permanently, mode 1, page 2)";
         uint16_t body_id = 0;
-        uint8_t sel1 = 0;
-        uint8_t sel2 = 0;
         std::string name;
-        std::vector<uint8_t> tail_bytes;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickU8(a, 1, usage, sel1, out)) return 2;
-        if (!PickU8(a, 2, usage, sel2, out)) return 2;
-        if (!PickText(a, 3, kMaxCharNameBytes, "character name", usage, name, out)) return 2;
-        if (a.size() > 4 && !PickHex(a, 4, usage, tail_bytes, out)) return 2;
-        return RunRelayed(link, args, out, body_id,
-                          BuildCharEdit(sel1, sel2, name, BytesToParts(tail_bytes)));
-    }));
-
-    RegisterVerb(Make("item-edit", true, [](Link &link, const std::vector<std::string> &args,
-                                            std::ostream &out) {
-        const std::vector<std::string> a = Positional(args);
-        const char *usage = "sr-user-edit item-edit <shard-body-id> <sel1> <sel2> <sel3> <item-serial>";
-        uint16_t body_id = 0;
-        uint8_t sel1 = 0;
-        uint8_t sel2 = 0;
-        uint8_t sel3 = 0;
-        std::string serial;
-        if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickU8(a, 1, usage, sel1, out)) return 2;
-        if (!PickU8(a, 2, usage, sel2, out)) return 2;
-        if (!PickU8(a, 3, usage, sel3, out)) return 2;
-        if (!PickText(a, 4, kMaxCharNameBytes, "serial", usage, serial, out)) return 2;
-        return RunRelayed(link, args, out, body_id, BuildItemEdit(sel1, sel2, sel3, serial));
-    }));
-
-    RegisterVerb(Make("item-delete", true, [](Link &link, const std::vector<std::string> &args,
-                                              std::ostream &out) {
-        const std::vector<std::string> a = Positional(args);
-        const char *usage =
-            "sr-user-edit item-delete <shard-body-id> <sel1> <sel2> <sel3> <item-serial> [hex-tail]";
-        uint16_t body_id = 0;
-        uint8_t sel1 = 0;
-        uint8_t sel2 = 0;
-        uint8_t sel3 = 0;
-        std::string serial;
-        std::vector<uint8_t> tail_bytes;
-        if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickU8(a, 1, usage, sel1, out)) return 2;
-        if (!PickU8(a, 2, usage, sel2, out)) return 2;
-        if (!PickU8(a, 3, usage, sel3, out)) return 2;
-        if (!PickText(a, 4, kMaxCharNameBytes, "serial", usage, serial, out)) return 2;
-        if (a.size() > 5 && !PickHex(a, 5, usage, tail_bytes, out)) return 2;
-        return RunRelayed(link, args, out, body_id,
-                          BuildItemDelete(sel1, sel2, sel3, serial, BytesToParts(tail_bytes)));
-    }));
-
-    RegisterVerb(Make("add-item", true, [](Link &link, const std::vector<std::string> &args,
-                                           std::ostream &out) {
-        const std::vector<std::string> a = Positional(args);
-        const char *usage =
-            "sr-user-edit add-item <shard-body-id> <sel1> <sel2> <sel3> <item-serial> [hex-tail]";
-        uint16_t body_id = 0;
-        uint8_t sel1 = 0;
-        uint8_t sel2 = 0;
-        uint8_t sel3 = 0;
-        std::string serial;
-        std::vector<uint8_t> tail_bytes;
-        if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickU8(a, 1, usage, sel1, out)) return 2;
-        if (!PickU8(a, 2, usage, sel2, out)) return 2;
-        if (!PickU8(a, 3, usage, sel3, out)) return 2;
-        if (!PickText(a, 4, kMaxCharNameBytes, "serial", usage, serial, out)) return 2;
-        if (a.size() > 5 && !PickHex(a, 5, usage, tail_bytes, out)) return 2;
-        return RunRelayed(link, args, out, body_id,
-                          BuildAddItem(sel1, sel2, sel3, serial, BytesToParts(tail_bytes)));
+        if (!PickText(a, 1, kMaxCharNameBytes, "character name", usage, name, out)) return 2;
+        if (name.empty()) {
+            out << "error: the character name is empty\nusage: " << usage << "\n";
+            return 2;
+        }
+        return RunRelayed(link, args, out, body_id, BuildCharDelete(kModeWrite, 2, name));
     }));
 
     RegisterVerb(Make("rename", true, [](Link &link, const std::vector<std::string> &args,
                                          std::ostream &out) {
         const std::vector<std::string> a = Positional(args);
-        const char *usage =
-            "sr-user-edit rename <shard-body-id> <sel1> <sel2> <hex-object-fields> <new-name>";
+        const char *usage = "sr-user-edit rename <shard-body-id> <user-jid> <char-id> <old-name> <new-name>   "
+                            "(WRITE: renames the character, mode 1, page 1; user-jid is the JID that `account` returns)";
         uint16_t body_id = 0;
-        uint8_t sel1 = 0;
-        uint8_t sel2 = 0;
-        std::vector<uint8_t> before_bytes;
-        std::string name;
+        uint32_t jid = 0;
+        uint32_t char_id = 0;
+        std::string old_name;
+        std::string new_name;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickU8(a, 1, usage, sel1, out)) return 2;
-        if (!PickU8(a, 2, usage, sel2, out)) return 2;
-        if (!PickHex(a, 3, usage, before_bytes, out)) return 2;
-        if (!PickText(a, 4, kMaxCharNameBytes, "new name", usage, name, out)) return 2;
+        if (!PickU32(a, 1, usage, jid, out)) return 2;
+        if (!PickU32(a, 2, usage, char_id, out)) return 2;
+        if (!PickText(a, 3, kMaxCharNameBytes, "old name", usage, old_name, out)) return 2;
+        if (!PickText(a, 4, kMaxCharNameBytes, "new name", usage, new_name, out)) return 2;
+        if (old_name.empty() || new_name.empty()) {
+            out << "error: a name is empty\nusage: " << usage << "\n";
+            return 2;
+        }
         return RunRelayed(link, args, out, body_id,
-                          BuildRenameChar(sel1, sel2, BytesToParts(before_bytes), name));
+                          BuildRenameChar(kModeWrite, 1,
+                                          {NumberPart(4, jid), NumberPart(4, 0), NumberPart(4, char_id), TextPart(old_name)},
+                                          new_name));
     }));
 
     RegisterVerb(Make("member-nick", true, [](Link &link, const std::vector<std::string> &args,
                                               std::ostream &out) {
         const std::vector<std::string> a = Positional(args);
-        const char *usage =
-            "sr-user-edit member-nick <shard-body-id> <sel1> <sel2> <text1> [text2] [text3]";
+        const char *usage = "sr-user-edit member-nick <shard-body-id> <guild-name> <char-name> <new-nick>   "
+                            "(WRITE: changes a guild member's nickname, mode 1, page 0xd)";
         uint16_t body_id = 0;
-        uint8_t sel1 = 0;
-        uint8_t sel2 = 0;
+        std::string guild;
+        std::string member;
+        std::string nick;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickU8(a, 1, usage, sel1, out)) return 2;
-        if (!PickU8(a, 2, usage, sel2, out)) return 2;
-        std::vector<std::string> nicks;
-        for (size_t i = 3; i < a.size(); ++i) {
-            std::string text;
-            if (!PickText(a, i, kMaxCharNameBytes, "text", usage, text, out)) return 2;
-            nicks.push_back(text);
-        }
-        if (nicks.size() != 3) {
-            out << "usage: " << usage << "\n";
-            return 2;
-        }
-        return RunRelayed(link, args, out, body_id, BuildMemberNick(sel1, sel2, nicks));
-    }));
-
-    RegisterVerb(Make("numeric", true, [](Link &link, const std::vector<std::string> &args,
-                                          std::ostream &out) {
-        const std::vector<std::string> a = Positional(args);
-        const char *usage =
-            "sr-user-edit numeric <shard-body-id> <sel1> <sel2> <text1> <text2> <flag> <value-u32> "
-            "<mid-u16> <last-u32>";
-        uint16_t body_id = 0;
-        uint8_t sel1 = 0;
-        uint8_t sel2 = 0;
-        std::string text1;
-        std::string text2;
-        uint8_t flag = 0;
-        uint32_t value = 0;
-        uint16_t mid = 0;
-        uint32_t last = 0;
-        if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickU8(a, 1, usage, sel1, out)) return 2;
-        if (!PickU8(a, 2, usage, sel2, out)) return 2;
-        if (!PickText(a, 3, kMaxCharNameBytes, "text1", usage, text1, out)) return 2;
-        if (!PickText(a, 4, kMaxCharNameBytes, "text2", usage, text2, out)) return 2;
-        if (!PickU8(a, 5, usage, flag, out)) return 2;
-        if (!PickU32(a, 6, usage, value, out)) return 2;
-        if (!PickU16(a, 7, usage, mid, out)) return 2;
-        if (!PickU32(a, 8, usage, last, out)) return 2;
-        return RunRelayed(link, args, out, body_id,
-                          BuildNumericEdit(sel1, sel2, text1, text2, flag, value, mid, last));
-    }));
-
-    // The escape hatch for the selector shapes the export does not decode: any 0x4007 body as hex.
-    RegisterVerb(Make("send", true, [](Link &link, const std::vector<std::string> &args,
-                                       std::ostream &out) {
-        const std::vector<std::string> a = Positional(args);
-        const char *usage = "sr-user-edit send <shard-body-id> <hex-body>";
-        uint16_t body_id = 0;
-        std::vector<uint8_t> body;
-        if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickHex(a, 1, usage, body, out)) return 2;
-        silkroad::net::Packet inner;
-        inner.opcode = kInnerEdit;
-        inner.body = body;
-        return RunRelayed(link, args, out, body_id, inner);
+        if (!PickText(a, 1, kMaxCharNameBytes, "guild name", usage, guild, out)) return 2;
+        if (!PickText(a, 2, kMaxCharNameBytes, "character name", usage, member, out)) return 2;
+        if (!PickText(a, 3, kMaxCharNameBytes, "nickname", usage, nick, out)) return 2;
+        return RunRelayed(link, args, out, body_id, BuildMemberNick(kModeWrite, 0xd, {guild, member, nick}));
     }));
 }
 

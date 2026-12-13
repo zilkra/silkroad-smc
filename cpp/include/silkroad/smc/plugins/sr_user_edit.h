@@ -1,19 +1,23 @@
 #pragma once
 
-// SR_UserEdit.dll codec: the character editor / repair tool (36 relayed 0x4007 edits plus one direct
-// 0x7411 account lookup). Spec: docs/plugins/SR_UserEdit.md. Export: SR_UserEdit.dll.
+// SR_UserEdit.dll codec: the character editor / repair tool (relayed 0x4007 edits plus one direct
+// 0x7411 account lookup). Spec: docs/plugins/SR_UserEdit.md.
 //
 // Every 0x4007 message is built as
-//     targetBodyId: u16 | innerOpcode: u16 = 0x4007 | 2..4 selector bytes | optional [u16 len]text
-//     | optional further fixed-size fields
-// (the shape the inventory summarises as "H bN S + F"); the target body id is written by Link's relay,
-// so BuildEdit below produces the INNER packet and the caller uses Link::SendToShard.
+//     targetBodyId: u16 | innerOpcode: u16 = 0x4007 | mode: u8 | page: u8 | [sub: u8] | payload
+// The body id is written by Link's relay, so the builders below produce the INNER packet and the
+// caller uses Link::SendToShard. Selector bytes, settled from the machine code of every send site
+// of SR_UserEdit.dll and from SR_ShardManager.exe (AQ_CharDataEditor FUN_00466630):
+//   mode 0 = read  (CCharDataSelector, cannot change anything)
+//   mode 1 = write (CCharDataEditor, runs the _Edit*/_SMC_* procedures)
+//   any other mode is refused by the shard ("Invalid CharDataEdit Request Message Query Type!!").
+// The page byte picks the table (0 position, 1 rename, 2 delete, 3 character stats, 4 guild stats,
+// 6 PK, 7 trijob, 9/0x13/0xa inventory, avatar and storage items, 0xb guild storage, 0xc timed job, 0xd guild
+// member, 0xe-0x12 trijob nickname and training camp). The item and page-4 messages carry a third
+// "sub" byte (items: 1 by name or delete, 2 add, 3 by serial or modify, 4 gold).
 //
-// unconfirmed, and it is most of this plugin: FUN_10010240 copies DI bytes and no call site
-// shows the DI load, so the selector bytes' values and every field width that is not spelled out by
-// the pointer type are unknown (inventory open questions 2-3). The selectors are therefore arguments.
-// One site does write them literally -- 0x4007 then 0x01 then 0x00 -- and that site's
-// tail widths are visible in the pointer types, which is the shape BuildEdit follows.
+// The library keeps the selector bytes as arguments of the generic builders, so a caller can still
+// build a write with them. The console never does: its verbs use fixed selectors.
 
 #include "silkroad/net/packet.h"
 
@@ -23,12 +27,14 @@
 
 namespace silkroad::smc::sr_user_edit {
 
-// unconfirmed at the sites where the export dropped the opcode store.
-constexpr uint16_t kInnerEdit = 0x4007;        // literal at 20 send sites (...), raw-written
-constexpr uint16_t kOpAccountLookup = 0x7411;  // sent straight through the plugin's ISMNet
-constexpr uint16_t kOpEditResult = 0x8007;     // &LAB_100018a0, registered
-constexpr uint16_t kOpAccountResult = 0xb411;  // &LAB_10001720, registered
-constexpr uint16_t kOpRelayError = 0xb203;   // &LAB_10001740, registered (console-session.md c3)
+constexpr uint16_t kInnerEdit = 0x4007;        // literal at every send site of the plugin
+constexpr uint16_t kOpAccountLookup = 0x7411;  // sent straight to the division manager, no body id
+constexpr uint16_t kOpEditResult = 0x8007;     // SR_UserEdit.dll FUN_100018a0
+constexpr uint16_t kOpAccountResult = 0xb411;  // SR_UserEdit.dll FUN_10015460
+constexpr uint16_t kOpRelayError = 0xb203;     // SR_UserEdit.dll 0x10001740 (console-session.md c3)
+
+constexpr uint8_t kModeRead = 0;    // CCharDataSelector
+constexpr uint8_t kModeWrite = 1;   // CCharDataEditor
 
 // "character name is under %d bytes" with the guard `< 0x21`;
 // "user name is under 128 bytes" with the guard `< 0x81`.
@@ -49,82 +55,124 @@ Part BytePart(uint8_t value);
 Part TextPart(const std::string &text);              // [u16 len]bytes
 Part NumberPart(uint8_t width, uint64_t value);      // little-endian, width 1/2/4/8
 
-// The generic 0x4007 builder: opcode 0x4007, then `parts` verbatim.
+// The generic 0x4007 builder: opcode 0x4007, then `parts` verbatim. It can build any message, writes
+// included; the console does not use it.
 silkroad::net::Packet BuildEdit(const std::vector<Part> &parts);
 
-// The generic builder with an explicit inner opcode, for a site whose opcode store the export drops.
+// The generic builder with an explicit inner opcode.
 silkroad::net::Packet BuildEdit(uint16_t inner_opcode, const std::vector<Part> &parts);
 
-// 0x7411 account lookup: the user name as the only field, no body id, no inner opcode.
+// 0x7411 account lookup (SR_UserEdit.dll FUN_10015990): the user name as the only field, no body id, no
+// inner opcode.
 silkroad::net::Packet BuildAccountLookup(const std::string &user_name);
 
-// Character lookup and the confirmed delete: opcode, two selector bytes,
-// then the character name.
-silkroad::net::Packet BuildCharLookup(uint8_t sel1, uint8_t sel2, const std::string &char_name);
-silkroad::net::Packet BuildCharDelete(uint8_t sel1, uint8_t sel2, const std::string &char_name);
+// A read with a name: opcode, `mode`, `page`, [u16 len]name. This is the shape of the character lookup
+// (mode 0, page 3, FUN_1000edd0), of the position (0), PK (6), trijob (7), timed-job (0xc) lookups and of
+// the trijob nickname lookup (0xe). A lookup is a read: a `mode` other than 0 gives an empty packet, so
+// this function cannot build a delete or an edit.
+silkroad::net::Packet BuildCharLookup(uint8_t mode, uint8_t page, const std::string &char_name);
 
-// The full-record delete: opcode, two selectors, the name, then eight further appends
-// read from the editor object (`param_1+0x30`, `+0xc1`, `+0xc2`, `+0x31`, `+0xc6`, `+0x32`, `+0x33`,
-// and one register value); their widths are unconfirmed, so the caller supplies them.
-silkroad::net::Packet BuildCharDeleteFull(uint8_t sel1, uint8_t sel2, const std::string &char_name,
-                                const std::vector<Part> &tail);
+// The character delete (FUN_1000f7c0, after the "delete this character permanantly" question): opcode,
+// mode 1, page 2, [u16 len]name. The shard runs _ForceDeleteCharacter. Any other `mode`/`page` gives an
+// empty packet.
+silkroad::net::Packet BuildCharDelete(uint8_t mode, uint8_t page, const std::string &char_name);
 
-// Character edit: after 0x7203 the body id, the opcode slot, selector c2, selector c3,
-// the name string (FUN_10010630), then three object fields (+0xa7, +0x2a, +0xaa).
-// Unconfirmed: kInnerEdit at this site (opcode store dropped) and the widths of the three tail fields.
-silkroad::net::Packet BuildCharEdit(uint8_t sel1, uint8_t sel2, const std::string &name, const std::vector<Part> &tail);
+// The character stat update (FUN_1000f8b0, the editor's "Update" button): opcode, mode 1, page 3,
+// [u16 len]name, then u8, u8, u16, u16, u16, u32, u64, u64. The shard runs
+// _EditCharStat 'name', %d x6, %I64d x2, so widths and order are settled. By the order of the dialog
+// checks the first u8 is the current level and the second the maximum level, the u64 at the end of the
+// two is RemainGold then ExpOffset; which of the three u16 and the u32 is which stat is NOT settled, so
+// the parameters are named by position only. The console has no verb for this message.
+silkroad::net::Packet BuildCharStatEdit(const std::string &name, uint8_t byte_a, uint8_t byte_b, uint16_t word_a,
+                                        uint16_t word_b, uint16_t word_c, uint32_t dword, uint64_t qword_a,
+                                        uint64_t qword_b);
 
-// The literal edit site (FUN_100178f0): 0x4007, 0x01, 0x00, a string, u16, u32, u32, u32, u16.
-// Builder only; no CLI verb (its purpose is not shown by the export, and `send` already covers raw bodies).
-silkroad::net::Packet BuildRecordEdit(const std::string &text, uint16_t f0, uint32_t f1, uint32_t f2, uint32_t f3,
-                            uint16_t f4);
+// The PK edit (FUN_10016c10) and any other write that is `mode, page, [u16 len]name`, then fixed fields:
+// opcode, `mode`, `page`, the name, then `tail`. For the PK edit (mode 1, page 6) the tail is u8, u16, u32
+// (the shard runs _EditCharPK 'name', %d, %d, %d). The dialog labels read Daily PK, PK Penalty Level, PK
+// Penalty Point, but the machine code does not tie a label to a field, so no console verb sends it.
+silkroad::net::Packet BuildCharEdit(uint8_t mode, uint8_t page, const std::string &name, const std::vector<Part> &tail);
 
-// Item edit by serial: the literal opcode then three selector bytes, then the serial
-// text ("ItemSerial must be numeric").
-silkroad::net::Packet BuildItemEdit(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial);
+// The position change (FUN_100178f0, mode 1, page 0): [u16 len]name, u16 region, f32 x, f32 y, f32 z, u16.
+// The three 4-byte values are IEEE floats (the plugin loads them with fld); they are passed as raw bits.
+// The shard runs _ModifyCharPos 'name', %d, %f, %f, %f, %d. Builder only.
+silkroad::net::Packet BuildRecordEdit(const std::string &name, uint16_t region, uint32_t x_bits, uint32_t y_bits,
+                                      uint32_t z_bits, uint16_t last);
 
-// Item delete and add item: opcode, three selectors, the serial text, then
-// the trailing fields.
-silkroad::net::Packet BuildItemDelete(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial,
-                            const std::vector<Part> &tail);
-silkroad::net::Packet BuildAddItem(uint8_t sel1, uint8_t sel2, uint8_t sel3, const std::string &serial,
-                         const std::vector<Part> &tail);
+// Item search (mode 0, sub 1 = by owner name): opcode, 0, page, 1, [u16 len]name. `page` is 9 (character
+// inventory), 0x13 (avatar inventory), 0xa (character storage) or 0xb (guild storage, the name is then the guild
+// name), as FUN_10012850 and FUN_1001da30 map the view. Any other page gives an empty packet.
+silkroad::net::Packet BuildItemSearch(uint8_t page, const std::string &owner_name);
 
-// Rename: opcode, two selectors, then fields taken from the editor object
-// (`param_1+0x23`, a zero dword, `param_1+0x24`) and one text appended from a register
-// by FUN_10016350 (the old name -- a Part::Text in `before` expresses it), then the new name as a
-// second string append.
-silkroad::net::Packet BuildRenameChar(uint8_t sel1, uint8_t sel2, const std::vector<Part> &before,
-                            const std::string &new_name);
+// Item search by serial (mode 0, sub 3): opcode, 0, page, 3, u64 serial. The serial is a binary 8-byte
+// number, not text (FUN_10012850 parses the text of the dialog with FUN_1000ff40 first).
+silkroad::net::Packet BuildItemSearchBySerial(uint8_t page, uint64_t serial);
 
-// Guild lookup: opcode, two selectors, then the guild name (one C-string append).
-// Unconfirmed: the inventory read this as "b2 + F"; FUN_10016350 is a [u16 len]string append, so it
-// is the guild name here.
-silkroad::net::Packet BuildGuildLookup(uint8_t sel1, uint8_t sel2, const std::string &guild_name);
+// Item delete (mode 1, sub 1): opcode, `mode`, `page`, `sub`, [u16 len]OWNER NAME (not a serial), then
+// `tail`. Retail sends, for a character item (page 9, 0x13, 0xa; FUN_10012ed0), u8 slot, u32, u64 taken
+// from the selected list row; for guild storage (page 0xb; FUN_1001e090) only the u8 slot. The shard runs
+// _SMC_DEL_ITEM kind, 'owner', slot and uses the slot only. Builder only: what the u32 and the u64 hold is
+// not settled.
+silkroad::net::Packet BuildItemDelete(uint8_t mode, uint8_t page, uint8_t sub, const std::string &owner_name,
+                                      const std::vector<Part> &tail);
 
-// "Modify Selected Member Nick": opcode, two selectors, then three C-string appends.
-silkroad::net::Packet BuildMemberNick(uint8_t sel1, uint8_t sel2, const std::vector<std::string> &nicks);
+// Add item (mode 1, page 9/0x13/0xa/0xb, sub 2; FUN_10013490, FUN_1001e610): opcode, `mode`, `page`, `sub`,
+// [u16 len]OWNER NAME, then a 0x143-byte item record (not decoded here). Builder only.
+silkroad::net::Packet BuildAddItem(uint8_t mode, uint8_t page, uint8_t sub, const std::string &owner_name,
+                                   const std::vector<Part> &tail);
 
-// Numeric edit (decls, "Invalid Values!!"): opcode, two selectors, two
-// C-string appends, then u8 (ff2a), u32 (`long` is 4 bytes on Win32), u16 (auStack_d0[2]), u32 (auStack_c4[4]).
-// Unconfirmed: the FUN_10010240 copy width is not shown; widths follow the declared types (11 tail bytes).
-silkroad::net::Packet BuildNumericEdit(uint8_t sel1, uint8_t sel2, const std::string &text1,
-                             const std::string &text2, uint8_t flag, uint32_t value, uint16_t mid,
-                             uint32_t last);
+// Rename (mode 1, page 1; FUN_10015d60): opcode, `mode`, `page`, then `before`, then the new name. Retail
+// `before` is u32 user JID, u32 0, u32 character id, [u16 len]old name. The shard runs
+// _RenameCharNameByID charid, 'new name'.
+silkroad::net::Packet BuildRenameChar(uint8_t mode, uint8_t page, const std::vector<Part> &before,
+                                      const std::string &new_name);
+
+// A guild read with a name: opcode, `mode`, `page`, [u16 len]name. The guild lookup is mode 0, page 0xd
+// (FUN_1001f5e0). A `mode` other than 0 gives an empty packet. The page 4 lookups carry a third selector
+// byte and are not built here.
+silkroad::net::Packet BuildGuildLookup(uint8_t mode, uint8_t page, const std::string &guild_name);
+
+// "Modify Selected Member Nick" (mode 1, page 0xd; FUN_1001fb80): opcode, `mode`, `page`, then three
+// strings in this order: guild name, character name, new nickname (the order is the shard log line "Update
+// GuildMember Nickname(guild: %s, char: %s, nick: %s)").
+silkroad::net::Packet BuildMemberNick(uint8_t mode, uint8_t page, const std::vector<std::string> &nicks);
+
+// The guild edit (mode 1, page 4; FUN_10022120): opcode, 1, 4, [u16 len]text of box 0x403, [u16 len]text of
+// box 0x406, u8, u32, u32, u32 (13 tail bytes; the last two dwords were 2 and 4 bytes before). The shard runs
+// _EditGuildStat 'name', %d x4 and _RenameGuildName 'old', 'new'. Which edit box is which number and which
+// string is the old or new name is not settled, so the parameters are named by position. Builder only.
+silkroad::net::Packet BuildNumericEdit(const std::string &text1, const std::string &text2, uint8_t flag,
+                                       uint32_t value_a, uint32_t value_b, uint32_t value_c);
 
 // ---- answers ------------------------------------------------------------------------------------
 
-// The 0x8007 answer. `&LAB_100018a0` was never decompiled into a function (label declared), so no
-// field of it is recoverable: the body is kept verbatim and nothing is read from it.
+// The 0x8007 answer (SR_UserEdit.dll FUN_100018a0): u8 result. Result 2 is a failure and is followed by one
+// error code byte. Any other result is followed by u8 mode (0 lookup answer, 1 edit answer), u8 page and the
+// page payload, which is kept raw.
 struct EditResult {
-    std::vector<uint8_t> body;
+    std::vector<uint8_t> body;      // the whole body
+    uint8_t result = 0;
+    bool failed = false;            // result == 2
+    uint8_t error_code = 0;         // only when failed
+    uint8_t mode = 0;               // only when not failed
+    uint8_t page = 0;               // only when not failed
+    std::vector<uint8_t> payload;   // only when not failed
 };
 
+// False on a wrong opcode or a body that ends inside the result, error code, mode or page byte.
 bool ParseEditResult(const silkroad::net::Packet &pkt, EditResult &out, std::string &why);
 
-// The 0xb411 answer to the 0x7411 lookup; `&LAB_10001720` is unresolved for the same reason.
+// The text retail prints for an error code ("query error : ..."), or nullptr when it prints nothing for it.
+const char *EditErrorText(uint8_t code);
+
+// The 0xb411 answer to the 0x7411 lookup (SR_UserEdit.dll FUN_10015460): u8 result. Result 2 is followed by one
+// code byte (1 "cannot find user", any other "internal error"). Otherwise the user JID (u32) and a character
+// list follow; the rest of the body is kept raw.
 struct AccountResult {
     std::vector<uint8_t> body;
+    uint8_t result = 0;
+    bool failed = false;
+    uint8_t error_code = 0;
 };
 
 bool ParseAccountResult(const silkroad::net::Packet &pkt, AccountResult &out, std::string &why);
