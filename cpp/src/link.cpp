@@ -356,7 +356,9 @@ std::string TextAt(const std::vector<uint8_t> &rec, size_t pos, size_t size) {
 }
 }  // namespace
 
-// Process record (0x28): u16 id, u16 shard at +4, u8 program at +0xa, u16 certifier at +0xc, u16 port at +0xe, u32 state at +0x10.
+// Process record (0x28): u16 id, u16 shard at +4, u32 machine address at +6, u8 program at +0xa, u16 certifier at +0xc, u16 port at +0xe,
+// u32 state at +0x10. The machine is the 0x47 record whose u32 at +0 equals the address; its u16 at +0x45 is the MachineManager node id
+// (SMC.exe FUN_00405910 keys the machines by that address; ServerControl.dll FUN_10007dd0 reads `+0x45` of the process's machine).
 std::vector<ServerProcess> Architecture::Servers() const {
     std::vector<ServerProcess> servers;
     for (const auto &rec : lists[kArchitectureServerList]) {
@@ -364,6 +366,14 @@ std::vector<ServerProcess> Architecture::Servers() const {
         s.id = U16At(rec, 0);
         s.shard_id = U16At(rec, 4);
         s.certifier_id = U16At(rec, 0xc);
+        const uint32_t address = static_cast<uint32_t>(U16At(rec, 6)) | (static_cast<uint32_t>(U16At(rec, 8)) << 16);
+        for (const auto &machine : lists[kArchitectureMachineList]) {
+            const uint32_t key = static_cast<uint32_t>(U16At(machine, 0)) | (static_cast<uint32_t>(U16At(machine, 2)) << 16);
+            if (key == address) {
+                s.machine_manager_id = U16At(machine, 0x45);
+                break;
+            }
+        }
         s.port = U16At(rec, 0xe);
         s.state = static_cast<uint32_t>(U16At(rec, 0x10)) | (static_cast<uint32_t>(U16At(rec, 0x12)) << 16);
         for (const auto &program : lists[kArchitectureProgramList]) {

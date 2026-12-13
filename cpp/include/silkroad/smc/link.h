@@ -30,6 +30,7 @@ constexpr size_t kArchitectureRecordSize[kArchitectureListCount] = {0x41, 0x41, 
 constexpr size_t kArchitectureShardList = 5;          // the 0x22f records are the shards
 constexpr size_t kShardUsersOffset = 0x22d;           // u16 online users inside a shard record
 constexpr size_t kArchitectureProgramList = 0;        // the first 0x41 records: u8 program id, 64-byte name
+constexpr size_t kArchitectureMachineList = 6;        // the 0x47 records are the machines: u32 address at +0, u16 MachineManager node id at +0x45
 constexpr size_t kArchitectureServerList = 7;         // the 0x28 records are the server processes
 
 // The run state of a server process. Retail offers a launch only in state 0 or 8 and calls 4 and 5 "Standby and
@@ -45,6 +46,7 @@ struct ServerProcess {
     uint16_t id = 0;
     uint16_t shard_id = 0;       // 0 for a process that serves no single shard
     uint16_t certifier_id = 0;   // the process it certifies against
+    uint16_t machine_manager_id = 0;   // node id of the MachineManager of the machine it runs on; 0 when the machine is not listed
     uint16_t port = 0;
     uint32_t state = 0;
     std::string program;         // for example "SR_ShardManager"; empty when the program list does not name it

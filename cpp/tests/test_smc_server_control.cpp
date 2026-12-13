@@ -2,9 +2,15 @@
 // every parser. Golden bodies are written out by hand from the retail export ServerControl.dll lines cited at each
 // test, never from the builder's output.
 #include "check.h"
+#include "cli.h"
+#include "plugins/server_control_verbs.h"
 #include "silkroad/smc/plugins/server_control.h"
 
 #include <cstdint>
+#include <cstdlib>
+#include <deque>
+#include <functional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -34,6 +40,229 @@ bool AllPrefixesFail(uint16_t op, const std::vector<uint8_t> &body, size_t from,
         if (parse(Pkt(op, std::vector<uint8_t>(body.begin(), body.begin() + n)), out, why)) return false;
     }
     return true;
+}
+
+// ---- the verbs, against a scripted GlobalManager --------------------------------------------------------------------
+
+struct ScriptedTransport : silkroad::net::ByteTransport {
+    std::deque<uint8_t> rx;
+    std::vector<uint8_t> sent;
+    bool SendAll(const uint8_t *data, int len) override {
+        sent.insert(sent.end(), data, data + len);
+        return true;
+    }
+    bool RecvAll(uint8_t *data, int len) override {
+        if (rx.size() < static_cast<size_t>(len)) return false;
+        for (int i = 0; i < len; ++i) {
+            data[i] = rx.front();
+            rx.pop_front();
+        }
+        return true;
+    }
+    bool WaitReadable(int) override { return !rx.empty(); }
+    void Close() override {}
+    void Feed(const silkroad::net::Packet &packet) {
+        const std::vector<uint8_t> frame = packet.Frame(nullptr, false);
+        rx.insert(rx.end(), frame.begin(), frame.end());
+    }
+    void Reset() {
+        rx.clear();
+        sent.clear();
+    }
+};
+
+ScriptedTransport g_transport;
+
+void SetEnv(const char *key, const char *value) {
+#ifdef _WIN32
+    _putenv_s(key, value);
+#else
+    setenv(key, value, 1);
+#endif
+}
+
+int RunVerb(const std::vector<std::string> &rest, std::string &text) {
+    silkroad::smc::SetSessionOpener([](const std::string &, unsigned, const std::string &, const std::string &,
+                                       std::ostream &, const std::function<int(silkroad::smc::Link &)> &body) {
+        silkroad::smc::Link::Options options;
+        options.security_handshake = false;
+        silkroad::smc::Link link(g_transport, options);
+        return body(link);
+    });
+    SetEnv("SMC_SC_TEST_PASS", "pw");
+    std::vector<std::string> store = {"smc", "--gm", "127.0.0.1:1", "--user", "op", "--pass-env", "SMC_SC_TEST_PASS"};
+    store.insert(store.end(), rest.begin(), rest.end());
+    std::vector<char *> argv;
+    for (std::string &word : store) argv.push_back(word.data());
+    std::ostringstream out;
+    const int rc = silkroad::smc::RunCli(static_cast<int>(argv.size()), argv.data(), out);
+    silkroad::smc::SetSessionOpener(nullptr);
+    text = out.str();
+    return rc;
+}
+
+// The opcodes of the frames the verb wrote, in order.
+std::vector<uint16_t> SentOpcodes() {
+    std::vector<uint16_t> ops;
+    const std::vector<uint8_t> &b = g_transport.sent;
+    size_t pos = 0;
+    while (pos + 6 <= b.size()) {
+        const size_t length = static_cast<size_t>(b[pos] | (b[pos + 1] << 8)) & 0x7fffu;
+        ops.push_back(static_cast<uint16_t>(b[pos + 2] | (b[pos + 3] << 8)));
+        pos += 6 + length;
+    }
+    return ops;
+}
+
+bool Sent(uint16_t opcode) {
+    for (uint16_t op : SentOpcodes()) {
+        if (op == opcode) return true;
+    }
+    return false;
+}
+
+void Put16(std::vector<uint8_t> &b, size_t at, uint16_t v) {
+    b[at] = static_cast<uint8_t>(v);
+    b[at + 1] = static_cast<uint8_t>(v >> 8);
+}
+
+// A 0xB002 with five programs and five processes on one machine. Program ids: 1 Certification, 2 MachineManager,
+// 3 SR_ShardManager, 4 GatewayServer, 5 GlobalManager. Process id = program id; 3 is offline, the others are up.
+// The machine's MachineManager is process 2.
+silkroad::net::Packet ArchitectureAnswer() {
+    static const char *const kNames[] = {"Certification", "MachineManager", "SR_ShardManager", "GatewayServer", "GlobalManager"};
+    silkroad::net::Packet p;
+    p.opcode = 0xb002;
+    std::vector<uint8_t> &b = p.body;
+    for (int i = 0; i < 5; ++i) {   // list 1: programs
+        std::vector<uint8_t> rec(0x41, 0);
+        rec[0] = static_cast<uint8_t>(i + 1);
+        const std::string name = kNames[i];
+        std::copy(name.begin(), name.end(), rec.begin() + 1);
+        b.push_back(1);
+        b.insert(b.end(), rec.begin(), rec.end());
+    }
+    b.push_back(0);
+    b.push_back(0);   // list 2
+    b.push_back(0);   // list 3
+    b.push_back(0);   // list 4
+    b.push_back(0);   // list 5
+    b.push_back(0);   // list 6: shards
+    {                 // list 7: one machine, address 0x11223344, MachineManager node 2
+        std::vector<uint8_t> rec(0x47, 0);
+        rec[0] = 0x44; rec[1] = 0x33; rec[2] = 0x22; rec[3] = 0x11;
+        Put16(rec, 0x45, 2);
+        b.push_back(1);
+        b.insert(b.end(), rec.begin(), rec.end());
+        b.push_back(0);
+    }
+    for (int i = 1; i <= 5; ++i) {   // list 8: processes
+        std::vector<uint8_t> rec(0x28, 0);
+        Put16(rec, 0, static_cast<uint16_t>(i));
+        rec[6] = 0x44; rec[7] = 0x33; rec[8] = 0x22; rec[9] = 0x11;
+        rec[0xa] = static_cast<uint8_t>(i);
+        Put16(rec, 0xc, i == 1 ? 0 : 1);    // certifier: process 1
+        rec[0x10] = i == 3 ? 0 : 5;         // state: 3 offline, others operating
+        b.push_back(1);
+        b.insert(b.end(), rec.begin(), rec.end());
+    }
+    b.push_back(0);
+    b.push_back(0);   // list 9
+    return p;
+}
+
+silkroad::net::Packet Answer(uint16_t op, std::vector<uint8_t> body) {
+    silkroad::net::Packet p;
+    p.opcode = op;
+    p.body = std::move(body);
+    return p;
+}
+
+// The console's refusals: the request must not leave, the exit code must be 1, and the text must say why.
+void ExpectRefused(const std::vector<std::string> &words, const char *why_text, uint16_t request_opcode, const char *name) {
+    g_transport.Reset();
+    g_transport.Feed(ArchitectureAnswer());
+    std::string text;
+    const int rc = RunVerb(words, text);
+    check::is_true(rc == 1, (std::string(name) + " exit 1").c_str());
+    check::is_true(!Sent(request_opcode), (std::string(name) + " sends nothing").c_str());
+    check::is_true(Sent(0x7002), (std::string(name) + " asked for the server list").c_str());
+    check::is_true(text.find(why_text) != std::string::npos, (std::string(name) + " says why: " + text).c_str());
+}
+
+void run_server_control_verb_tests(const std::function<void(const char *)> &done) {
+    silkroad::smc::server_control::RegisterServerControlVerbs();
+    std::string text;
+
+    // launch: only an offline server may be launched (ServerControl.dll FUN_10007dd0).
+    ExpectRefused({"server-control", "launch", "4", "--yes"}, "server is not offline", 0x7006, "launch_running");
+    ExpectRefused({"server-control", "launch", "99", "--yes"}, "not in the server list", 0x7006, "launch_unknown");
+    g_transport.Reset();
+    g_transport.Feed(ArchitectureAnswer());
+    g_transport.Feed(Answer(0xb006, {0x01, 0x03, 0x00}));
+    check::is_true(RunVerb({"server-control", "launch", "3", "--yes"}, text) == 0, "launch_offline exit 0");
+    check::is_true(Sent(0x7006), "launch_offline sends 0x7006");
+    done("test_smc_server_control_launch_is_refused_like_the_console");
+
+    // shutdown and kill: not an offline server, never the GlobalManager, the Certification or a MachineManager (FUN_10007f70).
+    ExpectRefused({"server-control", "shutdown", "5", "--yes"}, "illegal server module", 0x7007, "shutdown_global_manager");
+    ExpectRefused({"server-control", "shutdown", "1", "--yes"}, "illegal server module", 0x7007, "shutdown_certification");
+    ExpectRefused({"server-control", "shutdown", "2", "--yes"}, "illegal server module", 0x7007, "shutdown_machine_manager");
+    ExpectRefused({"server-control", "shutdown", "3", "--yes"}, "already offline", 0x7007, "shutdown_offline");
+    ExpectRefused({"server-control", "kill", "5", "--yes"}, "illegal server module", 0x7308, "kill_global_manager");
+    g_transport.Reset();
+    g_transport.Feed(ArchitectureAnswer());
+    g_transport.Feed(Answer(0xb007, {0x01, 0x04, 0x00}));
+    check::is_true(RunVerb({"server-control", "shutdown", "4", "--yes"}, text) == 0, "shutdown_gateway exit 0");
+    check::is_true(Sent(0x7007), "shutdown_gateway sends 0x7007");
+    done("test_smc_server_control_shutdown_and_kill_are_refused_like_the_console");
+
+    // start-service / stop-service: not for a server that is down.
+    ExpectRefused({"server-control", "start-service", "3", "--yes"}, "is not up", 0x7008, "start_service_offline");
+    g_transport.Reset();
+    g_transport.Feed(ArchitectureAnswer());
+    g_transport.Feed(Answer(0xb008, {0x01, 0x00, 0x01, 0x04, 0x00}));
+    check::is_true(RunVerb({"server-control", "start-service", "4", "--yes"}, text) == 0, "start_service_gateway exit 0");
+    check::is_true(Sent(0x7008), "start_service_gateway sends 0x7008");
+    done("test_smc_server_control_service_commands_are_refused_for_a_server_that_is_down");
+
+    // set-service-type takes the words and the numbers; 1 is examine and 2 is hidden.
+    for (const char *word : {"hidden", "HIDDEN", "2"}) {
+        g_transport.Reset();
+        g_transport.Feed(Answer(0xb011, {0x01, 0x07, 0x00, 0x02}));
+        check::is_true(RunVerb({"server-control", "set-service-type", "7", word, "--yes"}, text) == 0, "service_type_hidden exit 0");
+        const std::vector<uint8_t> &s = g_transport.sent;
+        check::is_true(s.size() >= 9 && s[s.size() - 3] == 0x07 && s[s.size() - 2] == 0x00 && s[s.size() - 1] == 0x02,
+                       "service_type_hidden sends type 2");
+    }
+    g_transport.Reset();
+    g_transport.Feed(Answer(0xb011, {0x01, 0x07, 0x00, 0x01}));
+    check::is_true(RunVerb({"server-control", "set-service-type", "7", "examine", "--yes"}, text) == 0, "service_type_examine exit 0");
+    check::is_true(!g_transport.sent.empty() && g_transport.sent.back() == 0x01, "service_type_examine sends type 1");
+    g_transport.Reset();
+    check::is_true(RunVerb({"server-control", "set-service-type", "7", "3", "--yes"}, text) == 2, "service_type_3 is a usage error");
+    check::is_true(g_transport.sent.empty(), "service_type_3 sends nothing");
+    done("test_smc_server_control_set_service_type_words");
+
+    // suspect-show: the third u32 of the answer is the command (2), so a done answer with a list is not a failure.
+    g_transport.Reset();
+    g_transport.Feed(Answer(0xb203, {0x01, 0x14, 0x80, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+                                    0x00, 0x0a, 0x00, 0x00, 0x00}));
+    check::is_true(RunVerb({"server-control", "suspect-show", "3"}, text) == 0, "suspect_show exit 0");
+    check::is_true(text.find("jid 10") != std::string::npos, "suspect_show lists the jid");
+    g_transport.Reset();
+    g_transport.Feed(Answer(0xb203, {0x01, 0x14, 0x80, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}));
+    check::is_true(RunVerb({"server-control", "suspect-show", "3"}, text) == 1, "suspect_failed exit 1");
+    done("test_smc_server_control_suspect_answer_result_is_the_first_u32");
+
+    // refresh-article: [u16 node][u8 result]. The old reading used the low byte of the node id as the result.
+    g_transport.Reset();
+    g_transport.Feed(Answer(0xb202, {0x01, 0x00, 0x02}));
+    check::is_true(RunVerb({"server-control", "refresh-article", "--yes"}, text) == 1, "refresh_article_failed exit 1");
+    g_transport.Reset();
+    g_transport.Feed(Answer(0xb202, {0x04, 0x00, 0x01}));
+    check::is_true(RunVerb({"server-control", "refresh-article", "--yes"}, text) == 0, "refresh_article_ok exit 0");
+    done("test_smc_server_control_refresh_article_reads_the_result_byte");
 }
 
 }  // namespace
@@ -119,7 +348,7 @@ int run_smc_server_control_tests() {
             {0x2005, &sc::ParseTopologyPush},     {0xB005, &sc::ParseFacultyAnswer},
             {0xB006, &sc::ParseLaunchAnswer},     {0xB007, &sc::ParseShutdownAnswer},
             {0xB009, &sc::ParsePerfAnswer},       {0xB011, &sc::ParseServiceTypeAnswer},
-            {0xB202, &sc::ParseArticleAnswer},    {0xB308, &sc::ParseForcedShutdownAnswer},
+            {0xB308, &sc::ParseForcedShutdownAnswer},
         };
         for (const Case &c : cases) {
             sc::RawAnswer a;
@@ -217,14 +446,15 @@ int run_smc_server_control_tests() {
     }
     done("test_smc_server_control_parse_franchise_answer");
 
-    // 0x8014 / : u32, u16, u32, u32 then count x u32 (the list is skipped when the third u32 is 2).
+    // 0x8014 ServerControl.dll FUN_100124d0: [u32 result][u16 shard][u32 command][u32 count] then count x u32; the
+    // list is skipped when the FIRST u32 is 2. The third u32 is the command echo (2 = show), not a result.
     {
         sc::SuspectUserAnswer a;
         std::string why;
         const std::vector<uint8_t> ok = {0x07, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00,
                                          0x02, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x0B, 0x00, 0x00, 0x00};
         CHECK(sc::ParseSuspectUserAnswer(Pkt(0x8014, ok), a, why));
-        CHECK(a.first == 7 && a.shard_id == 3 && a.status == 1 && a.count == 2 && !a.failed());
+        CHECK(a.result == 7 && a.shard_id == 3 && a.command == 1 && a.count == 2 && !a.failed());
         CHECK(a.jids == (std::vector<uint32_t>{10, 11}));
         auto longer = ok;
         longer.push_back(0xff);
@@ -232,9 +462,13 @@ int run_smc_server_control_tests() {
         // a zero count needs no list
         CHECK(sc::ParseSuspectUserAnswer(
             Pkt(0x8014, {0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}), a, why) && a.count == 0 && a.jids.empty());
-        // failure (status 2): the list is never walked, so the claimed count needs no bytes
+        // failure (result 2): the list is never walked, so the claimed count needs no bytes
         CHECK(sc::ParseSuspectUserAnswer(
-            Pkt(0x8014, {0, 0, 0, 0, 3, 0, 2, 0, 0, 0, 9, 0, 0, 0}), a, why) && a.failed() && a.jids.empty());
+            Pkt(0x8014, {2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 9, 0, 0, 0}), a, why) && a.failed() && a.jids.empty());
+        // a "show" answer (command 2) that succeeded keeps its list
+        CHECK(sc::ParseSuspectUserAnswer(
+            Pkt(0x8014, {1, 0, 0, 0, 3, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0x0A, 0, 0, 0}), a, why) && !a.failed() &&
+            a.command == 2 && a.jids == (std::vector<uint32_t>{10}));
         // truncation of the four head fields fails; a short list keeps the whole u32s and is marked truncated
         for (size_t n = 0; n < 14; ++n) {
             CHECK(!sc::ParseSuspectUserAnswer(Pkt(0x8014, std::vector<uint8_t>(ok.begin(), ok.begin() + n)), a, why));
@@ -247,6 +481,24 @@ int run_smc_server_control_tests() {
         CHECK(!sc::ParseSuspectUserAnswer(Pkt(0xB014, ok), a, why));
     }
     done("test_smc_server_control_parse_suspect_user_answer");
+
+    // 0xB202 ServerControl.dll 0x10011e30: [u16 node id][u8 result]. The live answer {04 00 01} is node 4, refreshed.
+    {
+        sc::ArticleAnswer a;
+        std::string why;
+        CHECK(sc::ParseArticleAnswer(Pkt(0xB202, {0x04, 0x00, 0x01}), a, why) && a.node_id == 4 && a.result == 1 && a.ok());
+        CHECK(sc::ParseArticleAnswer(Pkt(0xB202, {0x01, 0x00, 0x02}), a, why) && a.node_id == 1 && !a.ok());
+        CHECK(!sc::ParseArticleAnswer(Pkt(0xB202, {0x04, 0x00}), a, why));
+        CHECK(!sc::ParseArticleAnswer(Pkt(0xB203, {0x04, 0x00, 0x01}), a, why));
+    }
+    done("test_smc_server_control_parse_article_answer");
+
+    // 0x7011: 0 operating, 1 examine, 2 hidden (the literals of the console's menu, ServerControl.dll menu ids 0x10-0x12).
+    CHECK(sc::kTypeOperating == 0 && sc::kTypeExamine == 1 && sc::kTypeHidden == 2);
+    CHECK(Bytes(sc::BuildServiceTypeChange(7, sc::kTypeHidden), 0x7011, {0x07, 0x00, 0x02}));
+    done("test_smc_server_control_service_type_values");
+
+    run_server_control_verb_tests(done);
 
     return 0;
 }

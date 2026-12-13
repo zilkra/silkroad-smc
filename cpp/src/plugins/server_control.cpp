@@ -239,7 +239,7 @@ silkroad::net::Packet BuildShardMaxUser(uint16_t shard_id, uint16_t max_user) {
     std::vector<uint8_t> b;
     PutU16(b, shard_id);
     PutU8(b, kShardModeMaxUser);
-    PutU16(b, max_user);   // Unconfirmed: width of the third append is not visible; u16 per
+    PutU16(b, max_user);   // the third append is 2 bytes wide (ServerControl.dll 0x10006fd9)
     return MakeRequest(kOpShardData, std::move(b));
 }
 
@@ -281,8 +281,17 @@ bool ParsePerfAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::stri
 bool ParseServiceTypeAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why) {
     return ParseRaw(pkt, kOpServiceTypeAnswer, out, why);
 }
-bool ParseArticleAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why) {
-    return ParseRaw(pkt, kOpArticleAnswer, out, why);
+// ServerControl.dll 0x10011e30: u16 node id, then u8 result.
+bool ParseArticleAnswer(const silkroad::net::Packet &pkt, ArticleAnswer &out, std::string &why) {
+    if (!ExpectOpcode(pkt, kOpArticleAnswer, why)) return false;
+    Reader r(pkt.body);
+    ArticleAnswer a;
+    if (!r.U16(a.node_id) || !r.U8(a.result)) {
+        why = "truncated: 0xB202 needs u16,u8";
+        return false;
+    }
+    out = a;
+    return true;
 }
 bool ParseForcedShutdownAnswer(const silkroad::net::Packet &pkt, RawAnswer &out, std::string &why) {
     return ParseRaw(pkt, kOpForcedShutdownAnswer, out, why);
@@ -381,7 +390,7 @@ bool ParseSuspectUserAnswer(const silkroad::net::Packet &pkt, SuspectUserAnswer 
     if (!ExpectOpcode(pkt, kOpSuspectUserAnswer, why)) return false;
     Reader r(pkt.body);
     SuspectUserAnswer a;
-    if (!r.U32(a.first) || !r.U16(a.shard_id) || !r.U32(a.status) || !r.U32(a.count)) {
+    if (!r.U32(a.result) || !r.U16(a.shard_id) || !r.U32(a.command) || !r.U32(a.count)) {
         why = "truncated: 0x8014 needs u32,u16,u32,u32";
         return false;
     }

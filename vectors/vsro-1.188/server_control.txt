@@ -22,11 +22,14 @@
 #                           A command other than 2 writes the count and the list; a list over
 #                           1020 entries is refused, not cut.
 # kind = raw_answer       direction = s2c, message (topology_push | faculty | launch | shutdown |
-#                         perf | service_type | article | forced_shutdown), opcode_u16, body,
+#                         perf | service_type | forced_shutdown), opcode_u16, body,
 #                         result (ok | refused). The body is kept verbatim and any length is
 #                         accepted; only the opcode is checked.
-# kind = service_answer   direction = s2c, opcode_u16, body, result, first_u8, second_u8,
-#                         third_u8, node_u16. [u8][u8][u8][u16]; trailing bytes are ignored.
+# kind = article_answer   direction = s2c, opcode_u16, body, result, and for ok: node_u16, result_u8
+#                         (1 = refreshed). [u16 node id][u8 result]; trailing bytes are ignored.
+# kind = service_answer   direction = s2c, opcode_u16, body, result, first_u8 (result, 1 = success),
+#                         second_u8 (reason, failure only), third_u8 (operation, 1 start / 2 stop),
+#                         node_u16. [u8][u8][u8][u16]; trailing bytes are ignored.
 # kind = shard_data       direction = s2c, opcode_u16, body, result, and for ok: result_u8,
 #                         shard_u16, mode_u8, has_value (0 | 1), name (bytes, mode 0),
 #                         max_user_u16 (mode != 0), failed (1 when result_u8 is 02). A missing
@@ -38,9 +41,10 @@
 #                         [u16 shard][u8 type][u8 more].
 # kind = franchise        direction = s2c, opcode_u16, body, result, and for ok: result_u8,
 #                         count_u32 (read only when result_u8 is 01), ok (1 when result_u8 is 01).
-# kind = suspect_user     direction = s2c, opcode_u16, body, result, and for ok: first_u32,
-#                         shard_u16, status_u32, count_u32, jids (u32 list), truncated (1 when
-#                         fewer jids than count were present), failed (1 when status_u32 is 02).
+# kind = suspect_user     direction = s2c, opcode_u16, body, result, and for ok: result_u32 (1 done,
+#                         2 failed), shard_u16, command_u32 (the request's command echoed: 0
+#                         register, 1 unregister, 2 show), count_u32, jids (u32 list), truncated (1
+#                         when fewer jids than count were present), failed (1 when result_u32 is 02).
 #
 # Byte sources: the normal request bodies are the golden bodies of
 # cpp/tests/test_smc_server_control.cpp (written there from the retail export, never from the
@@ -230,7 +234,9 @@ body = 070000
 result = ok
 end
 
-case req_service_type_hidden
+# The service type bytes are the literals the console's menu sends (ServerControl.dll, menu ids 0x10, 0x11, 0x12):
+# 0 operating, 1 examine, 2 hidden.
+case req_service_type_examine
 kind = request
 direction = c2s
 message = service_type
@@ -241,7 +247,7 @@ body = 070001
 result = ok
 end
 
-case req_service_type_examine
+case req_service_type_hidden
 kind = request
 direction = c2s
 message = service_type
@@ -462,21 +468,67 @@ body = 01
 result = refused
 end
 
-case raw_article
-kind = raw_answer
+# [u16 node id][u8 result]: node 4, result 1 (ServerControl.dll 0x10011e30). The old reading took the low byte of the
+# node id for the result.
+case article_ok
+kind = article_answer
 direction = s2c
-message = article
 opcode_u16 = b202
-body = 010203
+body = 040001
 result = ok
+node_u16 = 0004
+result_u8 = 01
 end
 
-case raw_article_wrong_opcode
-kind = raw_answer
+case article_failed
+kind = article_answer
 direction = s2c
-message = article
+opcode_u16 = b202
+body = 010002
+result = ok
+node_u16 = 0001
+result_u8 = 02
+end
+
+case article_trailing
+kind = article_answer
+direction = s2c
+opcode_u16 = b202
+body = 040001ff
+result = ok
+node_u16 = 0004
+result_u8 = 01
+end
+
+case article_truncated_0
+kind = article_answer
+direction = s2c
+opcode_u16 = b202
+body = -
+result = refused
+end
+
+case article_truncated_1
+kind = article_answer
+direction = s2c
+opcode_u16 = b202
+body = 04
+result = refused
+end
+
+case article_truncated_2
+kind = article_answer
+direction = s2c
+opcode_u16 = b202
+body = 0400
+result = refused
+end
+
+case article_wrong_opcode
+kind = article_answer
+direction = s2c
 opcode_u16 = 1234
-body = 01
+body = 040001
 result = refused
 end
 
@@ -1071,9 +1123,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 07000000030001000000020000000a0000000b000000
 result = ok
-first_u32 = 00000007
+result_u32 = 00000007
 shard_u16 = 0003
-status_u32 = 00000001
+command_u32 = 00000001
 count_u32 = 00000002
 jids = 0000000a,0000000b
 truncated = 0
@@ -1086,9 +1138,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 07000000030001000000020000000a0000000b000000ff
 result = ok
-first_u32 = 00000007
+result_u32 = 00000007
 shard_u16 = 0003
-status_u32 = 00000001
+command_u32 = 00000001
 count_u32 = 00000002
 jids = 0000000a,0000000b
 truncated = 0
@@ -1101,28 +1153,46 @@ direction = s2c
 opcode_u16 = 8014
 body = 00000000030000000000000000000000
 result = ok
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0003
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
 failed = 0
 end
 
+# result 2 (first u32) is the failure; the list is not read. Layout [u32 result][u16 shard][u32 command][u32 count]
+# derived by hand from the retail reader (ServerControl.dll FUN_100124d0, which compares the first u32 with 2).
 case suspect_failure
 kind = suspect_user
 direction = s2c
 opcode_u16 = 8014
-body = 0000000003000200000009000000
+body = 0200000003000000000009000000
 result = ok
-first_u32 = 00000000
+result_u32 = 00000002
 shard_u16 = 0003
-status_u32 = 00000002
+command_u32 = 00000000
 count_u32 = 00000009
 jids = -
 truncated = 0
 failed = 1
+end
+
+# A "show" answer: the third u32 is the command echo (2), not the result. The old reading took it for a failure.
+case suspect_show_done
+kind = suspect_user
+direction = s2c
+opcode_u16 = 8014
+body = 01000000030002000000020000000a0000000b000000
+result = ok
+result_u32 = 00000001
+shard_u16 = 0003
+command_u32 = 00000002
+count_u32 = 00000002
+jids = 0000000a,0000000b
+truncated = 0
+failed = 0
 end
 
 case suspect_truncated_0
@@ -1131,9 +1201,9 @@ direction = s2c
 opcode_u16 = 8014
 body = -
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1146,9 +1216,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 07
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1161,9 +1231,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 0700
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1176,9 +1246,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 070000
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1191,9 +1261,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 07000000
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1206,9 +1276,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 0700000003
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1221,9 +1291,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 070000000300
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1236,9 +1306,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 07000000030001
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1251,9 +1321,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 0700000003000100
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1266,9 +1336,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 070000000300010000
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1281,9 +1351,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 07000000030001000000
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1296,9 +1366,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 0700000003000100000002
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1311,9 +1381,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 070000000300010000000200
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1326,9 +1396,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 07000000030001000000020000
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0
@@ -1341,9 +1411,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 07000000030001000000020000000a0000000b00
 result = ok
-first_u32 = 00000007
+result_u32 = 00000007
 shard_u16 = 0003
-status_u32 = 00000001
+command_u32 = 00000001
 count_u32 = 00000002
 jids = 0000000a
 truncated = 1
@@ -1356,9 +1426,9 @@ direction = s2c
 opcode_u16 = 8014
 body = 00000000030000000000ffffffff
 result = ok
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0003
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = ffffffff
 jids = -
 truncated = 1
@@ -1371,9 +1441,9 @@ direction = s2c
 opcode_u16 = b014
 body = 07000000030001000000020000000a0000000b000000
 result = refused
-first_u32 = 00000000
+result_u32 = 00000000
 shard_u16 = 0000
-status_u32 = 00000000
+command_u32 = 00000000
 count_u32 = 00000000
 jids = -
 truncated = 0

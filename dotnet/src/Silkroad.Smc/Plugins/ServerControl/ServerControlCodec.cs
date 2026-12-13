@@ -114,15 +114,16 @@ namespace Silkroad.Smc.Plugins.ServerControl
         /// <summary>The 0x7011 service type that means operating.</summary>
         public const byte TypeOperating = 0;
 
-        /// <summary>The 0x7011 service type that means hidden.</summary>
-        public const byte TypeHidden = 1;
+        /// <summary>The 0x7011 service type that means examine (maintenance). ServerControl.dll sends the literal 1 for it.</summary>
+        public const byte TypeExamine = 1;
 
-        /// <summary>The 0x7011 service type that means examine.</summary>
-        public const byte TypeExamine = 2;
+        /// <summary>The 0x7011 service type that means hidden. ServerControl.dll sends the literal 2 for it.</summary>
+        public const byte TypeHidden = 2;
 
         /// <summary>
-        /// The 0x4014 command that registers users. It is inferred from the answer text and the menu ids; only the
-        /// "show" value is a literal of the console's request builder, so it is not confirmed against a server.
+        /// The 0x4014 command that registers users. The console's answer handler names 0, 1 and 2 "Register",
+        /// "Unregister" and "Show Registered" (ServerControl.dll FUN_100124d0), and the ShardManager runs its register
+        /// branch for 0 and 1.
         /// </summary>
         public const uint SuspectRegister = 0;
 
@@ -263,18 +264,41 @@ namespace Silkroad.Smc.Plugins.ServerControl
         public static bool TryParseServiceTypeAnswer(Packet packet, [NotNullWhen(true)] out RawAnswer? result, [NotNullWhen(false)] out string? error) =>
             TryParseRaw(packet, OpServiceTypeAnswer, out result, out error);
 
-        /// <summary>Reads the article refresh answer; the body is kept verbatim and any length is accepted.</summary>
-        public static bool TryParseArticleAnswer(Packet packet, [NotNullWhen(true)] out RawAnswer? result, [NotNullWhen(false)] out string? error) =>
-            TryParseRaw(packet, OpArticleAnswer, out result, out error);
+        /// <summary>
+        /// Reads the article refresh answer 0xB202: <c>[u16 node id][u8 result]</c> (ServerControl.dll 0x10011e30).
+        /// Result 1 is "article refreshed"; anything else is a failure. Trailing bytes are ignored.
+        /// </summary>
+        public static bool TryParseArticleAnswer(Packet packet, [NotNullWhen(true)] out ArticleAnswer? result, [NotNullWhen(false)] out string? error)
+        {
+            if (packet == null)
+            {
+                throw new ArgumentNullException(nameof(packet));
+            }
+            result = null;
+            if (packet.Opcode != OpArticleAnswer)
+            {
+                error = "wrong opcode";
+                return false;
+            }
+            BodyReader reader = new BodyReader(packet.Body);
+            if (!reader.TryU16(out ushort nodeId) || !reader.TryU8(out byte status))
+            {
+                error = "truncated: 0xB202 needs u16,u8";
+                return false;
+            }
+            result = new ArticleAnswer(nodeId, status);
+            error = null;
+            return true;
+        }
 
         /// <summary>Reads the forced shutdown answer; the body is kept verbatim and any length is accepted.</summary>
         public static bool TryParseForcedShutdownAnswer(Packet packet, [NotNullWhen(true)] out RawAnswer? result, [NotNullWhen(false)] out string? error) =>
             TryParseRaw(packet, OpForcedShutdownAnswer, out result, out error);
 
         /// <summary>
-        /// Reads the 0xB008 service answer: <c>[u8 a][u8 b][u8 c][u16 node id]</c>. Trailing bytes are ignored. Which
-        /// byte is the success flag is not confirmed against a server; the server's own builder writes 1 first on
-        /// success, so <see cref="ServiceAnswer.First"/> is documented as the result.
+        /// Reads the 0xB008 service answer: <c>[u8 result][u8 reason][u8 operation][u16 node id]</c>. Trailing bytes are
+        /// ignored. The first byte is the result (1 = success); on a failure the second indexes the console's reason
+        /// table; the third is the operation (1 start, 2 stop) (ServerControl.dll FUN_10011a80).
         /// </summary>
         public static bool TryParseServiceAnswer(Packet packet, [NotNullWhen(true)] out ServiceAnswer? result, [NotNullWhen(false)] out string? error)
         {
@@ -435,10 +459,11 @@ namespace Silkroad.Smc.Plugins.ServerControl
         }
 
         /// <summary>
-        /// Reads the 0x8014 suspect-user answer: <c>[u32 a][u16 shard id][u32 status][u32 count]</c> and, unless the
-        /// status is 2, <c>count</c> u32 jids. A short list keeps the whole jids that fit and is marked
-        /// <see cref="SuspectUserAnswer.Truncated"/> instead of failing. Trailing bytes are ignored. The roles of the
-        /// first value and of the count are not confirmed against a server.
+        /// Reads the 0x8014 suspect-user answer: <c>[u32 result][u16 shard id][u32 command][u32 count]</c> and, unless the
+        /// result is 2 (failed; 1 is done), <c>count</c> u32 jids. The command is the echo of the request (0 register,
+        /// 1 unregister, 2 show). A short list keeps the whole jids that fit and is marked
+        /// <see cref="SuspectUserAnswer.Truncated"/> instead of failing. Trailing bytes are ignored
+        /// (ServerControl.dll FUN_100124d0).
         /// </summary>
         public static bool TryParseSuspectUserAnswer(Packet packet, [NotNullWhen(true)] out SuspectUserAnswer? result, [NotNullWhen(false)] out string? error)
         {
@@ -453,7 +478,7 @@ namespace Silkroad.Smc.Plugins.ServerControl
                 return false;
             }
             BodyReader reader = new BodyReader(packet.Body);
-            if (!reader.TryU32(out uint first) || !reader.TryU16(out ushort shardId) || !reader.TryU32(out uint status) ||
+            if (!reader.TryU32(out uint first) || !reader.TryU16(out ushort shardId) || !reader.TryU32(out uint command) ||
                 !reader.TryU32(out uint count))
             {
                 error = "truncated: 0x8014 needs u32,u16,u32,u32";
@@ -461,7 +486,7 @@ namespace Silkroad.Smc.Plugins.ServerControl
             }
             List<uint> jids = new List<uint>();
             bool truncated = false;
-            if (status != ResultFailure)
+            if (first != ResultFailure)
             {
                 for (uint i = 0; i < count; i++)
                 {
@@ -473,7 +498,7 @@ namespace Silkroad.Smc.Plugins.ServerControl
                     jids.Add(jid);
                 }
             }
-            result = new SuspectUserAnswer(first, shardId, status, count, jids, truncated);
+            result = new SuspectUserAnswer(first, shardId, command, count, jids, truncated);
             error = null;
             return true;
         }

@@ -446,11 +446,18 @@ void ServerControlCase(const Case &c) {
         else if (m == "shutdown") ok = sc::ParseShutdownAnswer(Pkt(v), a, why);
         else if (m == "perf") ok = sc::ParsePerfAnswer(Pkt(v), a, why);
         else if (m == "service_type") ok = sc::ParseServiceTypeAnswer(Pkt(v), a, why);
-        else if (m == "article") ok = sc::ParseArticleAnswer(Pkt(v), a, why);
         else if (m == "forced_shutdown") ok = sc::ParseForcedShutdownAnswer(Pkt(v), a, why);
         else { Fail(v.Where(), "unknown message '" + m + "'"); return; }
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
         if (ok && v.Raw("result") == "ok") v.SameBytes("body", a.body, v.Hex("body"));
+    } else if (kind == "article_answer") {
+        sc::ArticleAnswer a;
+        const bool ok = sc::ParseArticleAnswer(Pkt(v), a, why);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.SameNum("node_u16", a.node_id, v.Num("node_u16"));
+            v.SameNum("result_u8", a.result, v.Num("result_u8"));
+        }
     } else if (kind == "service_answer") {
         sc::ServiceAnswer a;
         const bool ok = sc::ParseServiceAnswer(Pkt(v), a, why);
@@ -502,9 +509,9 @@ void ServerControlCase(const Case &c) {
         const bool ok = sc::ParseSuspectUserAnswer(Pkt(v), a, why);
         v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
         if (ok && v.Raw("result") == "ok") {
-            v.SameNum("first_u32", a.first, v.Num("first_u32"));
+            v.SameNum("result_u32", a.result, v.Num("result_u32"));
             v.SameNum("shard_u16", a.shard_id, v.Num("shard_u16"));
-            v.SameNum("status_u32", a.status, v.Num("status_u32"));
+            v.SameNum("command_u32", a.command, v.Num("command_u32"));
             v.SameNum("count_u32", a.count, v.Num("count_u32"));
             std::vector<std::string> jids;
             for (uint32_t jid : a.jids) jids.push_back(Hex8(jid));
