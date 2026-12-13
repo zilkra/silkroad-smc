@@ -183,8 +183,8 @@ void test_notice_parse_list_trailing_bytes_accepted() {
     check::is_true(silkroad::smc::notice::ParseNoticeList(Pkt(0xb206, failed), r, why), "notice parse list result 2 trailing");
 }
 
-// The write answers are unconfirmed (bare labels): any body is accepted, body[0] is
-// reported when present, and edit/delete accept either 0xb208 or 0xb209.
+// The write answers are one byte, 1 = success: body[0] is reported when present, an empty body has no result, and
+// edit/delete accept either 0xb208 or 0xb209.
 void test_notice_parse_write_results() {
     silkroad::smc::notice::NoticeWriteResult r;
     std::string why;
@@ -229,6 +229,52 @@ void test_notice_list_reports_a_dead_link() {
     check::is_true(out.str().find("the session is closed") != std::string::npos, "notice list dead link message");
 }
 
+// A write the server answered with anything but 1 failed: the verb must say so and exit 1 (it used to exit 0).
+void test_notice_write_failure_exits_1() {
+    silkroad::smc::notice::RegisterNoticeVerbs();
+    struct Scripted : silkroad::net::ByteTransport {
+        std::vector<uint8_t> rx;
+        size_t at = 0;
+        bool SendAll(const uint8_t *, int) override { return true; }
+        bool RecvAll(uint8_t *d, int n) override {
+            if (rx.size() - at < static_cast<size_t>(n)) return false;
+            for (int i = 0; i < n; ++i) d[i] = rx[at++];
+            return true;
+        }
+        bool WaitReadable(int) override { return at < rx.size(); }
+        void Close() override {}
+    };
+    static Scripted t;
+    silkroad::smc::SetSessionOpener([](const std::string &, unsigned, const std::string &, const std::string &,
+                             std::ostream &, const std::function<int(silkroad::smc::Link &)> &body) {
+        silkroad::smc::Link::Options options;
+        options.security_handshake = false;
+        silkroad::smc::Link link(t, options);
+        return body(link);
+    });
+    SetEnv("SMC_TEST_PASS", "pw");
+    auto run = [&](const std::vector<std::string> &rest, uint16_t op, uint8_t result, std::string &text) {
+        t.rx.clear();
+        t.at = 0;
+        const std::vector<uint8_t> frame = Pkt(op, {result}).Frame(nullptr, false);
+        t.rx.insert(t.rx.end(), frame.begin(), frame.end());
+        std::vector<std::string> words = {"smc", "--gm", "127.0.0.1:1", "--user", "op", "--pass-env", "SMC_TEST_PASS"};
+        words.insert(words.end(), rest.begin(), rest.end());
+        std::vector<char *> argv;
+        for (auto &w : words) argv.push_back(w.data());
+        std::ostringstream out;
+        const int rc = silkroad::smc::RunCli(static_cast<int>(argv.size()), argv.data(), out);
+        text = out.str();
+        return rc;
+    };
+    std::string text;
+    check::eq_u(static_cast<unsigned>(run({"notice", "add", "0", "s", "t", "--yes"}, 0xb207, 2, text)), 1, "notice add failed exit");
+    check::is_true(text.find("failed") != std::string::npos, "notice add failed text");
+    check::eq_u(static_cast<unsigned>(run({"notice", "delete", "7", "--yes"}, 0xb208, 0, text)), 1, "notice delete failed exit");
+    check::eq_u(static_cast<unsigned>(run({"notice", "edit", "7", "s", "t", "--yes"}, 0xb209, 1, text)), 0, "notice edit ok exit");
+    silkroad::smc::SetSessionOpener(nullptr);
+}
+
 void test_notice_parse_write_results_reject_wrong_opcodes() {
     silkroad::smc::notice::NoticeWriteResult r;
     std::string why;
@@ -258,5 +304,6 @@ int run_smc_notice_tests() {
     test_notice_parse_write_results(); done("test_notice_parse_write_results");
     test_notice_parse_write_results_reject_wrong_opcodes(); done("test_notice_parse_write_results_reject_wrong_opcodes");
     test_notice_list_reports_a_dead_link(); done("test_notice_list_reports_a_dead_link");
+    test_notice_write_failure_exits_1(); done("test_notice_write_failure_exits_1");
     return 0;
 }

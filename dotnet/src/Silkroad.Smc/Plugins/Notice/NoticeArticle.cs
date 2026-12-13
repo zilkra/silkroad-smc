@@ -15,7 +15,7 @@ namespace Silkroad.Smc.Plugins.Notice
         /// <summary>The article id.</summary>
         public uint Id { get; }
 
-        /// <summary>Unconfirmed: a byte the console reads but never uses.</summary>
+        /// <summary>The content id: the byte after the id, the second column of the notice table.</summary>
         public byte Flag { get; }
 
         /// <summary>The subject, raw bytes.</summary>

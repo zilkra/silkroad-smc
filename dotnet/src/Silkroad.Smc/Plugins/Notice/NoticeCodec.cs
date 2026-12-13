@@ -32,12 +32,12 @@ namespace Silkroad.Smc.Plugins.Notice
         public const ushort OpAddResult = 0xb207;
 
         /// <summary>
-        /// The delete-article answer. Unconfirmed: request 0x7208 delete and 0x7209 edit, so by the 7xxx to bxxx
-        /// rule the answers are 0xb208 and 0xb209; the handlers are bare labels. Both write parsers accept either.
+        /// The delete-article answer (request 0x7208). The edit request 0x7209 is answered with 0xb209. Both write
+        /// parsers accept either.
         /// </summary>
         public const ushort OpDeleteAnswer = 0xb208;
 
-        /// <summary>The edit-article answer; see <see cref="OpDeleteAnswer"/> for the unconfirmed note.</summary>
+        /// <summary>The edit-article answer; see <see cref="OpDeleteAnswer"/>.</summary>
         public const ushort OpEditAnswer = 0xb209;
 
         /// <summary>The add-article request: <c>[u8 content id][u16 len]subject[u16 len]text</c>. The content id is one byte.</summary>

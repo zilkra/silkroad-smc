@@ -26,8 +26,7 @@ namespace Silkroad.Smc.Plugins.SrNotice
         /// (for example code page 1254 for Turkish players); without it an <see cref="ArgumentException"/> is thrown.
         /// The caller wraps the packet in the shard relay envelope; the notice limit belongs to the console, not to
         /// the codec, so it is not enforced here.
-        /// Unconfirmed: whether the export sends the text raw or after a transformation is unproven; raw text is the
-        /// best-supported reading.
+        /// The text is the raw edit-box bytes (SR_Notice.dll FUN_10001230).
         /// </summary>
         public static Packet BuildSendNotice(string text, Encoding? encoding = null)
         {
