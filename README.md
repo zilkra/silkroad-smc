@@ -48,13 +48,16 @@ Commands that change the server need `--yes`. Add `--json` for output that a scr
 
 ## Features
 
-✅ accepted by a retail 1.188 test server · 🧪 implemented and tested here, but **not confirmed by a retail server yet**
+✅ accepted by a retail 1.188 test server · 🔧 accepted by a retail server, then corrected in v0.7.1, **not re-run yet** · 🧪 implemented and
+tested here, but **not confirmed by a retail server yet**
 
 **Server**
 - ✅ Players online, in total and per shard
 - ✅ Status of every server process and machine performance
-- ✅ Rename a shard, set its maximum players, set it to operating, hidden or examine
-- ✅ Reload the launcher notices and the franchise IP list
+- ✅ Rename a shard, set its maximum players, set it to operating
+- 🔧 Set a shard to hidden or examine (the two values were swapped before v0.7.1)
+- ✅ Reload the franchise IP list
+- 🔧 Reload the launcher notices
 - 🧪 List the server processes with their ids, ports and states
 - 🧪 Launch, shut down or kill a server process, start or stop its service, with the retail console's safety checks
 - 🧪 List the version of every module (uploading a patch is not supported yet)
@@ -64,21 +67,24 @@ Commands that change the server need `--yes`. Add `--json` for output that a scr
 - ✅ Send a notice into the game
 
 **Players and accounts**
-- ✅ List and search the logged-in users
-- ✅ Search accounts, and register, update or lift a punishment such as a ban
-- ✅ Look up a character and its details, or search by nickname
+- 🔧 List and search the logged-in users (the row fields were misnamed before v0.7.1)
+- ✅ Register, update or lift a punishment such as a ban
+- 🔧 Search accounts (🧪 list the blocked and the expired users)
+- ✅ Look up a character by name or nickname
+- 🔧 Character details
 - 🧪 Kick a logged-in user
 - 🧪 Delete or rename a character, change a guild nickname, find items (stat and item edits are in the library only)
-- 🧪 Register suspected users (listing them is ✅)
+- 🧪 Register suspected users (listing them is 🔧)
 
 **Logs and reports**
 - ✅ Game log, server event log, siege log and SMC action log
-- ✅ History of the player counts
-- ✅ 9 reports, for example level distribution and gold rankings (🧪 4 more)
+- 🔧 History of the player counts (shard and period were swapped before v0.7.1)
+- ✅ 3 reports (gold amount, character types, job rewards)
+- 🔧 6 reports, for example level distribution and gold rankings (🧪 4 more)
 - 🧪 Cash log and item history
 
 **Game masters and SMC accounts**
-- ✅ Receive calls from players
+- 🔧 Receive calls from players
 - 🧪 Answer, search and process the calls
 - 🧪 Manage SMC accounts and their permissions
 - 🧪 Read the event schedule of a shard and its log, delete a schedule

@@ -85,7 +85,7 @@ with no answer there is not proof that the layout is wrong; it is not proof that
 | ServerControl | rename a shard | `0x7010`, `0xB010` | `server-control rename-shard` (write) | accepted by retail server (2026-12-11) |
 | ServerControl | set a shard's maximum users | `0x7010`, `0xB010` | `server-control set-max-user` (write) | accepted by retail server (2026-12-11) |
 | ServerControl | set a shard's service type | `0x7011`, `0xB011` | `server-control set-service-type` (write) | accepted by retail server (2026-12-11); hidden and examine were swapped, corrected in v0.7.1, not re-run live |
-| ServerControl | refresh the article cache | `0x7202`, `0xB202` | `server-control refresh-article` (write) | accepted by retail server (2026-12-11) |
+| ServerControl | refresh the article cache | `0x7202`, `0xB202` | `server-control refresh-article` (write) | accepted by retail server (2026-12-11); the result was read from the wrong byte, corrected in v0.7.1, not re-run live |
 | ServerControl | refresh the franchise IP data | `0x7205`, `0xB205` | `server-control refresh-franchise-ip` (write) | accepted by retail server (2026-12-11) |
 | ServerControl | show suspect users of a shard | `0x7203` inner `0x4014`, answer `0x8014` | `server-control suspect-show` | accepted by retail server (2026-12-11); the result was read from the wrong field, corrected in v0.7.1, not re-run live |
 | ServerControl | register or unregister suspect users | `0x7203` inner `0x4014`, answer `0x8014` | `server-control suspect-register`, `suspect-unregister` (write) | unconfirmed |
