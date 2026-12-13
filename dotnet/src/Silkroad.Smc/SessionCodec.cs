@@ -69,6 +69,12 @@ namespace Silkroad.Smc
         /// <summary>The index of the shard list inside the architecture answer.</summary>
         public const int ArchitectureShardList = 5;
 
+        /// <summary>The index of the program list in the architecture.</summary>
+        public const int ArchitectureProgramList = 0;
+
+        /// <summary>The index of the server process list in the architecture.</summary>
+        public const int ArchitectureServerList = 7;
+
         /// <summary>Offset of the u16 online-user count inside a shard record.</summary>
         public const int ShardUsersOffset = 0x22d;
 

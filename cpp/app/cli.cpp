@@ -124,7 +124,7 @@ bool RequestAndWait(Link &link, const silkroad::net::Packet *request, uint16_t o
 
 constexpr int kSessionAnswerMs = 10000;
 
-// `session users`: one 0x7204 poll, the 0xB204 answer. Retail sends this poll on a 1666 ms timer (SMC.exe.c:27458).
+// `session users`: one 0x7204 poll, the 0xB204 answer. Retail sends this poll on a 1666 ms timer (SMC.exe FUN_00423b80).
 int RunSessionUsers(Link &link, const std::vector<std::string> &args, std::ostream &out) {
     const bool json = HasFlag(args, "--json");
     const silkroad::net::Packet req = BuildUserPollRequest();
@@ -178,6 +178,60 @@ int RunSessionArchitecture(Link &link, const std::vector<std::string> &args, std
     return 0;
 }
 
+std::string ServerStateText(uint32_t state) {
+    switch (state) {
+    case kServerOffline: return "offline";
+    case kServerStandby: return "standby";
+    case kServerOperating: return "operating";
+    case kServerClosed: return "closed";
+    default: return "state " + std::to_string(state);
+    }
+}
+
+// `session servers`: the server processes with the ids other verbs ask for. Never prints a raw record: the shard records
+// have fields for the database connection strings.
+int RunSessionServers(Link &link, const std::vector<std::string> &args, std::ostream &out) {
+    const bool json = HasFlag(args, "--json");
+    const silkroad::net::Packet req = BuildArchitectureRequest();
+    silkroad::net::Packet answer;
+    if (!RequestAndWait(link, &req, kOpArchitecture, kSessionAnswerMs, answer)) {
+        return Fail(out, json, nullptr, nullptr, "no 0xB002 answer within 10 s", 1);
+    }
+    Architecture arch;
+    std::string why;
+    if (!ParseArchitecture(answer, arch, why)) return Fail(out, json, nullptr, nullptr, "malformed 0xB002: " + why, 1);
+    const std::vector<ServerProcess> servers = arch.Servers();
+    const std::vector<ShardInfo> shards = arch.Shards();
+    if (json) {
+        out << "{\"plugin\":\"session\",\"verb\":\"servers\",\"ok\":true,\"servers\":[";
+        for (size_t i = 0; i < servers.size(); ++i) {
+            const ServerProcess &s = servers[i];
+            out << (i ? "," : "") << "{\"id\":" << s.id << ",\"program\":" << JsonString(s.program) << ",\"port\":" << s.port
+                << ",\"shard\":" << s.shard_id << ",\"certifier\":" << s.certifier_id << ",\"state\":" << s.state
+                << ",\"stateText\":" << JsonString(ServerStateText(s.state)) << "}";
+        }
+        out << "],\"shards\":[";
+        for (size_t i = 0; i < shards.size(); ++i) {
+            const ShardInfo &s = shards[i];
+            out << (i ? "," : "") << "{\"id\":" << s.id << ",\"name\":" << JsonString(s.name) << ",\"shardManager\":"
+                << s.shard_manager_id << ",\"users\":" << s.users << ",\"maxUsers\":" << s.max_users << "}";
+        }
+        out << "]}\n";
+        return 0;
+    }
+    out << "server processes (the id is the body id or node id of the other commands):\n";
+    for (const ServerProcess &s : servers) {
+        out << "  id " << s.id << ": " << (s.program.empty() ? "unknown program" : SafeText(s.program)) << ", port " << s.port;
+        if (s.shard_id != 0) out << ", shard " << s.shard_id;
+        out << ", " << ServerStateText(s.state) << "\n";
+    }
+    for (const ShardInfo &s : shards) {
+        out << "shard " << s.id << " (" << SafeText(s.name) << "): use body id " << s.shard_manager_id << ", " << s.users << " of "
+            << s.max_users << " users\n";
+    }
+    return 0;
+}
+
 void RegisterBuiltins() {
     static bool done = false;
     if (done) return;
@@ -203,6 +257,12 @@ void RegisterBuiltins() {
     architecture.writes = false;
     architecture.run = RunSessionArchitecture;
     RegisterVerb(std::move(architecture));
+    Verb servers;
+    servers.plugin = "session";
+    servers.name = "servers";
+    servers.writes = false;
+    servers.run = RunSessionServers;
+    RegisterVerb(std::move(servers));
 }
 
 // Exit 2. Plain: the error then the usage banner. --json: the Fail object only.

@@ -16,7 +16,7 @@ namespace Silkroad.Smc.Tests
         public void TheFileHoldsAllItsCases()
         {
             // A parse that finds nothing must not pass.
-            Assert.True(VectorFile.Load(File).Count >= 53);
+            Assert.True(VectorFile.Load(File).Count >= 54);
         }
 
         [Theory]
@@ -73,6 +73,14 @@ namespace Silkroad.Smc.Tests
                         Assert.Equal(c.Raw("counts"), string.Join(",", arch!.Lists.Select(l => l.Count.ToString())));
                         Assert.Equal(c.Raw("shard_ids"), VectorChecks.Join(arch.Shards.Select(s => VectorChecks.Hex4(s.Id))));
                         Assert.Equal(c.Raw("shard_users"), VectorChecks.Join(arch.Shards.Select(s => VectorChecks.Hex4(s.Users))));
+                        if (c.Has("servers"))
+                        {
+                            Assert.Equal(c.Raw("shard_names"), VectorChecks.Join(arch.Shards.Select(s => System.Text.Encoding.ASCII.GetString(s.Name))));
+                            Assert.Equal(c.Raw("shard_max_users"), VectorChecks.Join(arch.Shards.Select(s => VectorChecks.Hex4(s.MaxUsers))));
+                            Assert.Equal(c.Raw("shard_managers"), VectorChecks.Join(arch.Shards.Select(s => VectorChecks.Hex4(s.ShardManagerId))));
+                            Assert.Equal(c.Raw("servers"), VectorChecks.Join(arch.Servers.Select(s => VectorChecks.Hex4(s.Id) + ":" + s.Program + ":" +
+                                VectorChecks.Hex4(s.ShardId) + ":" + VectorChecks.Hex4(s.CertifierId) + ":" + VectorChecks.Hex4(s.Port) + ":" + s.State.ToString("x8"))));
+                        }
                     }
                     else
                     {

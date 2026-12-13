@@ -315,6 +315,22 @@ void SessionCase(const Case &c) {
             v.Same("counts", Join(counts), v.Raw("counts"));
             v.Same("shard_ids", Join(ids), v.Raw("shard_ids"));
             v.Same("shard_users", Join(users), v.Raw("shard_users"));
+            if (v.Has("servers")) {
+                std::vector<std::string> names, max_users, managers, servers;
+                for (const auto &s : arch.Shards()) {
+                    names.push_back(s.name);
+                    max_users.push_back(Hex4(s.max_users));
+                    managers.push_back(Hex4(s.shard_manager_id));
+                }
+                for (const auto &s : arch.Servers()) {
+                    servers.push_back(Hex4(s.id) + ":" + s.program + ":" + Hex4(s.shard_id) + ":" + Hex4(s.certifier_id) + ":" +
+                                      Hex4(s.port) + ":" + Hex8(s.state));
+                }
+                v.Same("shard_names", Join(names), v.Raw("shard_names"));
+                v.Same("shard_max_users", Join(max_users), v.Raw("shard_max_users"));
+                v.Same("shard_managers", Join(managers), v.Raw("shard_managers"));
+                v.Same("servers", Join(servers), v.Raw("servers"));
+            }
         }
     } else if (kind == "user_poll") {
         silkroad::smc::UserPoll poll;
@@ -2018,7 +2034,7 @@ void RunFile(const char *file, size_t min_cases, void (*run)(const Case &)) {
 
 int run_smc_vectors_tests() {
     const int before = check::g_failures;
-    RunFile("session.txt", 53, SessionCase);
+    RunFile("session.txt", 54, SessionCase);
     RunFile("usercontrol.txt", 44, UserControlCase);
     RunFile("cas.txt", 80, CasCase);
     RunFile("module_patch.txt", 79, ModulePatchCase);

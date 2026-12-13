@@ -21,7 +21,7 @@ constexpr uint16_t kOpLoginResult = 0xb001;
 constexpr int kFrameDeadlineMs = 10000;        // a started frame must finish within the 10 s answer window
 
 constexpr uint16_t kLoginVersion = 0x18;       // the u32 after the three strings
-constexpr size_t kMaxCredentialChars = 0x103;  // SMC.exe.c:26013 strcpy_s(..., 0x104, ...)
+constexpr size_t kMaxCredentialChars = 0x103;  // SMC.exe FUN_00421920: strcpy_s(..., 0x104, ...)
 const char *const kConsoleName = "ServiceManager";
 const char *const kManagerName = "GlobalManager";
 
@@ -107,7 +107,7 @@ bool Link::Send(const silkroad::net::Packet &packet) { return SendFrame(packet, 
 
 // `mark_idle`: refresh the keep-alive idle clock. Retail refreshes it only in its send wrapper FUN_00422fc0
 // (plugin traffic) and after a keep-alive; the ident, 0x7001 and 0x7203 go straight to the net engine
-// (SMC.exe.c:26935-26949 vs). docs/console-session.md a3.
+// (SMC.exe FUN_00422fc0). docs/console-session.md a3.
 bool Link::SendFrame(const silkroad::net::Packet &packet, bool mark_idle) {
     std::lock_guard<std::mutex> lock(send_mu_);
     if (!connected_) return false;
@@ -220,7 +220,7 @@ void Link::Route(const silkroad::net::Packet &packet) {
 
 void Link::Deliver(const silkroad::net::Packet &packet) {
     // 0xB203 {u8 result, u16 inner opcode, payload}: the console re-posts a relayed module reply under its
-    // inner opcode (SMC.exe.c:27596-27650); result 02 is the failure {02, u16 body, u16 opcode} and stays 0xB203.
+    // inner opcode (SMC.exe FUN_00423ee0); result 02 is the failure {02, u16 body, u16 opcode} and stays 0xB203.
     if (packet.opcode == kOpShardReply && packet.body.size() >= 3 && packet.body[0] != 0x02) {
         silkroad::net::Packet inner;
         inner.opcode = static_cast<uint16_t>(packet.body[1] | (packet.body[2] << 8));
@@ -280,7 +280,7 @@ bool Link::SendLoginRequest() {
     const silkroad::net::Packet login = BuildLoginRequest(login_user_, login_pass_);
     if (login.opcode == 0) return false;
     if (!SendFrame(login, false)) return false;
-    // Retail sets its connected flag, which gates the keep-alive, right after this send (SMC.exe.c:27428);
+    // Retail sets its connected flag, which gates the keep-alive, right after this send (SMC.exe FUN_00423960);
     // the idle clock starts here.
     last_send_ms_ = clock_();
     keepalive_armed_ = true;
@@ -328,6 +328,52 @@ std::vector<uint16_t> Architecture::ShardIds() const {
         ids.push_back(static_cast<uint16_t>(rec[0] | (rec[1] << 8)));
     }
     return ids;
+}
+
+namespace {
+uint16_t U16At(const std::vector<uint8_t> &rec, size_t pos) { return static_cast<uint16_t>(rec[pos] | (rec[pos + 1] << 8)); }
+
+// A fixed-size text field: up to the first zero byte.
+std::string TextAt(const std::vector<uint8_t> &rec, size_t pos, size_t size) {
+    const auto begin = rec.begin() + pos;
+    return std::string(begin, std::find(begin, begin + size, uint8_t(0)));
+}
+}  // namespace
+
+// Process record (0x28): u16 id, u16 shard at +4, u8 program at +0xa, u16 certifier at +0xc, u16 port at +0xe, u32 state at +0x10.
+std::vector<ServerProcess> Architecture::Servers() const {
+    std::vector<ServerProcess> servers;
+    for (const auto &rec : lists[kArchitectureServerList]) {
+        ServerProcess s;
+        s.id = U16At(rec, 0);
+        s.shard_id = U16At(rec, 4);
+        s.certifier_id = U16At(rec, 0xc);
+        s.port = U16At(rec, 0xe);
+        s.state = static_cast<uint32_t>(U16At(rec, 0x10)) | (static_cast<uint32_t>(U16At(rec, 0x12)) << 16);
+        for (const auto &program : lists[kArchitectureProgramList]) {
+            if (program[0] == rec[0xa]) {
+                s.program = TextAt(program, 1, 64);
+                break;
+            }
+        }
+        servers.push_back(std::move(s));
+    }
+    return servers;
+}
+
+// Shard record (0x22f): u16 id, 32-byte name at +4, u16 max users at +0x224, u16 ShardManager id at +0x226, u16 users at +0x22d.
+std::vector<ShardInfo> Architecture::Shards() const {
+    std::vector<ShardInfo> shards;
+    for (const auto &rec : lists[kArchitectureShardList]) {
+        ShardInfo s;
+        s.id = U16At(rec, 0);
+        s.name = TextAt(rec, 4, 32);
+        s.max_users = U16At(rec, 0x224);
+        s.shard_manager_id = U16At(rec, 0x226);
+        s.users = U16At(rec, kShardUsersOffset);
+        shards.push_back(std::move(s));
+    }
+    return shards;
 }
 
 silkroad::net::Packet BuildArchitectureRequest() {
@@ -445,7 +491,7 @@ LoginError Link::Login(const std::string &user, const std::string &pass, int tim
     logging_in_ = false;
     logged_in_ = (out == LoginError::None);
     // Retail answers a successful 0xB001 with an empty 0x7002 straight to the net engine, so the idle clock is not
-    // refreshed (SMC.exe.c:27496-27517).
+    // refreshed (SMC.exe FUN_00423c80).
     if (logged_in_ && options_.request_architecture) SendFrame(BuildArchitectureRequest(), false);
     return out;
 }

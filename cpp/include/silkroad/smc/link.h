@@ -24,22 +24,53 @@ constexpr uint16_t kOpUserPoll = 0xb204;              // concurrent-user counts
 constexpr uint16_t kOpShardReply = 0xb203;
 
 // 0xB002 body: nine lists in this order, each `{ [u8 01][record] }* [u8 00]`. The record sizes are the literal
-// read lengths of the console's reader (SMC.exe.c:6208-6330) and of the GlobalManager's writer.
+// read lengths of the console's reader (SMC.exe FUN_00405910) and of the GlobalManager's writer.
 constexpr size_t kArchitectureListCount = 9;
 constexpr size_t kArchitectureRecordSize[kArchitectureListCount] = {0x41, 0x41, 0x123, 0x122, 0x06, 0x22f, 0x47, 0x28, 0x11};
 constexpr size_t kArchitectureShardList = 5;          // the 0x22f records are the shards
 constexpr size_t kShardUsersOffset = 0x22d;           // u16 online users inside a shard record
+constexpr size_t kArchitectureProgramList = 0;        // the first 0x41 records: u8 program id, 64-byte name
+constexpr size_t kArchitectureServerList = 7;         // the 0x28 records are the server processes
 
+// The run state of a server process. Retail offers a launch only in state 0 or 8 and calls 4 and 5 "Standby and
+// Operating" (ServerControl.dll); a notice needs 5, "operating" (SR_Notice.dll). Other values have no known name.
+constexpr uint32_t kServerOffline = 0;
+constexpr uint32_t kServerStandby = 4;
+constexpr uint32_t kServerOperating = 5;
+constexpr uint32_t kServerClosed = 8;
+
+// One server process of the cluster. `id` is the body id or node id that the shard relay and the ServerControl
+// requests take.
+struct ServerProcess {
+    uint16_t id = 0;
+    uint16_t shard_id = 0;       // 0 for a process that serves no single shard
+    uint16_t certifier_id = 0;   // the process it certifies against
+    uint16_t port = 0;
+    uint32_t state = 0;
+    std::string program;         // for example "SR_ShardManager"; empty when the program list does not name it
+};
+
+struct ShardInfo {
+    uint16_t id = 0;
+    uint16_t users = 0;
+    uint16_t max_users = 0;
+    uint16_t shard_manager_id = 0;   // the body id for Link::SendToShard (the shard record word at +0x226)
+    std::string name;
+};
+
+// The raw shard records have fields for the database connection strings: never print or log them.
 struct Architecture {
     std::vector<std::vector<uint8_t>> lists[kArchitectureListCount];   // raw records, in wire order
     // Shard id (record +0, u16) of every shard record.
     std::vector<uint16_t> ShardIds() const;
+    std::vector<ServerProcess> Servers() const;
+    std::vector<ShardInfo> Shards() const;
 };
 bool ParseArchitecture(const silkroad::net::Packet &packet, Architecture &out, std::string &why);
 silkroad::net::Packet BuildArchitectureRequest();
 
 // 0xB204 body: [u8 b0][u32 total][u32 second][u32 third][u8 n] then n * ([u16 shard id][u16 users]).
-// CAPTURE_GATED: what b0, second and third count (the GlobalManager resets `second` when the day changes).
+// Unconfirmed: what b0, second and third count (the GlobalManager resets `second` when the day changes).
 struct UserPoll {
     uint8_t b0 = 0;
     uint32_t total = 0;
@@ -77,8 +108,8 @@ class Link {
 public:
     struct Options {
         bool security_handshake = true;   // run 0x5000/0x9000 first (false: a bare frame stream, for tests)
-        int keepalive_idle_ms = 5000;     // 0x2002 after this much send-idle time (SMC.exe.c:27477)
-        bool request_architecture = true; // 0x7002 right after a successful login, as retail does (SMC.exe.c:27510)
+        int keepalive_idle_ms = 5000;     // 0x2002 after this much send-idle time (SMC.exe FUN_00423b80)
+        bool request_architecture = true; // 0x7002 right after a successful login, as retail does (SMC.exe FUN_00423c80)
     };
 
     explicit Link(silkroad::net::ByteTransport &transport);
