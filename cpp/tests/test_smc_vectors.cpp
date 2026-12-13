@@ -1683,7 +1683,6 @@ void SrStatisticsCase(const Case &c) {
         silkroad::smc::sr_statistics::StatisticsQuery q;
         q.kind = static_cast<uint8_t>(v.Num("kind_u8"));
         if (v.Has("distribution_u8")) q.distribution = static_cast<uint8_t>(v.Num("distribution_u8"));
-        if (v.Has("flag_u8")) q.flag = static_cast<uint8_t>(v.Num("flag_u8"));
         if (v.Has("resolution_u8")) q.resolution = static_cast<uint8_t>(v.Num("resolution_u8"));
         if (v.Has("date1")) q.date1 = v.Str("date1");
         if (v.Has("date2")) q.date2 = v.Str("date2");
@@ -1706,6 +1705,23 @@ void SrStatisticsCase(const Case &c) {
                 v.SameBytes((p + "raw").c_str(), r.rows[i].bytes, v.Hex(p + "raw"));
             }
         }
+    } else if (kind == "last_logout_row") {
+        silkroad::smc::sr_statistics::ReportRow row;
+        row.bytes = v.Hex("raw");
+        silkroad::smc::sr_statistics::LastLogoutRecord ll;
+        const bool ok = silkroad::smc::sr_statistics::DecodeLastLogout(row, ll);
+        v.Same("result", ok ? "ok" : "refused", v.Raw("result"));
+        if (ok && v.Raw("result") == "ok") {
+            v.Same("begin_time", ll.begin_time, v.Str("begin_time"));
+            v.Same("end_time", ll.end_time, v.Str("end_time"));
+            v.SameNum("begin_level_u8", ll.begin_level, v.Num("begin_level_u8"));
+            v.SameNum("end_level_u8", ll.end_level, v.Num("end_level_u8"));
+            v.SameNum("logout_count_u32", ll.logout_count, v.Num("logout_count_u32"));
+            v.SameNum("total_count_u32", ll.total_count, v.Num("total_count_u32"));
+        }
+    } else if (kind == "error_text") {
+        v.Same("text", silkroad::smc::sr_statistics::ReportErrorText(static_cast<uint8_t>(v.Num("code_u8"))),
+               v.Str("text"));
     } else if (kind == "record_size") {
         v.SameNum("size_u32", static_cast<unsigned>(silkroad::smc::sr_statistics::RecordSize(
                                       static_cast<uint8_t>(v.Num("record_kind_u8")))),
@@ -2044,7 +2060,7 @@ int run_smc_vectors_tests() {
     RunFile("concurrent_user_log.txt", 21, ConcurrentUserLogCase);
     RunFile("sr_user_punishment.txt", 84, SrUserPunishmentCase);
     RunFile("sr_user_edit.txt", 48, SrUserEditCase);
-    RunFile("sr_statistics.txt", 96, SrStatisticsCase);
+    RunFile("sr_statistics.txt", 111, SrStatisticsCase);
     RunFile("sr_scheduler.txt", 67, SrSchedulerCase);
     RunFile("security.txt", 116, SecurityCase);
     RunFile("sr_user_log.txt", 241, SrUserLogCase);

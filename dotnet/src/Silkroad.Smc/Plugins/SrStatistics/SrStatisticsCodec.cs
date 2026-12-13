@@ -15,9 +15,9 @@ namespace Silkroad.Smc.Plugins.SrStatistics
     /// The 0x8005 answer arrives as a multi-part 0x600D message and is read here after the relay has reassembled it.
     /// </para>
     /// <para>
-    /// Several fields are not confirmed against a server: the tail shapes of the kinds, the widths of their numbers
-    /// and the columns of a record. On the request those fields are caller arguments; on the answer a record is
-    /// kept as raw bytes and only its leading name buffer is decoded.
+    /// A record is kept as raw bytes; only the leading name buffer and the kind 3 record
+    /// (<see cref="DecodeLastLogout"/>) are decoded. Record sizes are the sizes the shard writes, which for kinds 2
+    /// and 4 are larger than what the retail console reads; see <see cref="RecordSize"/>.
     /// </para>
     /// </summary>
     public static class SrStatisticsCodec
@@ -74,9 +74,11 @@ namespace Silkroad.Smc.Plugins.SrStatistics
         public const byte ReportFailure = 2;
 
         /// <summary>
-        /// The 0x4005 report key request: <c>[u8 kind]</c>, then the tail of that kind. Kinds 2, 3, 4, 5, 7, 8, 10
-        /// and 0xD have a tail; every other kind is the kind byte alone. A date over the u16 length prefix gives an
-        /// empty packet. The tail shapes and widths are not confirmed against a server.
+        /// The 0x4005 report key request: <c>[u8 kind]</c>, then the tail of that kind. Kind 2 is the distribution,
+        /// kind 3 is the date then the constant 5, kind 5 is the constant 5, kinds 4, 7 and 10 are the constant 100
+        /// (retail writes these constants, they are not arguments), kind 8 is two dates and kind 0xD is the
+        /// resolution and two dates. Every other kind is the kind byte alone. A date over the u16 length prefix gives
+        /// an empty packet.
         /// </summary>
         public static Packet BuildStatisticsQuery(StatisticsQuery query)
         {
@@ -96,13 +98,15 @@ namespace Silkroad.Smc.Plugins.SrStatistics
                     {
                         return new Packet();
                     }
-                    writer.U8(query.Flag ?? query.Kind);
+                    writer.U8(5);
+                    break;
+                case KindGoldByLevelBound:
+                    writer.U8(5);
                     break;
                 case KindLevelRanking:
-                case KindGoldByLevelBound:
                 case KindCharGoldRanking:
                 case KindUserGoldRanking:
-                    writer.U8(query.Flag ?? query.Kind);
+                    writer.U8(100);
                     break;
                 case KindCashItemRanking:
                     if (!TryString(writer, query.Date1) || !TryString(writer, query.Date2))
@@ -124,17 +128,19 @@ namespace Silkroad.Smc.Plugins.SrStatistics
         }
 
         /// <summary>
-        /// The fixed size of one record of the kind, as the export's read argument gives it. 0 means the switch has
-        /// no case for the kind, so nothing follows the kind byte and the list stays empty.
+        /// The fixed size of one record of the kind, as the shard writes it. Kind 2 is 14 bytes (the retail console
+        /// reads 6) and kind 4 is 0x4b bytes (the console reads 0x4a); the extra bytes are zero padding, and the
+        /// console therefore shows only the first row of those two kinds. 0 means the switch has no case for the
+        /// kind, so nothing follows the kind byte and the list stays empty.
         /// </summary>
         public static int RecordSize(byte kind)
         {
             switch (kind)
             {
                 case KindGoldAmount: return 0x10;
-                case KindLevelDistribution: return 6;
+                case KindLevelDistribution: return 0x0e;
                 case KindCharLastLogout: return 0x2a;
-                case KindLevelRanking: return 0x4a;
+                case KindLevelRanking: return 0x4b;
                 case KindGoldByLevelBound: return 0x16;
                 case KindGuild: return 0x44;
                 case KindCharGoldRanking: return 0x48;
@@ -205,18 +211,15 @@ namespace Silkroad.Smc.Plugins.SrStatistics
             {
                 if (!reader.TryBytes(record, out byte[] raw))
                 {
-                    error = "truncated 0x8005 record (" + record.ToString(System.Globalization.CultureInfo.InvariantCulture) +
-                        " bytes for kind " + kind.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+                    error = "0x8005 kind " + kind.ToString(System.Globalization.CultureInfo.InvariantCulture) + " has " +
+                        reader.Remaining.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                        " bytes left where the shard's record is " +
+                        record.ToString(System.Globalization.CultureInfo.InvariantCulture) + " bytes";
                     return false;
                 }
                 byte[] name = Array.Empty<byte>();
                 byte[] detail = Array.Empty<byte>();
-                if (kind == KindCharLastLogout)
-                {
-                    name = CStr(raw, 0, 16);
-                    detail = CStr(raw, 16, 16);
-                }
-                else if (kind == KindLevelRanking || kind == KindGuild || kind == KindCharGoldRanking ||
+                if (kind == KindLevelRanking || kind == KindGuild || kind == KindCharGoldRanking ||
                          kind == KindUserGoldRanking)
                 {
                     name = CStr(raw, 0, raw.Length);
@@ -235,6 +238,68 @@ namespace Silkroad.Smc.Plugins.SrStatistics
             result = new ReportResult(status, 0, true, kind, rows);
             error = null;
             return true;
+        }
+
+        /// <summary>
+        /// The text retail's console prints after "query error : " for an error code of a failed report: 2 "unknown",
+        /// 3 "invalid operation", 4 "cannot find target", 5 and 7 "db query failed", 6 "cannot find character",
+        /// 8 "invalid session id", 9 "invalid overlap id", 12 "invalid storage type", every other code
+        /// "invalid Error Code(code)". The shard sends 4 when the query returned no rows, 7 when running it failed
+        /// and 10 when it does not know the kind.
+        /// </summary>
+        public static string ReportErrorText(byte code)
+        {
+            switch (code)
+            {
+                case 2: return "unknown";
+                case 3: return "invalid operation";
+                case 4: return "cannot find target";
+                case 5: return "db query failed";
+                case 6: return "cannot find character";
+                case 7: return "db query failed";
+                case 8: return "invalid session id";
+                case 9: return "invalid overlap id";
+                case 12: return "invalid storage type";
+                default: return "invalid Error Code(" + code.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+            }
+        }
+
+        /// <summary>
+        /// A 16-byte record timestamp (six u16 year, month, day, hour, minute, second, then a u32 fraction) written
+        /// the way retail writes it: <c>year-MM-dd hh:mm:ss</c> with two digits for all but the year.
+        /// </summary>
+        public static string Timestamp16Text(byte[] record, int offset)
+        {
+            if (record == null)
+            {
+                throw new ArgumentNullException(nameof(record));
+            }
+            if (offset < 0 || offset + 16 > record.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(offset));
+            }
+            int Field(int i) => record[offset + i] | (record[offset + i + 1] << 8);
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}-{1:D2}-{2:D2} {3:D2}:{4:D2}:{5:D2}",
+                Field(0), Field(2), Field(4), Field(6), Field(8), Field(10));
+        }
+
+        /// <summary>
+        /// Decodes a kind 3 (Char LastLogout) record of 0x2a bytes: two 16-byte timestamps, two level bytes and two
+        /// u32 counts. Returns null when the record is not 0x2a bytes.
+        /// </summary>
+        public static LastLogoutRecord? DecodeLastLogout(ReportRow row)
+        {
+            if (row == null)
+            {
+                throw new ArgumentNullException(nameof(row));
+            }
+            byte[] b = row.Bytes;
+            if (b.Length != 0x2a)
+            {
+                return null;
+            }
+            return new LastLogoutRecord(Timestamp16Text(b, 0), Timestamp16Text(b, 0x10), b[0x20], b[0x21],
+                BitConverter.ToUInt32(b, 0x22), BitConverter.ToUInt32(b, 0x26));
         }
 
         /// <summary>

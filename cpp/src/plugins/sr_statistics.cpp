@@ -1,9 +1,9 @@
-// the SR_Statistics plugin's wire codec.
-// site it follows. See cpp/include/silkroad/smc/plugins/sr_statistics.h and docs/plugins/SR_Statistics.md.
+// the SR_Statistics plugin's wire codec. See cpp/include/silkroad/smc/plugins/sr_statistics.h and docs/plugins/SR_Statistics.md.
 #include "silkroad/smc/plugins/sr_statistics.h"
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -89,15 +89,17 @@ silkroad::net::Packet BuildStatisticsQuery(const StatisticsQuery &q) {
     case kKindLevelDistribution:
         PutU8(p.body, q.distribution);
         break;
-    case kKindCharLastLogout:
+    case kKindCharLastLogout:   // FUN_10001c90 writes the constant 5 after the date
         if (!PutStr(p.body, q.date1)) return silkroad::net::Packet{};
-        PutU8(p.body, q.flag ? *q.flag : q.kind);   // Unconfirmed: same source as the kind byte
+        PutU8(p.body, 5);
         break;
-    case kKindLevelRanking:
-    case kKindGoldByLevelBound:
+    case kKindGoldByLevelBound:   // the constant 5
+        PutU8(p.body, 5);
+        break;
+    case kKindLevelRanking:       // the constant 100 (top 100)
     case kKindCharGoldRanking:
     case kKindUserGoldRanking:
-        PutU8(p.body, q.flag ? *q.flag : q.kind);   // Unconfirmed: same source as the kind byte
+        PutU8(p.body, 100);
         break;
     case kKindCashItemRanking:
         if (!PutStr(p.body, q.date1)) return silkroad::net::Packet{};
@@ -114,13 +116,13 @@ silkroad::net::Packet BuildStatisticsQuery(const StatisticsQuery &q) {
     return p;
 }
 
-// SR_Statistics.dll.
+// SR_ShardManager.exe FUN_00481080 (the size of the row buffer it sends per kind).
 size_t RecordSize(uint8_t kind) {
     switch (kind) {
     case kKindGoldAmount: return 0x10;
-    case kKindLevelDistribution: return 6;
+    case kKindLevelDistribution: return 0x0e;   // the console reads 6, the shard sends 14
     case kKindCharLastLogout: return 0x2a;
-    case kKindLevelRanking: return 0x4a;
+    case kKindLevelRanking: return 0x4b;   // the console reads 0x4a, the shard sends 0x4b
     case kKindGoldByLevelBound: return 0x16;
     case kKindGuild: return 0x44;
     case kKindCharGoldRanking: return 0x48;
@@ -166,17 +168,13 @@ bool ParseReport(const silkroad::net::Packet &pkt, ReportResult &out, std::strin
         ReportRow row;
         const size_t start = r.Pos();
         if (!r.Skip(record)) {
-            why = "truncated 0x8005 record (" + std::to_string(record) + " bytes for kind " +
-                  std::to_string(out.kind) + ")";
+            why = "0x8005 kind " + std::to_string(out.kind) + " has " + std::to_string(r.Left()) +
+                  " bytes left where the shard's record is " + std::to_string(record) + " bytes";
             return false;
         }
         row.bytes.assign(pkt.body.begin() + start, pkt.body.begin() + start + record);
-        // The record blob is the fixed struct the server sent; retail's column reads are cited per kind in
-        // the header. Only the leading name buffer is fixed by them.
-        if (out.kind == kKindCharLastLogout) {   // two 16-byte strings
-            row.name = CString(row.bytes, 0, 16);
-            row.detail = CString(row.bytes, 16, 16);
-        } else if (out.kind == kKindLevelRanking || out.kind == kKindGuild ||
+        // The record blob is the fixed struct the shard sent; only the leading name buffer is decoded here.
+        if (out.kind == kKindLevelRanking || out.kind == kKindGuild ||
                    out.kind == kKindCharGoldRanking || out.kind == kKindUserGoldRanking) {
             row.name = CString(row.bytes, 0, row.bytes.size());   // column 1 is &record
         } else if (out.kind == kKindTrainingCampRanking) {
@@ -189,6 +187,44 @@ bool ParseReport(const silkroad::net::Packet &pkt, ReportResult &out, std::strin
         }
     }
     return true;   // retail stops at the first zero flag; any bytes after it are ignored
+}
+
+std::string ReportErrorText(uint8_t code) {
+    switch (code) {   // SR_Statistics.dll FUN_100040c0 jump table
+    case 2: return "unknown";
+    case 3: return "invalid operation";
+    case 4: return "cannot find target";
+    case 5: return "db query failed";
+    case 6: return "cannot find character";
+    case 7: return "db query failed";
+    case 8: return "invalid session id";
+    case 9: return "invalid overlap id";
+    case 12: return "invalid storage type";
+    default: return "invalid Error Code(" + std::to_string(code) + ")";
+    }
+}
+
+std::string Timestamp16Text(const uint8_t *at) {
+    auto u16 = [&](size_t i) { return static_cast<unsigned>(at[i] | (at[i + 1] << 8)); };
+    char buf[48];
+    std::snprintf(buf, sizeof buf, "%u-%02u-%02u %02u:%02u:%02u", u16(0), u16(2), u16(4), u16(6), u16(8), u16(10));
+    return buf;
+}
+
+bool DecodeLastLogout(const ReportRow &row, LastLogoutRecord &out) {
+    if (row.bytes.size() != 0x2a) return false;
+    const uint8_t *b = row.bytes.data();
+    out.begin_time = Timestamp16Text(b);
+    out.end_time = Timestamp16Text(b + 0x10);
+    out.begin_level = b[0x20];
+    out.end_level = b[0x21];
+    auto u32 = [&](size_t i) {
+        return static_cast<uint32_t>(b[i]) | static_cast<uint32_t>(b[i + 1]) << 8 | static_cast<uint32_t>(b[i + 2]) << 16 |
+               static_cast<uint32_t>(b[i + 3]) << 24;
+    };
+    out.logout_count = u32(0x22);
+    out.total_count = u32(0x26);
+    return true;
 }
 
 // console-session.md c3 -- [u8 02][u16 body id][u16 inner opcode].

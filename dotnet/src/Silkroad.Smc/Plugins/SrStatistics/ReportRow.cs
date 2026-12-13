@@ -3,8 +3,8 @@ using System;
 namespace Silkroad.Smc.Plugins.SrStatistics
 {
     /// <summary>
-    /// One record of a 0x8005 report. The record is a fixed-size blob whose columns are not named by the export;
-    /// only the leading name buffer is known, and it is kept as raw bytes. The whole record is kept verbatim.
+    /// One record of a 0x8005 report. The record is a fixed-size blob; the leading name buffer is decoded and the
+    /// whole record is kept verbatim. Kind 3 records are decoded by <see cref="SrStatisticsCodec.DecodeLastLogout"/>.
     /// </summary>
     public sealed class ReportRow
     {
@@ -16,13 +16,12 @@ namespace Silkroad.Smc.Plugins.SrStatistics
         }
 
         /// <summary>
-        /// The record's leading name buffer, raw: a NUL-terminated string for kinds 4, 6, 7 and 10, a 16-byte name
-        /// for kind 3, and the string after the leading u32 for kind 0x19. Empty for the other kinds. Not confirmed
-        /// against a server beyond the leading buffer.
+        /// The record's leading name buffer, raw: a NUL-terminated string for kinds 4, 6, 7 and 10, and the string
+        /// after the leading u32 for kind 0x19. Empty for the other kinds.
         /// </summary>
         public byte[] Name { get; }
 
-        /// <summary>Kind 3 only: the 16-byte description that follows the name, raw. Empty for the other kinds.</summary>
+        /// <summary>Always empty; kept so existing callers still compile.</summary>
         public byte[] Detail { get; }
 
         /// <summary>The whole record, raw, in the fixed size the kind gives.</summary>

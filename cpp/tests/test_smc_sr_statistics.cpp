@@ -68,19 +68,19 @@ int run_smc_sr_statistics_tests() {
         q.kind = 2;   // one more byte
         q.distribution = 127;
         CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005, {0x02, 0x7f}));
-        q.kind = 3;   // [str date][u8 flag]
+        // FUN_10001c90 writes constants after the kind: 5 for kinds 3 and 5, 100 for kinds 4, 7 and 10
+        q.kind = 3;   // [str date][u8 5]
         q.date1 = "2026-01-01";
-        q.flag = 2;
         CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005,
-                    Cat({{0x03}, Str("2026-01-01"), {0x02}})));
-        q.kind = 4;   // one more byte
-        CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005, {0x04, 0x02}));
+                    Cat({{0x03}, Str("2026-01-01"), {0x05}})));
+        q.kind = 4;
+        CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005, {0x04, 0x64}));
         q.kind = 5;
-        CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005, {0x05, 0x02}));
+        CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005, {0x05, 0x05}));
         q.kind = 7;
-        CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005, {0x07, 0x02}));
-        q.kind = 10;  // shares the 7/10 case
-        CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005, {0x0a, 0x02}));
+        CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005, {0x07, 0x64}));
+        q.kind = 10;  // shares the 7 case
+        CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005, {0x0a, 0x64}));
         q.kind = 8;   // two strings, no trailing byte
         q.date1 = "a";
         q.date2 = "b";
@@ -90,17 +90,6 @@ int run_smc_sr_statistics_tests() {
         q.resolution = 60;
         CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(q), 0x4005,
                     Cat({{0x0d, 0x3c}, Str("a"), Str("b")})));
-        // unset case-tail byte defaults to the kind value (unconfirmed, same source as the kind byte)
-        {
-            silkroad::smc::sr_statistics::StatisticsQuery d;
-            d.kind = 4;
-            CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(d), 0x4005, {0x04, 0x04}));
-            d.kind = 10;
-            CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(d), 0x4005, {0x0a, 0x0a}));
-            d.kind = 3;
-            d.date1 = "a";
-            CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(d), 0x4005, Cat({{0x03}, Str("a"), {0x03}})));
-        }
         // kinds with no case label carry the kind byte alone (has no case for them)
         for (uint8_t k : {static_cast<uint8_t>(1), static_cast<uint8_t>(6), static_cast<uint8_t>(9),
                           static_cast<uint8_t>(0x0b), static_cast<uint8_t>(0x19), static_cast<uint8_t>(0x0c)}) {
@@ -108,7 +97,6 @@ int run_smc_sr_statistics_tests() {
             bare.kind = k;
             bare.date1 = "ignored";
             bare.date2 = "ignored";
-            bare.flag = 9;
             CHECK(Bytes(silkroad::smc::sr_statistics::BuildStatisticsQuery(bare), 0x4005, {k}));
         }
         // a date that does not fit the u16 length prefix yields no packet
@@ -120,11 +108,11 @@ int run_smc_sr_statistics_tests() {
     }
     done("test_smc_sr_statistics_build_query");
 
-    // The record widths are the literal FUN_1001e200 size arguments of each kind's loop.
+    // The record widths are the row buffer sizes of SR_ShardManager.exe FUN_00481080.
     check::eq_u(static_cast<unsigned>(silkroad::smc::sr_statistics::RecordSize(1)), 0x10u, "smc_sr_statistics: kind 1 size");
-    check::eq_u(static_cast<unsigned>(silkroad::smc::sr_statistics::RecordSize(2)), 6u, "smc_sr_statistics: kind 2 size");
+    check::eq_u(static_cast<unsigned>(silkroad::smc::sr_statistics::RecordSize(2)), 0x0eu, "smc_sr_statistics: kind 2 size");
     check::eq_u(static_cast<unsigned>(silkroad::smc::sr_statistics::RecordSize(3)), 0x2au, "smc_sr_statistics: kind 3 size");
-    check::eq_u(static_cast<unsigned>(silkroad::smc::sr_statistics::RecordSize(4)), 0x4au, "smc_sr_statistics: kind 4 size");
+    check::eq_u(static_cast<unsigned>(silkroad::smc::sr_statistics::RecordSize(4)), 0x4bu, "smc_sr_statistics: kind 4 size");
     check::eq_u(static_cast<unsigned>(silkroad::smc::sr_statistics::RecordSize(5)), 0x16u, "smc_sr_statistics: kind 5 size");
     check::eq_u(static_cast<unsigned>(silkroad::smc::sr_statistics::RecordSize(6)), 0x44u, "smc_sr_statistics: kind 6 size");
     check::eq_u(static_cast<unsigned>(silkroad::smc::sr_statistics::RecordSize(7)), 0x48u, "smc_sr_statistics: kind 7 size");
@@ -155,26 +143,39 @@ int run_smc_sr_statistics_tests() {
             check::eq_u(res.rows[0].bytes[0], 0x11u, "smc_sr_statistics: kind 1 record byte 0");
             check::eq_u(res.rows[0].bytes[8], 0x22u, "smc_sr_statistics: kind 1 record byte 8");
         }
-        // kind 2: two 6-byte records
+        // kind 2: the shard sends 14-byte records, [u8 begin][u8 end][u32 count] and 8 zero bytes; both rows must show
         CHECK(silkroad::smc::sr_statistics::ParseReport(
-            Pkt(0x8005, Cat({{0x01, 0x02, 0x01}, std::vector<uint8_t>(6, 0x01), {0x01},
-                             std::vector<uint8_t>(6, 0x02), {0x00}})),
+            Pkt(0x8005, Cat({{0x01, 0x02, 0x01}, {0x01, 0x05, 0x1f, 0x00, 0x00, 0x00}, std::vector<uint8_t>(8, 0x00), {0x01},
+                             {0x06, 0x0a, 0x03, 0x00, 0x00, 0x00}, std::vector<uint8_t>(8, 0x00), {0x00}})),
             res, why));
         check::eq_u(static_cast<unsigned>(res.rows.size()), 2u, "smc_sr_statistics: kind 2 rows");
-        // kind 3: the record's first 16 bytes are the name, the next 16 the description
+        CHECK(res.rows.size() == 2 && res.rows[1].bytes.size() == 14 && res.rows[1].bytes[0] == 0x06);
+        // a body that holds a 6-byte client-sized row does not fit the shard's record and is refused with a reason
+        why.clear();
+        CHECK(!silkroad::smc::sr_statistics::ParseReport(
+            Pkt(0x8005, Cat({{0x01, 0x02, 0x01}, {0x01, 0x05, 0x1f, 0x00, 0x00, 0x00}, {0x00}})), res, why));
+        CHECK(why.find("14 bytes") != std::string::npos);
+        // kind 3: no name; DecodeLastLogout reads two timestamps, two levels, two counts
+        {
+            std::vector<uint8_t> rec = {0xea, 0x07, 0x0b, 0x00, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0, 0, 0, 0,
+                                        0xea, 0x07, 0x0c, 0x00, 0x01, 0x00, 0x0d, 0x00, 0x05, 0x00, 0x09, 0x00, 0, 0, 0, 0,
+                                        0x01, 0x03, 0x02, 0x00, 0x00, 0x00, 0x1e, 0x00, 0x00, 0x00};
+            CHECK(silkroad::smc::sr_statistics::ParseReport(Pkt(0x8005, Cat({{0x01, 0x03, 0x01}, rec, {0x00}})), res, why));
+            CHECK(res.rows.size() == 1 && res.rows[0].name.empty() && res.rows[0].bytes.size() == 0x2au);
+            silkroad::smc::sr_statistics::LastLogoutRecord ll;
+            CHECK(res.rows.size() == 1 && silkroad::smc::sr_statistics::DecodeLastLogout(res.rows[0], ll));
+            check::eq(ll.begin_time, std::string("2026-11-24 00:00:00"), "smc_sr_statistics: kind 3 begin time");
+            check::eq(ll.end_time, std::string("2026-12-01 13:05:09"), "smc_sr_statistics: kind 3 end time");
+            check::eq_u(ll.begin_level, 1u, "smc_sr_statistics: kind 3 begin level");
+            check::eq_u(ll.end_level, 3u, "smc_sr_statistics: kind 3 end level");
+            check::eq_u(ll.logout_count, 2u, "smc_sr_statistics: kind 3 logout count");
+            check::eq_u(ll.total_count, 30u, "smc_sr_statistics: kind 3 total count");
+        }
+        // kind 4: the shard sends 0x4b bytes (name, two levels, i64, one pad byte); both rows must show
         CHECK(silkroad::smc::sr_statistics::ParseReport(
-            Pkt(0x8005, Cat({{0x01, 0x03, 0x01}, Blob("Bob", 16), Blob("quiet", 16),
-                             std::vector<uint8_t>{0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a},
-                             {0x00}})),
-            res, why));
-        CHECK(res.rows.size() == 1 && res.rows[0].name == "Bob");
-        CHECK(res.rows.size() == 1 && res.rows[0].detail == "quiet");
-        CHECK(res.rows.size() == 1 && res.rows[0].bytes.size() == 0x2au);
-        // kind 4: the name is the record's leading char buffer
-        CHECK(silkroad::smc::sr_statistics::ParseReport(
-            Pkt(0x8005, Cat({{0x01, 0x04, 0x01}, Blob("TopPlayer", 74), {0x00}})), res, why));
-        CHECK(res.rows.size() == 1 && res.rows[0].name == "TopPlayer");
-        CHECK(res.rows.size() == 1 && res.rows[0].bytes.size() == 0x4au);
+            Pkt(0x8005, Cat({{0x01, 0x04, 0x01}, Blob("TopPlayer", 75), {0x01}, Blob("Second", 75), {0x00}})), res, why));
+        CHECK(res.rows.size() == 2 && res.rows[0].name == "TopPlayer" && res.rows[1].name == "Second");
+        CHECK(res.rows.size() == 2 && res.rows[0].bytes.size() == 0x4bu);
         // kind 0x19: the string follows the leading u32
         CHECK(silkroad::smc::sr_statistics::ParseReport(
             Pkt(0x8005, Cat({{0x01, 0x19, 0x01}, {0x07, 0x00, 0x00, 0x00}, Blob("Camp", 65), {0x00}})), res, why));
@@ -219,14 +220,20 @@ int run_smc_sr_statistics_tests() {
         CHECK(!silkroad::smc::sr_statistics::ParseReport(
             Pkt(0x8005, Cat({{0x01, 0x01, 0x01}, std::vector<uint8_t>(16, 0x00)})), res, why));   // terminator missing
         CHECK(!silkroad::smc::sr_statistics::ParseReport(
-            Pkt(0x8005, Cat({{0x01, 0x02, 0x01}, std::vector<uint8_t>(6, 0x00)})), res, why));
+            Pkt(0x8005, Cat({{0x01, 0x02, 0x01}, std::vector<uint8_t>(14, 0x00)})), res, why));   // terminator missing
         // a second record cut short
         CHECK(!silkroad::smc::sr_statistics::ParseReport(
-            Pkt(0x8005, Cat({{0x01, 0x02, 0x01}, std::vector<uint8_t>(6, 0x00), {0x01},
-                             std::vector<uint8_t>(5, 0x00)})),
+            Pkt(0x8005, Cat({{0x01, 0x02, 0x01}, std::vector<uint8_t>(14, 0x00), {0x01},
+                             std::vector<uint8_t>(13, 0x00)})),
             res, why));
     }
     done("test_smc_sr_statistics_parse_truncated");
+
+    // The text retail prints for a 0x8005 error code (SR_Statistics.dll FUN_100040c0 jump table).
+    check::eq(silkroad::smc::sr_statistics::ReportErrorText(4), std::string("cannot find target"), "smc_sr_statistics: error 4");
+    check::eq(silkroad::smc::sr_statistics::ReportErrorText(7), std::string("db query failed"), "smc_sr_statistics: error 7");
+    check::eq(silkroad::smc::sr_statistics::ReportErrorText(10), std::string("invalid Error Code(10)"), "smc_sr_statistics: error 10");
+    done("test_smc_sr_statistics_error_text");
 
     // 0xb203 / console-session.md c3: [u8 02][u16 body][u16 opcode].
     {
