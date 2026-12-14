@@ -146,7 +146,10 @@ No verb takes selector bytes. Reads are registered as reads; writes need `--yes`
 |---|---|---|
 | `account <user>` | `0x7411` | read |
 | `lookup <body> <char>` | (0, 3) | read |
-| `guild <body> <guild>` | (0, 0xd) | read |
+| `char-info <body> <position\|pk\|occupation\|occupation-nick\|timed-jobs\|training-camp\|training-camp-members> <char>` | (0, 0 / 6 / 7 / 0xe / 0xc / 0xf / 0x11) | read |
+| `characters <body> <user-jid>` | (0, 1) | read |
+| `guild-info <body> <guild\|character> <name>` | (0, 4, 2 or 1) | read |
+| `member-nick-lookup <body> <guild>` (old name: `guild`) | (0, 0xd) | read |
 | `item-search <body> <inventory\|avatar\|storage\|guild-storage> <name\|serial> <value>` | (0, 9 / 0x13 / 0xa / 0xb, 1 or 3) | read |
 | `delete <body> <char>` | (1, 2) | write |
 | `rename <body> <user-jid> <char-id> <old> <new>` | (1, 1) | write |

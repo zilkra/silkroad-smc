@@ -11,6 +11,10 @@ All notable changes to silkroad-smc are listed here. The format follows
 - A setting for the game build of the server: `Link::Options::target`, `SmcSessionOptions.Target` and `smc --target`. vSRO 1.188
   is the default. iSRO-R is reserved and refused before anything is sent, until its messages are implemented.
 
+- `sr-user-edit`: the lookups of the retail console that were missing. `char-info` (position, PK, occupation, occupation
+  nickname, timed jobs, training camp and its members), `characters` (the characters of an account) and `guild-info`. In the
+  library: `BuildAccountCharacters` and `BuildGuildData`. As before, the answer is printed as raw bytes.
+
 ### Fixed
 
 - `sr-user-data`: page 5 is the quest list of a character and takes a character name. It moved from `guild` to `char`.
@@ -21,6 +25,7 @@ All notable changes to silkroad-smc are listed here. The format follows
 
 ### Changed
 
+- `sr-user-edit guild` is now `member-nick-lookup`, which is what it reads. The old name still works.
 - SR_UserPunishment: the text after the block type is the executor, the staff member who gives the punishment.
   `PunishmentChange::template_text` / `TemplateText` is now `executor` / `Executor`.
 

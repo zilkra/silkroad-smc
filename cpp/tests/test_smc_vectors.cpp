@@ -1642,6 +1642,11 @@ void SrUserEditCase(const Case &c) {
             CheckBuilt(v, silkroad::smc::sr_user_edit::BuildGuildLookup(
                               static_cast<uint8_t>(v.Num("sel1_u8")), static_cast<uint8_t>(v.Num("sel2_u8")),
                               v.Str("guild_name")));
+        } else if (m == "account_characters") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildAccountCharacters(v.Num("jid_u32")));
+        } else if (m == "guild_data") {
+            CheckBuilt(v, silkroad::smc::sr_user_edit::BuildGuildData(
+                              static_cast<silkroad::smc::sr_user_edit::GuildKey>(v.Num("key_u8")), v.Str("name")));
         } else if (m == "member_nick") {
             const std::vector<std::string> raw = SplitCommas(v.Raw("nicks"));
             std::vector<std::string> nicks;

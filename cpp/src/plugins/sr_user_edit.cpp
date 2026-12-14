@@ -199,6 +199,17 @@ silkroad::net::Packet BuildGuildLookup(uint8_t mode, uint8_t page, const std::st
     return BuildEdit({BytePart(mode), BytePart(page), TextPart(guild_name)});
 }
 
+// SR_UserEdit.dll FUN_10015ab0: opcode, 0, 1, u32 user JID.
+silkroad::net::Packet BuildAccountCharacters(uint32_t user_jid) {
+    return BuildEdit({BytePart(kModeRead), BytePart(1), NumberPart(4, user_jid)});
+}
+
+// SR_UserEdit.dll, the Guild tab: opcode, 0, 4, u8 key, name.
+silkroad::net::Packet BuildGuildData(GuildKey key, const std::string &name) {
+    if (key != GuildKey::CharacterName && key != GuildKey::GuildName) return silkroad::net::Packet{};
+    return BuildEdit({BytePart(kModeRead), BytePart(4), BytePart(static_cast<uint8_t>(key)), TextPart(name)});
+}
+
 // SR_UserEdit.dll FUN_1001fb80: opcode, 1, 0xd, guild, character, nickname.
 silkroad::net::Packet BuildMemberNick(uint8_t mode, uint8_t page, const std::vector<std::string> &nicks) {
     std::vector<Part> parts = {BytePart(mode), BytePart(page)};

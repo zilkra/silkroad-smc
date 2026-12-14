@@ -286,7 +286,10 @@ the top 100. A query error is shown with the retail text, for example `error cod
 |---|---|---|
 | `account` | `<user-name>` | read |
 | `lookup` | `<shard-body-id> <character-name>` | read |
-| `guild` | `<shard-body-id> <guild-name>` | read |
+| `char-info` | `<shard-body-id> <position\|pk\|occupation\|occupation-nick\|timed-jobs\|training-camp\|training-camp-members> <character-name>` | read |
+| `characters` | `<shard-body-id> <user-jid>` (the characters of an account; the JID is the one `account` returns) | read |
+| `guild-info` | `<shard-body-id> <guild\|character> <guild-or-character-name>` | read |
+| `member-nick-lookup` | `<shard-body-id> <guild-name>` (the old name `guild` still works) | read |
 | `item-search` | `<shard-body-id> <inventory\|avatar\|storage\|guild-storage> <name\|serial> <name-or-decimal-serial>` | read |
 | `delete` | `<shard-body-id> <character-name>` (deletes the character permanently) | write |
 | `rename` | `<shard-body-id> <user-jid> <char-id> <old-name> <new-name>` (the JID is the one `account` returns) | write |

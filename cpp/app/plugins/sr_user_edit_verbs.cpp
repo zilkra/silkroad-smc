@@ -1,7 +1,7 @@
 // sr_user_edit: the CLI verbs of this plugin (argument parsing, answer waiting, printing). The wire codec is in sr_user_edit.cpp.
 //
 // No verb takes selector bytes: every verb sends one fixed (mode, page[, sub]) of SR_UserEdit.dll. The reading verbs (account, lookup,
-// guild, item-search) build only mode 0 and are registered as reads; the writing verbs (delete, rename, member-nick) are registered as
+// char-info, characters, guild-info, member-nick-lookup, item-search) build only mode 0 and are registered as reads; the writing verbs (delete, rename, member-nick) are registered as
 // writes and need --yes.
 
 #include "silkroad/smc/plugins/sr_user_edit.h"
@@ -255,16 +255,64 @@ void RegisterSrUserEditVerbs() {
         return RunRelayed(link, args, out, body_id, BuildCharLookup(kModeRead, 3, name));
     }));
 
-    RegisterVerb(Make("guild", false, [](Link &link, const std::vector<std::string> &args,
-                                         std::ostream &out) {
+    RegisterVerb(Make("char-info", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
         const std::vector<std::string> a = Positional(args);
-        const char *usage = "sr-user-edit guild <shard-body-id> <guild-name>   (read: mode 0, page 0xd)";
+        const char *usage = "sr-user-edit char-info <shard-body-id> <position|pk|occupation|occupation-nick|timed-jobs|"
+                            "training-camp|training-camp-members> <char-name>   (read)";
+        static const struct { const char *name; uint8_t page; } kinds[] = {
+            {"position", 0}, {"pk", 6}, {"occupation", 7}, {"occupation-nick", 0xe},
+            {"timed-jobs", 0xc}, {"training-camp", 0xf}, {"training-camp-members", 0x11},
+        };
         uint16_t body_id = 0;
         std::string name;
         if (!PickU16(a, 0, usage, body_id, out)) return 2;
-        if (!PickText(a, 1, kMaxCharNameBytes, "guild name", usage, name, out)) return 2;
-        return RunRelayed(link, args, out, body_id, BuildGuildLookup(kModeRead, 0xd, name));
+        for (const auto &kind : kinds) {
+            if (a.size() != 3 || a[1] != kind.name) continue;
+            if (!PickText(a, 2, kMaxCharNameBytes, "character name", usage, name, out)) return 2;
+            return RunRelayed(link, args, out, body_id, BuildCharLookup(kModeRead, kind.page, name));
+        }
+        out << "usage: " << usage << "\n";
+        return 2;
     }));
+
+    RegisterVerb(Make("characters", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        const std::vector<std::string> a = Positional(args);
+        const char *usage = "sr-user-edit characters <shard-body-id> <user-jid>   (read: mode 0, page 1; the JID is the one "
+                            "`account` prints)";
+        uint16_t body_id = 0;
+        uint32_t jid = 0;
+        if (!PickU16(a, 0, usage, body_id, out) || !PickU32(a, 1, usage, jid, out)) return 2;
+        return RunRelayed(link, args, out, body_id, BuildAccountCharacters(jid));
+    }));
+
+    RegisterVerb(Make("guild-info", false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+        const std::vector<std::string> a = Positional(args);
+        const char *usage = "sr-user-edit guild-info <shard-body-id> <guild|character> <guild-or-character-name>   "
+                            "(read: mode 0, page 4)";
+        uint16_t body_id = 0;
+        std::string name;
+        if (!PickU16(a, 0, usage, body_id, out)) return 2;
+        if (a.size() != 3 || (a[1] != "guild" && a[1] != "character")) {
+            out << "usage: " << usage << "\n";
+            return 2;
+        }
+        if (!PickText(a, 2, kMaxCharNameBytes, "name", usage, name, out)) return 2;
+        return RunRelayed(link, args, out, body_id,
+                          BuildGuildData(a[1] == "guild" ? GuildKey::GuildName : GuildKey::CharacterName, name));
+    }));
+
+    // `guild` is the name this verb had up to v0.7.1. It stays, so scripts keep working.
+    for (const char *verb : {"member-nick-lookup", "guild"}) {
+        RegisterVerb(Make(verb, false, [](Link &link, const std::vector<std::string> &args, std::ostream &out) {
+            const std::vector<std::string> a = Positional(args);
+            const char *usage = "sr-user-edit member-nick-lookup <shard-body-id> <guild-name>   (read: mode 0, page 0xd)";
+            uint16_t body_id = 0;
+            std::string name;
+            if (!PickU16(a, 0, usage, body_id, out)) return 2;
+            if (!PickText(a, 1, kMaxCharNameBytes, "guild name", usage, name, out)) return 2;
+            return RunRelayed(link, args, out, body_id, BuildGuildLookup(kModeRead, 0xd, name));
+        }));
+    }
 
     RegisterVerb(Make("item-search", false, [](Link &link, const std::vector<std::string> &args,
                                                std::ostream &out) {

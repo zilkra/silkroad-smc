@@ -155,6 +155,12 @@ namespace Silkroad.Smc.Tests
                     VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildGuildLookup(
                         (byte)c.Num("sel1_u8"), (byte)c.Num("sel2_u8"), c.Str("guild_name")));
                     break;
+                case "account_characters":
+                    VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildAccountCharacters(c.Num("jid_u32")));
+                    break;
+                case "guild_data":
+                    VectorChecks.AssertBuilt(c, SrUserEditCodec.BuildGuildData((GuildKey)c.Num("key_u8"), c.Str("name")));
+                    break;
                 case "member_nick":
                     List<string> nicks = new List<string>();
                     string raw = c.Raw("nicks");

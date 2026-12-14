@@ -324,8 +324,8 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
 
         /// <summary>
         /// A guild read with a name: 0x4007, mode, page, the name. The guild lookup is mode 0, page 0xd (SR_UserEdit.dll
-        /// FUN_1001f5e0). A mode other than 0 gives an empty packet. The page 4 lookups carry a third selector byte and
-        /// are not built here.
+        /// FUN_1001f5e0). A mode other than 0 gives an empty packet. The page 4
+        /// lookups carry a third selector byte: see <see cref="BuildGuildData"/>.
         /// </summary>
         public static Packet BuildGuildLookup(byte mode, byte page, string guildName, Encoding? encoding = null)
         {
@@ -338,6 +338,33 @@ namespace Silkroad.Smc.Plugins.SrUserEdit
                 return new Packet();
             }
             return BuildSelectorText(mode, page, WireText.Encode(guildName, encoding, nameof(guildName)));
+        }
+
+        /// <summary>
+        /// The characters of an account (the Char Name tab; SR_UserEdit.dll FUN_10015ab0): 0x4007, mode 0, page 1, the user
+        /// JID. The shard runs _QueryCharName.
+        /// </summary>
+        public static Packet BuildAccountCharacters(uint userJid) =>
+            BuildEdit(OpInnerEdit, new[] { BytePart(ModeRead), BytePart(1), NumberPart(4, userJid) });
+
+        /// <summary>
+        /// The guild data (the Guild tab): 0x4007, mode 0, page 4, the key, the name. The key says what the name is; any
+        /// other key gives an empty packet.
+        /// </summary>
+        public static Packet BuildGuildData(GuildKey key, string name, Encoding? encoding = null)
+        {
+            if (name == null)
+            {
+                throw new ArgumentNullException(nameof(name));
+            }
+            if (key != GuildKey.CharacterName && key != GuildKey.GuildName)
+            {
+                return new Packet();
+            }
+            return BuildEdit(OpInnerEdit, new[]
+            {
+                BytePart(ModeRead), BytePart(4), BytePart((byte)key), TextPart(WireText.Encode(name, encoding, nameof(name))),
+            });
         }
 
         /// <summary>

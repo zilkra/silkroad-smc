@@ -132,6 +132,13 @@ silkroad::net::Packet BuildRenameChar(uint8_t mode, uint8_t page, const std::vec
 // byte and are not built here.
 silkroad::net::Packet BuildGuildLookup(uint8_t mode, uint8_t page, const std::string &guild_name);
 
+// The characters of an account (the Char Name tab, FUN_10015ab0): opcode, 0, 1, u32 user JID. The shard runs _QueryCharName.
+silkroad::net::Packet BuildAccountCharacters(uint32_t user_jid);
+
+// The guild data (the Guild tab): opcode, 0, 4, [u8 key], name. The key says what the name is.
+enum class GuildKey : uint8_t { CharacterName = 1, GuildName = 2 };
+silkroad::net::Packet BuildGuildData(GuildKey key, const std::string &name);
+
 // "Modify Selected Member Nick" (mode 1, page 0xd; FUN_1001fb80): opcode, `mode`, `page`, then three
 // strings in this order: guild name, character name, new nickname (the order is the shard log line "Update
 // GuildMember Nickname(guild: %s, char: %s, nick: %s)").

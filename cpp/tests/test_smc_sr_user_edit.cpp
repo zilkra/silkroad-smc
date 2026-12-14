@@ -137,7 +137,7 @@ void test_sr_user_edit_verb_registration() {
     std::ostringstream out;
     check::eq_u(static_cast<unsigned>(silkroad::smc::RunCli(3, argv, out)), 0, "sr_user_edit help exit code");
     const std::string text = out.str();
-    for (const char *read : {"account", "lookup", "guild", "item-search"}) {
+    for (const char *read : {"account", "lookup", "char-info", "characters", "guild-info", "member-nick-lookup", "guild", "item-search"}) {
         const std::string line = std::string("  ") + read + "\n";
         check::is_true(text.find(line) != std::string::npos, read);
     }

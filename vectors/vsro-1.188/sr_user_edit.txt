@@ -23,6 +23,8 @@
 #   message = item_delete | add_item  sel1_u8..sel3_u8, owner (the owner or guild NAME, not a serial), tail (parts).
 #   message = rename      sel1_u8, sel2_u8, before (parts), new_name (a string).
 #   message = guild       sel1_u8 (mode), sel2_u8 (page), guild_name: only mode 00 is built.
+#   message = account_characters  jid_u32: 00 01 and the JID.
+#   message = guild_data  key_u8 (01 a character name, 02 a guild name), name: 00 04 key [u16 len]name. Other keys: refused.
 #   message = member_nick sel1_u8, sel2_u8, nicks (comma-separated plain texts; '-' = none).
 #   message = numeric     text1, text2, flag_u8, value_a_u32, value_b_u32, value_c_u32:
 #                         01 04, two strings, then u8, u32, u32, u32.
@@ -48,7 +50,8 @@
 # SR_UserEdit.dll (the function is named in docs/plugins/SR_UserEdit.md), for example the stat update from
 # FUN_1000f8b0 and the guild edit from FUN_10022120. The generic edit builder cases (empty parts, explicit inner
 # opcode, number widths, bad width, text past the u16 prefix), the empty and long text cases, every refusal and
-# every cut of the five-byte relay failure are hand-derived from the reader too. No capture is used.
+# every cut of the five-byte relay failure are hand-derived from the reader too. The
+# *_retail_console cases are what the retail console sent (docs/retail-console-check.md).
 
 case edit_parts_golden
 kind = request
@@ -438,6 +441,142 @@ before = n:4:01020304,n:4:00000000,n:4:00000007,t:Old
 new_name = New
 result = ok
 body = 010104030201000000000700000003004f6c6403004e6577
+end
+
+case char_lookup_position_retail_console
+kind = request
+direction = c2s
+message = char_lookup
+opcode_u16 = 4007
+sel1_u8 = 00
+sel2_u8 = 00
+char_name = ue-Pos1
+result = ok
+body = 0000070075652d506f7331
+end
+
+case char_lookup_pk_retail_console
+kind = request
+direction = c2s
+message = char_lookup
+opcode_u16 = 4007
+sel1_u8 = 00
+sel2_u8 = 06
+char_name = ue-PK3
+result = ok
+body = 0006060075652d504b33
+end
+
+case char_lookup_timed_jobs_retail_console
+kind = request
+direction = c2s
+message = char_lookup
+opcode_u16 = 4007
+sel1_u8 = 00
+sel2_u8 = 0c
+char_name = ue-Tim4
+result = ok
+body = 000c070075652d54696d34
+end
+
+case char_lookup_occupation_retail_console
+kind = request
+direction = c2s
+message = char_lookup
+opcode_u16 = 4007
+sel1_u8 = 00
+sel2_u8 = 07
+char_name = ue-Occ5
+result = ok
+body = 0007070075652d4f636335
+end
+
+case char_lookup_occupation_nick_retail_console
+kind = request
+direction = c2s
+message = char_lookup
+opcode_u16 = 4007
+sel1_u8 = 00
+sel2_u8 = 0e
+char_name = ue-ON6
+result = ok
+body = 000e060075652d4f4e36
+end
+
+case char_lookup_training_camp_retail_console
+kind = request
+direction = c2s
+message = char_lookup
+opcode_u16 = 4007
+sel1_u8 = 00
+sel2_u8 = 0f
+char_name = ue-TC12
+result = ok
+body = 000f070075652d54433132
+end
+
+case char_lookup_training_camp_members_retail_console
+kind = request
+direction = c2s
+message = char_lookup
+opcode_u16 = 4007
+sel1_u8 = 00
+sel2_u8 = 11
+char_name = ue-TM13
+result = ok
+body = 0011070075652d544d3133
+end
+
+case account_characters_retail_console
+kind = request
+direction = c2s
+message = account_characters
+opcode_u16 = 4007
+jid_u32 = 00000000
+result = ok
+body = 000100000000
+end
+
+case account_characters_golden
+kind = request
+direction = c2s
+message = account_characters
+opcode_u16 = 4007
+jid_u32 = 01020304
+result = ok
+body = 000104030201
+end
+
+case guild_data_by_character_retail_console
+kind = request
+direction = c2s
+message = guild_data
+opcode_u16 = 4007
+key_u8 = 01
+name = ue-Gld9
+result = ok
+body = 000401070075652d476c6439
+end
+
+case guild_data_by_guild_retail_console
+kind = request
+direction = c2s
+message = guild_data
+opcode_u16 = 4007
+key_u8 = 02
+name = ue-Gld9
+result = ok
+body = 000402070075652d476c6439
+end
+
+case guild_data_bad_key_refused
+kind = request
+direction = c2s
+message = guild_data
+opcode_u16 = 4007
+key_u8 = 03
+name = G
+result = refused
 end
 
 case guild_golden
