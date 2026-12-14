@@ -80,7 +80,7 @@ Strings are `[u16 len]bytes`. "FUN_" names are `SR_UserEdit.dll` functions.
 | account lookup `0x7411` | string user name; no body id, no inner opcode | `FUN_10015990` | settled |
 | character lookup (0, 3) | string name | `FUN_1000edd0` | settled |
 | character delete (1, 2) | string name | `FUN_1000f7c0` | settled |
-| character stat update (1, 3) | string name, u8, u8, u16, u16, u16, u32, u64, u64 | `FUN_1000f8b0` | widths and order settled, names not (below) |
+| character stat update (1, 3) | string name, u8 level, u8 highest level, u16 strength, u16 intellect, u16 free stat points, u32 free skill points, u64 gold, u64 experience offset | `FUN_1000f8b0` | settled: the shard passes them in this order to `_EditCharStat` |
 | item search by name (0, page, 1) | string character or guild name | `FUN_10012850`, `FUN_1001da30` | settled |
 | item search by serial (0, page, 3) | **u64** serial (binary, not text) | `FUN_10012850`, `FUN_1001da30` | settled |
 | item delete (1, page, 1) | string OWNER name (not a serial), u8 slot, u32, u64 (guild storage: only the u8 slot) | `FUN_10012ed0`, `FUN_1001e090` | slot settled, u32 and u64 not |
@@ -90,7 +90,7 @@ Strings are `[u16 len]bytes`. "FUN_" names are `SR_UserEdit.dll` functions.
 | user JID to character list (0, 1) | u32 user JID | `FUN_10015ab0` | settled |
 | rename character (1, 1) | u32 user JID, u32 0, u32 character id, string old name, string new name | `FUN_10015d60` | settled |
 | PK lookup (0, 6) | string name | `FUN_10016a80` | settled |
-| PK update (1, 6) | string name, u8, u16, u32 | `FUN_10016c10` | widths settled, names not |
+| PK update (1, 6) | string name, u8 daily PK, u16 total PK, u32 PK penalty points | `FUN_10016c10` | settled: `_EditCharPK` |
 | position lookup (0, 0) | string name | `FUN_10017760` | settled |
 | position change (1, 0) | string name, u16 region, f32 x, f32 y, f32 z, u16 | `FUN_100178f0` | settled |
 | timed-job lookup (0, 0xc) | string name | `FUN_10018cc0` | settled |
@@ -99,7 +99,7 @@ Strings are `[u16 len]bytes`. "FUN_" names are `SR_UserEdit.dll` functions.
 | guild lookup (0, 0xd) | string guild name | `FUN_1001f5e0` | settled |
 | guild member nickname (1, 0xd) | string guild name, string character name, string new nickname | `FUN_1001fb80` | settled |
 | guild lookup by character (0, 4, 1), by guild (0, 4, 2) | string name | `FUN_10021cf0`, `FUN_10021f20` | settled |
-| guild edit (1, 4) | string, string, u8, u32, u32, u32 | `FUN_10022120` | widths settled, names not |
+| guild edit (1, 4) | string guild name, string new name, u8 level, u32 gathered SP, u32 last crest revision, u32 current crest revision | `FUN_10022120` | settled: `_EditGuildStat`, and `_RenameGuildName` for the new name |
 | trijob nickname (0, 0xe), (1, 0xe) | lookup: string name; update: string name, string nickname | `FUN_10030ec0` | settled |
 | training camp (0, 0xf), (1, 0xf), (1, 0x10) | lookup: string name; edit: u32 camp id, u8 rank, u32, u32; delete: u32 camp id | `FUN_1002fd70`, `FUN_100300c0`, `FUN_1002ff60` | settled |
 | training camp member (0, 0x11), (1, 0x11), (1, 0x12) | lookup: string name; edit: u32 camp id, string member, u32; delete: u32 camp id, string member | `FUN_1002d630`, `FUN_1002de20`, `FUN_1002dc80` | settled |
@@ -160,12 +160,11 @@ code 1.
 
 Removed in v0.7.1: `send` and the free `<sel1> <sel2>` arguments of every verb (`lookup <body> 1 2 <name>` deleted a
 character); `item-edit` (it was a search, and sent a serial as text); `char-edit`, `item-delete`, `add-item` and `numeric`
-(the library still builds these messages, but the meaning of their fields is not settled well enough for a command);
+(the library still builds these messages, but the meaning of their fields was not settled well enough for a command then);
 the hex tail of `delete`, which sent the stat update (1, 3) under the name "delete".
 
 ## Not settled
 
 1. The payload layouts of the `0x8007` pages.
-2. Which dialog edit box is which field in the character stat update, the PK update, the guild edit and the item
-   delete tail. The widths and the order are settled; the names are not.
+2. The u32 and the u64 at the end of the item delete. The shard gives `_SMC_DEL_ITEM` only the owner and the slot.
 3. The 0x143-byte item record of item add and modify.

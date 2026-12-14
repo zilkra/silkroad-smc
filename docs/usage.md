@@ -295,8 +295,7 @@ the top 100. A query error is shown with the retail text, for example `error cod
 | `rename` | `<shard-body-id> <user-jid> <char-id> <old-name> <new-name>` (the JID is the one `account` returns) | write |
 | `member-nick` | `<shard-body-id> <guild-name> <character-name> <new-nick>` | write |
 
-The reading verbs can only read. Stat, PK, guild and item edits are in the library, but have no verb until it is proven
-which field of the retail window each value goes to.
+The reading verbs can only read. Stat, PK, guild and item edits are in the library, but have no verb.
 
 ### sr-user-log (logs, all read-only)
 

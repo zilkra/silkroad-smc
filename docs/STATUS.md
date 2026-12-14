@@ -65,7 +65,7 @@ Which requests have the same bytes as the retail console: [retail-console-check.
 | SR_UserEdit | account lookup by user name | `0x7411`, `0xB411` | `sr-user-edit account` | unconfirmed |
 | SR_UserEdit | character, guild and item lookups | `0x7203` inner `0x4007` (mode 0), answer `0x8007` | `sr-user-edit lookup`, `char-info`, `characters`, `guild-info`, `member-nick-lookup`, `item-search` | same bytes as the retail console (2026-12-14), not run live; the answer's page data is raw bytes |
 | SR_UserEdit | delete or rename a character, change a guild nickname | `0x7203` inner `0x4007` (mode 1), answer `0x8007` | `sr-user-edit delete`, `rename`, `member-nick` (write) | layout from the binaries, not run live |
-| SR_UserEdit | stat, PK, guild and item edits | `0x7203` inner `0x4007` (mode 1), answer `0x8007` | none (library only: which box is which field is not proven) | unconfirmed |
+| SR_UserEdit | stat, PK, guild and item edits | `0x7203` inner `0x4007` (mode 1), answer `0x8007` | none (library only) | the stat, PK and guild fields are settled from the ShardManager and its stored procedures (2026-12-14); the item record is not; not run live |
 | SR_UserLog | game log | `0x7203` inner `0x4001`, answer `0x8001` | `sr-user-log game` | accepted by retail server (2026-12-12) |
 | SR_UserLog | server event log | `0x7203` inner `0x4018`, answer `0x8018` | `sr-user-log event` | accepted by retail server (2026-12-12) |
 | SR_UserLog | siege log | `0x7203` inner `0x400E`, answer `0x800E` | `sr-user-log siege` | accepted by retail server (2026-12-12) |
