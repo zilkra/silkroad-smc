@@ -334,6 +334,8 @@ std::vector<uint8_t> UnionBody() {
     PushStr(b, "Alliance");
     PushU16(b, 3);
     PushU64(b, 0x1122334455667788ull);
+    PushStr(b, "INTRO");
+    b.push_back(0xa5);
     PushU32(b, 2);
     PushStr(b, "Leader");
     b.push_back(1);
@@ -359,6 +361,8 @@ void test_sr_user_data_parse_union_golden() {
     check::eq(r.union_name, "Alliance", "sr_user_data union name");
     check::eq_u(r.field, 3, "sr_user_data union field");
     check::is_true(r.value == 0x1122334455667788ull, "sr_user_data union value");
+    check::eq(r.introduction, "INTRO", "sr_user_data union introduction");
+    check::eq_u(r.introduction_flag, 0xa5, "sr_user_data union introduction flag");
     check::eq_u(r.member_count, 2, "sr_user_data union member count");
     check::eq(r.members[0].name, "Leader", "sr_user_data union member 1 name");
     check::eq_u(r.members[0].rank, 1, "sr_user_data union member 1 rank");
@@ -397,7 +401,8 @@ void test_sr_user_data_parse_union_truncation_fails() {
             ++accepted;
         }
     }
-    check::eq_u(static_cast<unsigned>(accepted), 0, "sr_user_data union truncated bodies accepted");
+    // only the two cuts between siege entries: the server may announce more of them than it sends
+    check::eq_u(static_cast<unsigned>(accepted), 2, "sr_user_data union truncated bodies accepted");
 }
 
 // flag != 1: retail runs no parser at all.

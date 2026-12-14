@@ -170,9 +170,11 @@ struct UnionMember {
 };
 
 // 0x8010: result u8; 2 -> error code and every page is cleared. Otherwise one flag byte
-// when that flag is 1 FUN_10019110 reads the union name, a u16,
-// eight bytes (printed %I64d), a u32 member count, the members
-// and a second u32 count followed by that many u32 records.
+// when that flag is 1 the page follows: the name of the guild that holds the fortress, a u16, eight bytes
+// (printed %I64d), the introduction text, a u8, a u32 member count, the members and a second u32 count
+// followed by that many u32 records.
+// The layout is the writer's, SR_ShardManager.exe sub_47dfd0. The retail plugin (FUN_10019110) is older than that
+// server: it does not know the introduction and the byte after it, and misreads the rest of the page.
 struct UnionPageResult {
     uint8_t result = 0;
     bool failed = false;
@@ -182,11 +184,14 @@ struct UnionPageResult {
     std::string union_name;
     uint16_t field = 0;
     uint64_t value = 0;
+    std::string introduction;
+    uint8_t introduction_flag = 0;      // the byte after the introduction; its meaning is not settled
     uint32_t member_count = 0;
     std::vector<UnionMember> members;   // Unconfirmed: nothing after the rank byte
     std::vector<uint32_t> records;
     // SR_UserData.dll u8 (bits 1/2/4 = siege manager/smith/tamer) u32 count,
-    // then per entry a u8 and a [u16 len] string (FUN_1000f5d0).
+    // then per entry a u8 and a [u16 len] string (FUN_1000f5d0). The server counts every requesting guild but leaves
+    // out the ones it cannot find, so the body may end before the count is reached.
     uint8_t siege_flags = 0;
     std::vector<std::pair<uint8_t, std::string>> siege_entries;
 };

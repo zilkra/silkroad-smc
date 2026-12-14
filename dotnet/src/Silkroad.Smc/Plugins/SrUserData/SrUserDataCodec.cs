@@ -407,7 +407,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
                     error = "truncated error code";
                     return false;
                 }
-                result = new UnionPageResult(status, true, code, 0, false, Array.Empty<byte>(), 0, 0, 0,
+                result = new UnionPageResult(status, true, code, 0, false, Array.Empty<byte>(), 0, 0, Array.Empty<byte>(), 0, 0,
                     new List<UnionMember>(), new List<uint>(), 0, new List<UnionSiegeEntry>());
                 error = null;
                 return true;
@@ -419,13 +419,14 @@ namespace Silkroad.Smc.Plugins.SrUserData
             }
             if (flag != 1)
             {
-                result = new UnionPageResult(status, false, 0, flag, false, Array.Empty<byte>(), 0, 0, 0,
+                result = new UnionPageResult(status, false, 0, flag, false, Array.Empty<byte>(), 0, 0, Array.Empty<byte>(), 0, 0,
                     new List<UnionMember>(), new List<uint>(), 0, new List<UnionSiegeEntry>());
                 error = null;
                 return true;
             }
             if (!reader.TryString(out byte[] unionName) || !reader.TryU16(out ushort field) ||
-                !TryU64(reader, out ulong value) || !reader.TryU32(out uint memberCount))
+                !TryU64(reader, out ulong value) || !reader.TryString(out byte[] introduction) ||
+                !reader.TryU8(out byte introductionFlag) || !reader.TryU32(out uint memberCount))
             {
                 error = "truncated union header";
                 return false;
@@ -466,7 +467,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
                 return false;
             }
             List<UnionSiegeEntry> siegeEntries = new List<UnionSiegeEntry>();
-            for (uint i = 0; i < entries; i++)
+            for (uint i = 0; i < entries && reader.Remaining > 0; i++)   // the server may send fewer than it announces
             {
                 if (!reader.TryU8(out byte kind) || !reader.TryString(out byte[] text))
                 {
@@ -475,7 +476,8 @@ namespace Silkroad.Smc.Plugins.SrUserData
                 }
                 siegeEntries.Add(new UnionSiegeEntry(kind, text));
             }
-            result = new UnionPageResult(status, false, 0, flag, true, unionName, field, value, memberCount, members,
+            result = new UnionPageResult(status, false, 0, flag, true, unionName, field, value, introduction,
+                introductionFlag, memberCount, members,
                 records, siegeFlags, siegeEntries);
             error = null;
             return true;

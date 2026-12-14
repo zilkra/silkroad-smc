@@ -316,7 +316,8 @@ int PrintAnswer(const silkroad::net::Packet &pkt, bool json, std::ostream &out) 
                 out << ",\"flag\":" << static_cast<unsigned>(r.flag);
                 if (r.has_union) {
                     out << ",\"unionName\":" << JsonString(r.union_name) << ",\"field\":" << r.field
-                        << ",\"value\":" << r.value << ",\"members\":[";
+                        << ",\"value\":" << r.value << ",\"introduction\":" << JsonString(r.introduction)
+                        << ",\"introductionFlag\":" << static_cast<unsigned>(r.introduction_flag) << ",\"members\":[";
                     for (size_t i = 0; i < r.members.size(); ++i) {
                         if (i) out << ',';
                         out << "{\"name\":" << JsonString(r.members[i].name) << ",\"rank\":"
@@ -339,6 +340,7 @@ int PrintAnswer(const silkroad::net::Packet &pkt, bool json, std::ostream &out) 
         } else {
             out << "union " << SafeText(r.union_name) << ", field " << r.field << ", value " << r.value
                 << ", " << r.members.size() << " member(s)\n";
+            if (!r.introduction.empty()) out << "  introduction: " << SafeText(r.introduction) << "\n";
             for (const UnionMember &m : r.members) {
                 out << "  " << SafeText(m.name) << " : " << UnionRankName(m.rank) << " ("
                     << static_cast<unsigned>(m.rank) << ")\n";

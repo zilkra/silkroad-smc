@@ -15,6 +15,9 @@ All notable changes to silkroad-smc are listed here. The format follows
 
 - `sr-user-data`: page 5 is the quest list of a character and takes a character name. It moved from `guild` to `char`.
 - `sr-user-edit account` prints the user's JID, which `rename` needs, instead of raw bytes (`AccountResult` has `jid` / `Jid`).
+- `sr-user-data siege`: the server sends an introduction text and one more byte before the member count. The old reader did not
+  expect them and misread the rest of the page (`UnionPageResult` has `introduction` / `Introduction` and `introduction_flag` /
+  `IntroductionFlag`). It also accepts fewer requesting guilds than the server announces. Not seen on a live server yet.
 
 ### Changed
 

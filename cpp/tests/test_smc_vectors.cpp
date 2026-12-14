@@ -1471,6 +1471,8 @@ void SrUserDataCase(const Case &c) {
                 v.SameBytes("union_name", Bytes(r.union_name.begin(), r.union_name.end()), v.Hex("union_name"));
                 v.SameNum("field_u16", r.field, v.Num("field_u16"));
                 v.Same("value", std::to_string(r.value), v.Raw("value"));
+                v.SameBytes("introduction", Bytes(r.introduction.begin(), r.introduction.end()), v.Hex("introduction"));
+                v.SameNum("introduction_flag_u8", r.introduction_flag, v.Num("introduction_flag_u8"));
                 v.SameNum("member_count_u32", r.member_count, v.Num("member_count_u32"));
                 v.SameNum("members", static_cast<unsigned>(r.members.size()), v.Dec("members"));
                 for (size_t i = 0; i < r.members.size() && i < v.Dec("members"); ++i) {

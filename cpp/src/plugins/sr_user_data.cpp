@@ -39,6 +39,8 @@ class Reader {
 public:
     explicit Reader(const std::vector<uint8_t> &body) : body_(body) {}
 
+    size_t Left() const { return body_.size() - pos_; }
+
     bool U8(uint8_t &v) {
         if (pos_ + 1 > body_.size()) return false;
         v = body_[pos_++];
@@ -338,7 +340,8 @@ bool ParseUnionPage(const silkroad::net::Packet &pkt, UnionPageResult &out, std:
     }
     if (out.flag != 1) return true;   // only flag 1 runs the union parser
     out.has_union = true;
-    if (!r.Str(out.union_name) || !r.U16(out.field) || !r.U64(out.value) || !r.U32(out.member_count)) {
+    if (!r.Str(out.union_name) || !r.U16(out.field) || !r.U64(out.value) ||
+        !r.Str(out.introduction) || !r.U8(out.introduction_flag) || !r.U32(out.member_count)) {
         why = "truncated union header";
         return false;
     }
@@ -372,7 +375,7 @@ bool ParseUnionPage(const silkroad::net::Packet &pkt, UnionPageResult &out, std:
         why = "truncated siege entry count";
         return false;
     }
-    for (uint32_t i = 0; i < entries; ++i) {
+    for (uint32_t i = 0; i < entries && r.Left() > 0; ++i) {   // the server may send fewer than it announces
         uint8_t kind = 0;
         std::string text;
         if (!r.U8(kind) || !r.Str(text)) {

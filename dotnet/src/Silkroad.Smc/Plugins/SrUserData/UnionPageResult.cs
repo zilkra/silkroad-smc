@@ -6,7 +6,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
     public sealed class UnionPageResult
     {
         internal UnionPageResult(byte result, bool failed, byte errorCode, byte flag, bool hasUnion, byte[] unionName,
-            ushort field, ulong value, uint memberCount, IReadOnlyList<UnionMember> members, IReadOnlyList<uint> records,
+            ushort field, ulong value, byte[] introduction, byte introductionFlag, uint memberCount, IReadOnlyList<UnionMember> members, IReadOnlyList<uint> records,
             byte siegeFlags, IReadOnlyList<UnionSiegeEntry> siegeEntries)
         {
             Result = result;
@@ -17,6 +17,8 @@ namespace Silkroad.Smc.Plugins.SrUserData
             UnionName = unionName;
             Field = field;
             Value = value;
+            Introduction = introduction;
+            IntroductionFlag = introductionFlag;
             MemberCount = memberCount;
             Members = members;
             Records = records;
@@ -48,6 +50,12 @@ namespace Silkroad.Smc.Plugins.SrUserData
         /// <summary>The eight-byte value after the u16, as a u64.</summary>
         public ulong Value { get; }
 
+        /// <summary>The introduction text of the fortress, raw bytes.</summary>
+        public byte[] Introduction { get; }
+
+        /// <summary>The byte after the introduction; its meaning is not settled.</summary>
+        public byte IntroductionFlag { get; }
+
         /// <summary>The member count.</summary>
         public uint MemberCount { get; }
 
@@ -60,7 +68,7 @@ namespace Silkroad.Smc.Plugins.SrUserData
         /// <summary>The siege flags byte (bits 1/2/4 are the siege manager, smith and tamer).</summary>
         public byte SiegeFlags { get; }
 
-        /// <summary>The siege entries.</summary>
+        /// <summary>The siege entries. The server may send fewer than it announces.</summary>
         public IReadOnlyList<UnionSiegeEntry> SiegeEntries { get; }
     }
 }

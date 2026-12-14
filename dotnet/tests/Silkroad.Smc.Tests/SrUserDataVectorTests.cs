@@ -163,6 +163,8 @@ namespace Silkroad.Smc.Tests
                             Assert.Equal(c.Bytes("union_name"), union.UnionName);
                             Assert.Equal(c.Num("field_u16"), (uint)union.Field);
                             Assert.Equal(U64(c, "value"), union.Value);
+                            Assert.Equal(c.Bytes("introduction"), union.Introduction);
+                            Assert.Equal(c.Num("introduction_flag_u8"), (uint)union.IntroductionFlag);
                             Assert.Equal(c.Num("member_count_u32"), union.MemberCount);
                             Assert.Equal(c.Dec("members"), union.Members.Count);
                             for (int i = 0; i < union.Members.Count; i++)
