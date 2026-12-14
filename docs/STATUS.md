@@ -21,6 +21,8 @@ Details and sources for each plugin are in [docs/plugins](plugins), and the sess
 The retail test server answers only the plugins that its own GlobalManager and ShardManager handle. A request
 with no answer there is not proof that the layout is wrong; it is not proof that it is right either.
 
+Which requests have the same bytes as the retail console: [retail-console-check.md](retail-console-check.md).
+
 | Plugin | Operation | Opcodes | Verb | State |
 |---|---|---|---|---|
 | session | log in | `0x2001`, `0x7001`, `0xB001` | (every command) | accepted by retail server (2026-12-12) |
