@@ -637,6 +637,22 @@ int run_smc_server_control_tests() {
     }
     done("test_smc_server_control_decode_topology_states");
 
+    // the reason texts of the console's tables, and the watchdog map's "any window open"
+    CHECK(std::string(sc::LaunchFailureReason(2)) == "invalid path : create process failed" && std::string(sc::LaunchFailureReason(9)) == "unknown reason");
+    CHECK(std::string(sc::ShutdownFailureReason(2)) == "cannot find process" && std::string(sc::ShutdownFailureReason(0)) == "invalid server id");
+    CHECK(std::string(sc::ServiceFailureReason(1)) == "relaymsg failed" && std::string(sc::ServiceFailureReason(7)) == "unknown reason");
+    CHECK(std::string(sc::ServiceOperationText(1)) == "START_SERVICE" && std::string(sc::ServiceOperationText(2)) == "STOP_SERVICE" &&
+          std::string(sc::ServiceOperationText(0)) == "abnormal condition");
+    {
+        sc::SmcCommandWatchdogs wd;
+        CHECK(!wd.Any());
+        wd.Arm(3, 1000, 0);
+        CHECK(wd.Any());
+        wd.Release(3);
+        CHECK(!wd.Any());
+    }
+    done("test_smc_server_control_reason_texts");
+
     run_server_control_verb_tests(done);
 
     return 0;

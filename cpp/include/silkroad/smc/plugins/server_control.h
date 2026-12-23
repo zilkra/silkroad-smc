@@ -111,6 +111,7 @@ class SmcCommandWatchdogs {
 public:
     void Arm(uint16_t node_id, uint32_t timeout_ms, uint32_t now_ms);
     bool IsLocked(uint16_t node_id) const;
+    bool Any() const;                       // some node still has a window open
     void Release(uint16_t node_id);
     // Removes and returns the node ids whose window elapsed.
     std::vector<uint16_t> Expire(uint32_t now_ms);
@@ -296,6 +297,13 @@ struct TopologyState {
     uint32_t state = 0;
 };
 bool DecodeTopologyStates(const silkroad::net::Packet &pkt, std::vector<TopologyState> &out, std::string &why);
+
+// The console's texts for the answers above (ServerControl.dll tables; docs/plugins/ServerControl.md). A reason outside the
+// table gives "unknown reason".
+const char *LaunchFailureReason(uint8_t reason);      // 0xB006: 1 .. 4
+const char *ShutdownFailureReason(uint8_t reason);    // 0xB007: 0 .. 4 (0xB308 has its own table, not in the export)
+const char *ServiceFailureReason(uint8_t reason);     // 0xB008: 0 .. 2
+const char *ServiceOperationText(uint8_t operation);  // 1 "START_SERVICE", 2 "STOP_SERVICE", else "abnormal condition"
 
 // 0xB010: [u8 result]; result == 2 -> nothing else is read. Otherwise [u16 shard id][u8 mode], then (only
 // when the console knows the shard, which a parser cannot know) mode == 0 -> a string [u16 len][bytes], else [u16 max user].

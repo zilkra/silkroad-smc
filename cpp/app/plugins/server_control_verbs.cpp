@@ -339,9 +339,8 @@ int RunServiceOp(Link &link, const std::vector<std::string> &args, std::ostream 
         return Fail(out, json, nullptr, nullptr, Cat("malformed 0xB008 answer: ", why), 1);
     }
     const bool ok = r.first == 1;   // ServerControl.dll FUN_10011a80: the first byte is the result
-    const char *operation = r.third == kServiceStart ? "START_SERVICE" : r.third == kServiceStop ? "STOP_SERVICE" : "abnormal condition";
-    // The failure reasons of the console's table (ServerControl.dll 0x1005a38c).
-    const char *reason = r.second == 0 ? "invalid server id" : r.second == 1 ? "relaymsg failed" : r.second == 2 ? "invalid server" : "unknown reason";
+    const char *operation = ServiceOperationText(r.third);
+    const char *reason = ServiceFailureReason(r.second);
     if (json) {
         out << "{\"plugin\":\"server-control\",\"verb\":\"" << verb << "\",\"ok\":" << (ok ? "true" : "false")
             << ",\"result\":" << unsigned(r.first) << ",\"reason\":" << unsigned(r.second) << ",\"operation\":"

@@ -94,6 +94,7 @@ void SmcCommandWatchdogs::Arm(uint16_t node_id, uint32_t timeout_ms, uint32_t no
     w_[node_id] = W{now_ms, timeout_ms};
 }
 bool SmcCommandWatchdogs::IsLocked(uint16_t node_id) const { return w_.find(node_id) != w_.end(); }
+bool SmcCommandWatchdogs::Any() const { return !w_.empty(); }
 void SmcCommandWatchdogs::Release(uint16_t node_id) { w_.erase(node_id); }
 std::vector<uint16_t> SmcCommandWatchdogs::Expire(uint32_t now_ms) {
     std::vector<uint16_t> done;
@@ -318,6 +319,41 @@ bool ParseServiceAnswer(const silkroad::net::Packet &pkt, ServiceAnswer &out, st
     }
     out = a;
     return true;
+}
+
+const char *LaunchFailureReason(uint8_t reason) {
+    switch (reason) {
+    case 1: return "invalid module id";
+    case 2: return "invalid path : create process failed";
+    case 3: return "relaymsg failed";
+    case 4: return "invalid server id";
+    default: return "unknown reason";
+    }
+}
+
+const char *ShutdownFailureReason(uint8_t reason) {
+    switch (reason) {
+    case 0: return "invalid server id";
+    case 1: return "invalid module id";
+    case 2: return "cannot find process";
+    case 3: return "relaymsg failed";
+    case 4: return "invalid server id";
+    default: return "unknown reason";
+    }
+}
+
+// The failure reasons of the console's table (ServerControl.dll 0x1005a38c).
+const char *ServiceFailureReason(uint8_t reason) {
+    switch (reason) {
+    case 0: return "invalid server id";
+    case 1: return "relaymsg failed";
+    case 2: return "invalid server";
+    default: return "unknown reason";
+    }
+}
+
+const char *ServiceOperationText(uint8_t operation) {
+    return operation == kServiceStart ? "START_SERVICE" : operation == kServiceStop ? "STOP_SERVICE" : "abnormal condition";
 }
 
 bool DecodeFacultyAnswer(const silkroad::net::Packet &pkt, FacultyReply &out, std::string &why) {
