@@ -188,7 +188,7 @@ silkroad::net::Packet ArchitectureAnswer(uint8_t gateway_state = 5, uint16_t sha
         rec[6] = 0x44; rec[7] = 0x33; rec[8] = 0x22; rec[9] = 0x11;
         rec[0xa] = static_cast<uint8_t>(i);
         Put16(rec, 0xc, i == 1 ? 0 : 1);    // certifier: process 1
-        rec[0x10] = i == 3 ? shard_state : i == 4 ? gateway_state : 5;   // by default 3 is offline, the others operating
+        rec[0x10] = static_cast<uint8_t>(i == 3 ? shard_state : i == 4 ? gateway_state : 5);   // by default 3 is offline, the others operating
         if (i == 3) Put16(rec, 4, shard);
         b.push_back(1);
         b.insert(b.end(), rec.begin(), rec.end());

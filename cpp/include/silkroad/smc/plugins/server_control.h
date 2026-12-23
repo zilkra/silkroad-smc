@@ -138,7 +138,8 @@ SmcRefusal PrepareShutdown(const SmcNode& node, const std::vector<SmcNode>& all,
                            uint32_t now_ms, bool forced, silkroad::net::Packet& out);
 // FUN_10008940 (start / stop service): a node of a shard must be in state 4; a node of no shard must be in state 4 and be
 // a GatewayServer; a Certification or MachineManager is never sent. Then the node must not be control-locked. On success
-// arms the 1000 ms per-node watchdog and returns the 0x7008 frame.
+// arms the 1000 ms per-node watchdog and returns the 0x7008 frame. The console's machine boxes hold no server processes
+// and have no start / stop entry, so there is no case that sends without the state test.
 SmcRefusal PrepareServiceStartStop(const SmcNode& node, SmcCommandWatchdogs& wd, uint32_t now_ms, bool start,
                                    silkroad::net::Packet& out);
 
