@@ -154,8 +154,8 @@ void Put16(std::vector<uint8_t> &b, size_t at, uint16_t v) {
 
 // A 0xB002 with five programs and five processes on one machine. Program ids: 1 Certification, 2 MachineManager,
 // 3 SR_ShardManager, 4 GatewayServer, 5 GlobalManager. Process id = program id; 3 is offline, the others are up.
-// The machine's MachineManager is process 2.
-silkroad::net::Packet ArchitectureAnswer() {
+// The machine's MachineManager is process 2. The gateway's state and the shard of process 3 and its state can be chosen.
+silkroad::net::Packet ArchitectureAnswer(uint8_t gateway_state = 5, uint16_t shard = 0, uint8_t shard_state = 0) {
     static const char *const kNames[] = {"Certification", "MachineManager", "SR_ShardManager", "GatewayServer", "GlobalManager"};
     silkroad::net::Packet p;
     p.opcode = 0xb002;
@@ -188,7 +188,8 @@ silkroad::net::Packet ArchitectureAnswer() {
         rec[6] = 0x44; rec[7] = 0x33; rec[8] = 0x22; rec[9] = 0x11;
         rec[0xa] = static_cast<uint8_t>(i);
         Put16(rec, 0xc, i == 1 ? 0 : 1);    // certifier: process 1
-        rec[0x10] = i == 3 ? 0 : 5;         // state: 3 offline, others operating
+        rec[0x10] = i == 3 ? shard_state : i == 4 ? gateway_state : 5;   // by default 3 is offline, the others operating
+        if (i == 3) Put16(rec, 4, shard);
         b.push_back(1);
         b.insert(b.end(), rec.begin(), rec.end());
     }
@@ -243,14 +244,15 @@ void run_server_control_verb_tests(const std::function<void(const char *)> &done
     check::is_true(Sent(0x7007), "shutdown_gateway sends 0x7007");
     done("test_smc_server_control_shutdown_and_kill_are_refused_like_the_console");
 
-    // start-service / stop-service: not for a server that is down.
-    ExpectRefused({"server-control", "start-service", "3", "--yes"}, "is not up", 0x7008, "start_service_offline");
+    // start-service / stop-service: a node the console passes by gets no frame.
+    ExpectRefused({"server-control", "start-service", "3", "--yes"}, "nothing was sent", 0x7008, "start_service_offline");
+    ExpectRefused({"server-control", "start-service", "4", "--yes"}, "nothing was sent", 0x7008, "start_service_gateway_state_5");
     g_transport.Reset();
-    g_transport.Feed(ArchitectureAnswer());
+    g_transport.Feed(ArchitectureAnswer(4));
     g_transport.Feed(Answer(0xb008, {0x01, 0x00, 0x01, 0x04, 0x00}));
     check::is_true(RunVerb({"server-control", "start-service", "4", "--yes"}, text) == 0, "start_service_gateway exit 0");
     check::is_true(Sent(0x7008), "start_service_gateway sends 0x7008");
-    done("test_smc_server_control_service_commands_are_refused_for_a_server_that_is_down");
+    done("test_smc_server_control_service_commands_follow_the_state_rule");
 
     // set-service-type takes the words and the numbers; 1 is examine and 2 is hidden.
     for (const char *word : {"hidden", "HIDDEN", "2"}) {
@@ -353,11 +355,11 @@ struct MonitorRig {
     std::unique_ptr<silkroad::smc::Link> link;
     std::unique_ptr<sc::Monitor> monitor;
 
-    explicit MonitorRig(bool with_list) {
+    explicit MonitorRig(bool with_list, uint8_t gateway_state = 5, uint16_t shard = 0, uint8_t shard_state = 0) {
         g_transport.Reset();
         g_transport.Feed(Pkt(0x2001, kGmIdent));
         g_transport.Feed(Pkt(0xb001, {0x01}));
-        if (with_list) g_transport.Feed(ArchitectureAnswer());
+        if (with_list) g_transport.Feed(ArchitectureAnswer(gateway_state, shard, shard_state));
         silkroad::smc::Link::Options options;
         options.security_handshake = false;
         link = std::make_unique<silkroad::smc::Link>(g_transport, options);
@@ -507,13 +509,15 @@ void run_monitor_tests(const std::function<void(const char *)> &done) {
 
     // shutdown_button: 10000 ms for shutdown, 60000 ms for kill, one lock per node for every command.
     {
-        MonitorRig rig(true);
+        MonitorRig rig(true, 4);
         rig.Type(2000, "shutdown 4");
         CHECK((BodiesSent(0x7007) == Bodies{{0x04, 0x00}}));
         rig.Type(2500, "kill 4");
         CHECK(CountSent(0x7308) == 0 && Has(rig.Text(), "control locked"));
         rig.Type(2600, "start-service 4");   // the same map: a service command is held by a shutdown lock
-        CHECK(CountSent(0x7008) == 0);
+        CHECK(CountSent(0x7008) == 0 && Has(rig.Text(), "refused: start service failed : 4:GatewayServer - control locked; nothing was sent"));
+        rig.Type(2700, "stop-service 4");
+        CHECK(CountSent(0x7008) == 0 && Has(rig.Text(), "refused: stop service failed : 4:GatewayServer - control locked; nothing was sent"));
         rig.Type(11999, "kill 4");
         CHECK(CountSent(0x7308) == 0);
         rig.At(12000);
@@ -551,18 +555,20 @@ void run_monitor_tests(const std::function<void(const char *)> &done) {
 
     // start_stop_button: 1000 ms per node; another node is not held.
     {
-        MonitorRig rig(true);
+        MonitorRig rig(true, 4, 1, 0);   // node 3 belongs to shard 1 and is offline
         rig.Type(3000, "start-service 4");
         CHECK((BodiesSent(0x7008) == Bodies{{0x01, 0x04, 0x00}}));
         rig.Type(3999, "stop-service 4");
-        CHECK(CountSent(0x7008) == 1 && Has(rig.Text(), "control locked"));
+        CHECK(CountSent(0x7008) == 1 && Has(rig.Text(), "refused: stop service failed : 4:GatewayServer - control locked; nothing was sent"));
+        rig.Type(3999, "start-service 4");
+        CHECK(CountSent(0x7008) == 1 && Has(rig.Text(), "refused: start service failed : 4:GatewayServer - control locked; nothing was sent"));
         rig.Type(4000, "stop-service 4");
         CHECK(CountSent(0x7008) == 2 && BodiesSent(0x7008)[1] == std::vector<uint8_t>({0x02, 0x04, 0x00}));
-        rig.Type(4000, "start-service 3");   // offline: not up
-        CHECK(CountSent(0x7008) == 2 && Has(rig.Text(), "server is not up : 3:SR_ShardManager"));
-        rig.Feed(TopologyPush({{3, 5}}));
+        rig.Type(4000, "start-service 3");   // not in state 4: passed by
+        CHECK(CountSent(0x7008) == 2 && !rig.monitor->IsLocked(3) && Has(rig.Text(), "start-service node 3 SR_ShardManager: nothing was sent"));
+        rig.Feed(TopologyPush({{3, 4}}));
         rig.At(4001);
-        rig.Type(4001, "start-service 3");   // now up, and node 4's lock does not hold it
+        rig.Type(4001, "start-service 3");   // now in state 4, and node 4's lock does not hold it
         CHECK(CountSent(0x7008) == 3);
         // the answer releases the node before the window ends
         rig.Feed(Answer(0xb008, {0x01, 0x00, 0x02, 0x04, 0x00}));
@@ -938,17 +944,39 @@ int run_smc_server_control_tests() {
               sc::kSmcServiceWatchdogMs == 1000 && sc::kSmcPluginTimerMs == 5000);
     }
     done("test_smc_server_control_shutdown_locks_are_10_and_60_seconds");
-    {   // start / stop service: up nodes only, 1000 ms per node
-        const std::vector<sc::SmcNode> nodes = SweepNodes();
+    {   // start / stop service: state 4, and a GatewayServer when the node has no shard; 1000 ms per node
+        std::vector<sc::SmcNode> nodes = SweepNodes();
+        nodes[4].gateway = true;    // node 10, no shard
+        nodes[4].state = 4;
+        nodes[5].shard_id = 1;      // node 11, state 4
         sc::SmcCommandWatchdogs wd;
         silkroad::net::Packet req;
-        CHECK(sc::PrepareServiceStartStop(nodes[3], wd, 0, true, req) == sc::SmcRefusal::ServiceNotUp && req.opcode == 0 && !wd.IsLocked(9));
+        const auto passed_by = [&](sc::SmcNode n) {
+            return sc::PrepareServiceStartStop(n, wd, 0, true, req) == sc::SmcRefusal::ServiceNotSent && req.opcode == 0 && !wd.IsLocked(n.id);
+        };
+        CHECK(passed_by(nodes[3]));   // offline
+        sc::SmcNode n = nodes[4];
+        n.state = 5;
+        CHECK(passed_by(n));          // gateway in state 5
+        n.state = 4;
+        n.gateway = false;
+        CHECK(passed_by(n));          // no shard and not a gateway
+        n = nodes[5];
+        n.state = 5;
+        CHECK(passed_by(n));          // shard node in state 5
+        n.state = 4;
+        n.kind = sc::SmcModuleKind::MachineManager;
+        CHECK(passed_by(n));
+        n.kind = sc::SmcModuleKind::Certification;
+        CHECK(passed_by(n));
         CHECK(sc::PrepareServiceStartStop(nodes[4], wd, 100, true, req) == sc::SmcRefusal::None && Bytes(req, 0x7008, {0x01, 0x0a, 0x00}));
-        CHECK(sc::PrepareServiceStartStop(nodes[4], wd, 1099, false, req) == sc::SmcRefusal::ControlLocked);
+        CHECK(sc::PrepareServiceStartStop(nodes[4], wd, 1099, false, req) == sc::SmcRefusal::StopControlLocked);
+        CHECK(sc::PrepareServiceStartStop(nodes[4], wd, 1099, true, req) == sc::SmcRefusal::StartControlLocked);
         CHECK(sc::PrepareServiceStartStop(nodes[5], wd, 1099, false, req) == sc::SmcRefusal::None && Bytes(req, 0x7008, {0x02, 0x0b, 0x00}));
         CHECK(wd.Expire(1100) == std::vector<uint16_t>{10});
         CHECK(sc::PrepareServiceStartStop(nodes[4], wd, 1100, false, req) == sc::SmcRefusal::None);
-        CHECK(std::string(sc::SmcRefusalText(sc::SmcRefusal::ServiceNotUp)).find("not up") != std::string::npos);
+        CHECK(std::string(sc::SmcRefusalText(sc::SmcRefusal::StartControlLocked)) == "start service failed : ^3%d:^4%s ^0- ^2control locked");
+        CHECK(std::string(sc::SmcRefusalText(sc::SmcRefusal::StopControlLocked)) == "stop service failed : ^3%d:^4%s ^0- ^2control locked");
     }
     done("test_smc_server_control_service_lock_is_1000_ms_per_node");
 

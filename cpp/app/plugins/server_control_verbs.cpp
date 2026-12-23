@@ -281,6 +281,7 @@ int CheckBeforeSending(Link &link, bool json, const char *verb, uint16_t id, Gat
     case Gate::StartService: refusal = PrepareServiceStartStop(node, watchdogs, 0, true, request); break;
     case Gate::StopService: refusal = PrepareServiceStartStop(node, watchdogs, 0, false, request); break;
     }
+    if (refusal == SmcRefusal::ServiceNotSent) return Fail(out, json, "server-control", verb, "nothing was sent", 1);
     if (refusal != SmcRefusal::None) {
         return Fail(out, json, "server-control", verb,
                     "refused: " + RefusalMessage(refusal, *target) + "; nothing was sent", 1);

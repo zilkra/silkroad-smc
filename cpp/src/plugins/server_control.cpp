@@ -85,7 +85,9 @@ const char* SmcRefusalText(SmcRefusal r) {
             return "launch server failed : ^3%d:^4%s ^0- ^2machine manager is offline";
         case SmcRefusal::ControlLocked: return "launch server failed : ^3%d:^4%s ^0- ^2control locked";
         case SmcRefusal::IllegalServerModule: return "illegal server module : ^3%d:^4%s";
-        case SmcRefusal::ServiceNotUp: return "server is not up : ^3%d:^4%s";
+        case SmcRefusal::ServiceNotSent: return "";
+        case SmcRefusal::StartControlLocked: return "start service failed : ^3%d:^4%s ^0- ^2control locked";
+        case SmcRefusal::StopControlLocked: return "stop service failed : ^3%d:^4%s ^0- ^2control locked";
     }
     return "";
 }
@@ -151,8 +153,11 @@ SmcRefusal PrepareShutdown(const SmcNode& node, const std::vector<SmcNode>& all,
 
 SmcRefusal PrepareServiceStartStop(const SmcNode& node, SmcCommandWatchdogs& wd, uint32_t now_ms, bool start,
                                    silkroad::net::Packet& out) {
-    if (!IsProbeable(node.state)) return SmcRefusal::ServiceNotUp;
-    if (wd.IsLocked(node.id)) return SmcRefusal::ControlLocked;
+    if (node.kind == SmcModuleKind::Certification || node.kind == SmcModuleKind::MachineManager ||
+        node.state != 4 || (node.shard_id == 0 && !node.gateway)) {
+        return SmcRefusal::ServiceNotSent;
+    }
+    if (wd.IsLocked(node.id)) return start ? SmcRefusal::StartControlLocked : SmcRefusal::StopControlLocked;
     wd.Arm(node.id, kSmcServiceWatchdogMs, now_ms);
     out = BuildServiceStartStop(start, node.id);
     return SmcRefusal::None;

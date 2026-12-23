@@ -384,6 +384,10 @@ void Monitor::Gated(const std::string &verb, uint16_t id) {
     } else {
         refusal = PrepareServiceStartStop(node, watchdogs_, now, verb == "start-service", request);
     }
+    if (refusal == SmcRefusal::ServiceNotSent) {
+        Say(Cat(verb, " ", NameOf(id), ": nothing was sent"));
+        return;
+    }
     if (refusal != SmcRefusal::None) {
         Say("refused: " + RefusalMessage(refusal, servers_[i]) + "; nothing was sent");
         return;

@@ -13,6 +13,8 @@ SmcNode ToNode(const ServerProcess &p) {
     else if (p.program == "MachineManager") n.kind = SmcModuleKind::MachineManager;
     n.certifier_id = p.certifier_id;
     n.machine_id = p.machine_manager_id;
+    n.shard_id = p.shard_id;
+    n.gateway = p.program == "GatewayServer";
     return n;
 }
 

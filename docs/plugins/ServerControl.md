@@ -93,9 +93,10 @@ server list (a fresh `0xB002`), find the node, and refuse with exit code 1 and n
 override. `launch`: the node must be offline (state 0 or 8), its certifier must be known and not offline, its machine must be listed and the
 machine's MachineManager must be in state 5. `shutdown` and `kill`: the node must not be offline, its program must not be
 `GlobalManager`, `Certification` or `MachineManager` ("illegal server module"), then the same certifier and MachineManager checks.
-`start-service` and `stop-service`: the node must be in the list and up (state 4 or 5). The console filters further by the kind of
-tree item it was started from (state 4 and the program `GatewayServer` for one kind); the meaning of those kinds is not decoded, so the
-verbs refuse only what no kind accepts. The "control locked" refusal needs a command still pending from the same console, which a
+`start-service` and `stop-service`: the node must be in the list and in state 4; a node of no shard must also be a
+`GatewayServer`, and a `Certification` or `MachineManager` is never sent. A node that fails this gets no message from the console;
+`smc` says only "nothing was sent". A held node is refused with "start service failed" or "stop service failed" and "control locked".
+The "control locked" refusal needs a command still pending from the same console, which a
 one-shot `smc` run never has; `monitor` keeps one watchdog map across the commands typed to it.
 
 `monitor` is the long-running console. It does on a clock what the plugin does while its window is open: the one `0x7012` at connect,
@@ -117,7 +118,6 @@ pair), plus the unsolicited `0x2005`. Watchdogs the console arms before sending:
 
 1. The names of the eight `0xB009` performance counters, and the `0x4014` frame-size bound.
 2. What the second and third `0x2005` kind-2 values (`[u32 key][u32 value]`) are.
-3. The item kinds of the console's tree that decide the `start-service` / `stop-service` filter.
 5. Not done: the all-shard `0x7011` sweep (`FUN_10008840`) filters shards by a console-side state call
    (`+0x80`, `!= 2`) that is not in the export, so no verb sends it; `set-service-type` covers the per-shard menu action.
 6. Not a message: the alarm window flow lives in `CommonGuiControl.dll`.

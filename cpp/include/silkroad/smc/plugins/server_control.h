@@ -66,6 +66,8 @@ struct SmcNode {
     uint16_t certifier_id = 0;       // record +0x0c (ushort[6]): the certifier module id
     uint16_t machine_id = 0;         // *(record +0x18 -> +0x45): the machine the server is installed on
     uint16_t pending_probes = 0;     // the per-node counter at the cached slot +4
+    uint16_t shard_id = 0;           // 0 for a process that serves no single shard
+    bool gateway = false;            // the program is GatewayServer
 };
 
 // ---- frame builders -----------------------------------------------------------------------------------------
@@ -99,9 +101,11 @@ enum class SmcRefusal {
     CertifierNotOnline,          // "launch server failed : %d:%s - certifier is not online"
     IllegalMachine,              // "... server installed in illegal machine"
     MachineManagerOffline,       // "... machine manager is offline"
-    ControlLocked,               // "... control locked"
+    ControlLocked,               // "... control locked"                     (launch / shutdown)
     IllegalServerModule,         // "illegal server module : %d:%s"          (shutdown of GM/Cert/MM)
-    ServiceNotUp,                // "server is not up : %d:%s"               (start / stop service; the console's own wording is not in the export)
+    ServiceNotSent,              // no text: start / stop service passes this node by without a message
+    StartControlLocked,          // "start service failed : %d:%s - control locked"
+    StopControlLocked,           // "stop service failed : %d:%s - control locked"
 };
 const char* SmcRefusalText(SmcRefusal r);
 
@@ -132,8 +136,9 @@ SmcRefusal PrepareLaunch(const SmcNode& node, const std::vector<SmcNode>& all, S
 // machine / lock checks as launch; arms 10000 ms (normal, 0x7007) or 60000 ms (forced, 0x7308).
 SmcRefusal PrepareShutdown(const SmcNode& node, const std::vector<SmcNode>& all, SmcCommandWatchdogs& wd,
                            uint32_t now_ms, bool forced, silkroad::net::Packet& out);
-// FUN_10008940 (start / stop service): the node must be up (state 4 or 5; the console's item kinds that narrow this
-// are not decoded) and not control-locked. On success arms the 1000 ms per-node watchdog and returns the 0x7008 frame.
+// FUN_10008940 (start / stop service): a node of a shard must be in state 4; a node of no shard must be in state 4 and be
+// a GatewayServer; a Certification or MachineManager is never sent. Then the node must not be control-locked. On success
+// arms the 1000 ms per-node watchdog and returns the 0x7008 frame.
 SmcRefusal PrepareServiceStartStop(const SmcNode& node, SmcCommandWatchdogs& wd, uint32_t now_ms, bool start,
                                    silkroad::net::Packet& out);
 
