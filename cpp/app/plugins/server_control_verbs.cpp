@@ -5,6 +5,7 @@
 
 #include "cli.h"
 #include "plugins/server_control_common.h"
+#include "plugins/server_control_monitor.h"
 #include "silkroad/smc/link.h"
 #include "text_safe.h"
 
@@ -642,6 +643,7 @@ void RegisterServerControlVerbs() {
     RegisterVerb(Make("refresh-franchise-ip", true, RunRefreshFranchise));
     RegisterVerb(Make("suspect-register", true, RunSuspectRegister));
     RegisterVerb(Make("suspect-unregister", true, RunSuspectUnregister));
+    RegisterVerb(WithFlag("--no-polls", Make("monitor", true, RunMonitor)));
 }
 
 }  // namespace server_control
