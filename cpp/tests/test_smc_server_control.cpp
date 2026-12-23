@@ -42,6 +42,25 @@ bool AllPrefixesFail(uint16_t op, const std::vector<uint8_t> &body, size_t from,
     return true;
 }
 
+// ---- the sweeps and the command locks, as a console that stays up uses them -----------------------------------------
+sc::SmcNode MakeNode(uint16_t id, int state, sc::SmcModuleKind kind = sc::SmcModuleKind::Other, uint16_t certifier = 1,
+                     uint16_t machine = 2) {
+    sc::SmcNode n;
+    n.id = id;
+    n.state = state;
+    n.kind = kind;
+    n.certifier_id = certifier;
+    n.machine_id = machine;
+    return n;
+}
+
+// Node 1 Certification (up), node 2 MachineManager (up), node 5 GlobalManager, node 9 offline, node 10 operating.
+std::vector<sc::SmcNode> SweepNodes() {
+    return {MakeNode(1, 5, sc::SmcModuleKind::Certification, 0, 0), MakeNode(2, 5, sc::SmcModuleKind::MachineManager, 1, 0),
+            MakeNode(5, 5, sc::SmcModuleKind::GlobalManager, 1, 2), MakeNode(9, 8), MakeNode(10, 5), MakeNode(11, 4),
+            MakeNode(12, 0)};
+}
+
 // ---- the verbs, against a scripted GlobalManager --------------------------------------------------------------------
 
 struct ScriptedTransport : silkroad::net::ByteTransport {
@@ -497,6 +516,126 @@ int run_smc_server_control_tests() {
     CHECK(sc::kTypeOperating == 0 && sc::kTypeExamine == 1 && sc::kTypeHidden == 2);
     CHECK(Bytes(sc::BuildServiceTypeChange(7, sc::kTypeHidden), 0x7011, {0x07, 0x00, 0x02}));
     done("test_smc_server_control_service_type_values");
+
+    // ---- the sweeps (FUN_10011500 / FUN_10011546): only nodes in state 4 or 5 are probed, the three management modules never ----
+    {
+        std::vector<sc::SmcNode> nodes = SweepNodes();
+        const std::vector<silkroad::net::Packet> polls = sc::FacultySweep(nodes);
+        CHECK(polls.size() == 2);
+        CHECK(Bytes(polls[0], 0x7005, {0x0a, 0x00}) && Bytes(polls[1], 0x7005, {0x0b, 0x00}));
+        // the counter of a probed node counts up, the counter of a node that is not probed is reset
+        CHECK(nodes[4].pending_probes == 1 && nodes[5].pending_probes == 1);
+        nodes[3].pending_probes = 7;   // node 9, offline
+        sc::FacultySweep(nodes);
+        CHECK(nodes[4].pending_probes == 2 && nodes[3].pending_probes == 0);
+        // the management modules are skipped by kind even when they are up
+        CHECK(nodes[0].pending_probes == 0 && nodes[1].pending_probes == 0 && nodes[2].pending_probes == 0);
+        // PerfSweep: one 0x7009 per machine record in state 4 or 5
+        const std::vector<sc::SmcNode> machines = {MakeNode(2, 5, sc::SmcModuleKind::MachineManager), MakeNode(3, 8, sc::SmcModuleKind::MachineManager),
+                                                   MakeNode(4, 4, sc::SmcModuleKind::MachineManager)};
+        const std::vector<silkroad::net::Packet> perf = sc::PerfSweep(machines);
+        CHECK(perf.size() == 2 && Bytes(perf[0], 0x7009, {0x02, 0x00}) && Bytes(perf[1], 0x7009, {0x04, 0x00}));
+        CHECK(sc::PerfSweep({}).empty());
+    }
+    done("test_smc_server_control_sweeps_probe_only_nodes_in_state_4_or_5");
+
+    // plugin init: exactly one 0x7012, nothing else
+    {
+        const std::vector<silkroad::net::Packet> init = sc::PluginInitFrames();
+        CHECK(init.size() == 1 && Bytes(init[0], 0x7012, {}));
+    }
+    done("test_smc_server_control_plugin_init_is_one_0x7012");
+
+    // ---- the command locks: one watchdog across commands, expiring on the clock ------------------------------------------
+    {   // launch: 10000 ms (FUN_100078e0(id, 10000))
+        const std::vector<sc::SmcNode> nodes = SweepNodes();
+        sc::SmcCommandWatchdogs wd;
+        silkroad::net::Packet req;
+        CHECK(sc::PrepareLaunch(nodes[3], nodes, wd, 500, req) == sc::SmcRefusal::None);
+        CHECK(Bytes(req, 0x7006, {0x09, 0x00}) && wd.IsLocked(9));
+        silkroad::net::Packet second;
+        CHECK(sc::PrepareLaunch(nodes[3], nodes, wd, 10499, second) == sc::SmcRefusal::ControlLocked && second.opcode == 0);
+        CHECK(wd.Expire(10499).empty() && wd.IsLocked(9));
+        CHECK(wd.Expire(10500) == std::vector<uint16_t>{9} && !wd.IsLocked(9));
+        CHECK(sc::PrepareLaunch(nodes[3], nodes, wd, 10500, second) == sc::SmcRefusal::None && second.opcode == 0x7006);
+        // the lock is per node: another offline node is not held
+        CHECK(sc::PrepareLaunch(nodes[6], nodes, wd, 10501, req) == sc::SmcRefusal::None);
+        // the answer releases the lock before the window ends
+        wd.Release(9);
+        CHECK(!wd.IsLocked(9) && wd.IsLocked(12));
+        CHECK(sc::PrepareLaunch(nodes[3], nodes, wd, 10502, req) == sc::SmcRefusal::None);
+    }
+    done("test_smc_server_control_launch_lock_is_10_seconds_per_node");
+    {   // shutdown 10000 ms, forced 60000 ms
+        const std::vector<sc::SmcNode> nodes = SweepNodes();
+        sc::SmcCommandWatchdogs wd;
+        silkroad::net::Packet req;
+        CHECK(sc::PrepareShutdown(nodes[4], nodes, wd, 1000, false, req) == sc::SmcRefusal::None && Bytes(req, 0x7007, {0x0a, 0x00}));
+        CHECK(sc::PrepareShutdown(nodes[4], nodes, wd, 10999, false, req) == sc::SmcRefusal::ControlLocked);
+        CHECK(wd.Expire(11000) == std::vector<uint16_t>{10});
+        CHECK(sc::PrepareShutdown(nodes[4], nodes, wd, 11000, true, req) == sc::SmcRefusal::None && Bytes(req, 0x7308, {0x0a, 0x00}));
+        CHECK(wd.Expire(70999).empty() && wd.IsLocked(10));
+        CHECK(sc::PrepareShutdown(nodes[4], nodes, wd, 70999, true, req) == sc::SmcRefusal::ControlLocked);
+        CHECK(wd.Expire(71000) == std::vector<uint16_t>{10});
+        // the windows are the retail ones
+        CHECK(sc::kSmcLaunchWatchdogMs == 10000 && sc::kSmcShutdownWatchdogMs == 10000 && sc::kSmcForcedShutdownWatchdogMs == 60000 &&
+              sc::kSmcServiceWatchdogMs == 1000 && sc::kSmcPluginTimerMs == 5000);
+    }
+    done("test_smc_server_control_shutdown_locks_are_10_and_60_seconds");
+    {   // start / stop service: up nodes only, 1000 ms per node
+        const std::vector<sc::SmcNode> nodes = SweepNodes();
+        sc::SmcCommandWatchdogs wd;
+        silkroad::net::Packet req;
+        CHECK(sc::PrepareServiceStartStop(nodes[3], wd, 0, true, req) == sc::SmcRefusal::ServiceNotUp && req.opcode == 0 && !wd.IsLocked(9));
+        CHECK(sc::PrepareServiceStartStop(nodes[4], wd, 100, true, req) == sc::SmcRefusal::None && Bytes(req, 0x7008, {0x01, 0x0a, 0x00}));
+        CHECK(sc::PrepareServiceStartStop(nodes[4], wd, 1099, false, req) == sc::SmcRefusal::ControlLocked);
+        CHECK(sc::PrepareServiceStartStop(nodes[5], wd, 1099, false, req) == sc::SmcRefusal::None && Bytes(req, 0x7008, {0x02, 0x0b, 0x00}));
+        CHECK(wd.Expire(1100) == std::vector<uint16_t>{10});
+        CHECK(sc::PrepareServiceStartStop(nodes[4], wd, 1100, false, req) == sc::SmcRefusal::None);
+        CHECK(std::string(sc::SmcRefusalText(sc::SmcRefusal::ServiceNotUp)).find("not up") != std::string::npos);
+    }
+    done("test_smc_server_control_service_lock_is_1000_ms_per_node");
+
+    // ---- the answer decoders the console uses to release a lock and to count probes -------------------------------------------
+    {
+        sc::FacultyReply f;
+        std::string why;
+        CHECK(sc::DecodeFacultyAnswer(Pkt(0xB005, {0x01, 0x0a, 0x00, 0x2c, 0x01, 0x00, 0x00}), f, why));
+        CHECK(f.ok() && f.node_id == 10 && f.has_round_trip && f.round_trip_ms == 300);
+        CHECK(sc::DecodeFacultyAnswer(Pkt(0xB005, {0x02, 0x0a, 0x00}), f, why) && !f.ok() && f.node_id == 10 && !f.has_round_trip);
+        CHECK(!sc::DecodeFacultyAnswer(Pkt(0xB005, {0x01, 0x0a}), f, why));
+        CHECK(!sc::DecodeFacultyAnswer(Pkt(0xB006, {0x01, 0x0a, 0x00}), f, why));
+        sc::PerfReply p;
+        std::vector<uint8_t> perf = {0x01, 0x04, 0x00};
+        perf.resize(3 + 32, 0);
+        CHECK(sc::DecodePerfAnswer(Pkt(0xB009, perf), p, why) && p.ok() && p.machine_id == 4);
+        CHECK(sc::DecodePerfAnswer(Pkt(0xB009, {0x02, 0x01, 0x04, 0x00}), p, why) && !p.ok() && p.reason == 1 && p.machine_id == 4);
+        CHECK(!sc::DecodePerfAnswer(Pkt(0xB009, {0x02, 0x01, 0x04}), p, why));
+        CHECK(!sc::DecodePerfAnswer(Pkt(0xB009, {}), p, why));
+        sc::CommandReply c;
+        for (uint16_t op : {0xB006, 0xB007, 0xB308}) {
+            CHECK(sc::DecodeCommandAnswer(Pkt(op, {0x01, 0x03, 0x00}), op, c, why) && c.ok() && c.node_id == 3);
+            CHECK(sc::DecodeCommandAnswer(Pkt(op, {0x02, 0x03, 0x09, 0x00}), op, c, why) && !c.ok() && c.reason == 3 && c.node_id == 9);
+            CHECK(!sc::DecodeCommandAnswer(Pkt(op, {0x02, 0x03, 0x09}), op, c, why));
+            CHECK(!sc::DecodeCommandAnswer(Pkt(op, {0x01, 0x03}), op, c, why));
+            CHECK(!sc::DecodeCommandAnswer(Pkt(0x1234, {0x01, 0x03, 0x00}), op, c, why));
+        }
+    }
+    done("test_smc_server_control_decode_answers");
+
+    // 0x2005 kind 1: [kinds][skip][marker] then { u16 id, u32 state, marker } until the marker is 2
+    {
+        std::vector<sc::TopologyState> st;
+        std::string why;
+        const std::vector<uint8_t> two = {0x01, 0x00, 0x01, 0x04, 0x00, 0x05, 0x00, 0x00, 0x00, 0x01, 0x09, 0x00, 0x08, 0x00, 0x00, 0x00, 0x02};
+        CHECK(sc::DecodeTopologyStates(Pkt(0x2005, two), st, why));
+        CHECK(st.size() == 2 && st[0].module_id == 4 && st[0].state == 5 && st[1].module_id == 9 && st[1].state == 8);
+        CHECK(sc::DecodeTopologyStates(Pkt(0x2005, {0x01, 0x00, 0x02}), st, why) && st.empty());
+        CHECK(sc::DecodeTopologyStates(Pkt(0x2005, {0x02, 0x00, 0x02}), st, why) && st.empty());
+        CHECK(AllPrefixesFail<std::vector<sc::TopologyState>>(0x2005, two, 0, sc::DecodeTopologyStates));
+        CHECK(!sc::DecodeTopologyStates(Pkt(0x2006, two), st, why));
+    }
+    done("test_smc_server_control_decode_topology_states");
 
     run_server_control_verb_tests(done);
 

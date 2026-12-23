@@ -44,6 +44,7 @@ constexpr uint16_t kSmcOpForcedShutdown      = 0x7308;
 constexpr uint32_t kSmcLaunchWatchdogMs         = 10000;   // FUN_100078e0(id, 10000)
 constexpr uint32_t kSmcShutdownWatchdogMs       = 10000;
 constexpr uint32_t kSmcForcedShutdownWatchdogMs = 60000;
+constexpr uint32_t kSmcServiceWatchdogMs        = 1000;    // start / stop service, per node (docs/plugins/ServerControl.md)
 constexpr uint32_t kSmcPluginTimerMs            = 5000;    // SetTimer(hwnd, 0x101, 5000)
 constexpr uint32_t kSmcPluginTimerId            = 0x101;
 constexpr size_t   kSmcMaxShardNameBytes        = 16;      // "max shard name is 16 byte"
@@ -100,6 +101,7 @@ enum class SmcRefusal {
     MachineManagerOffline,       // "... machine manager is offline"
     ControlLocked,               // "... control locked"
     IllegalServerModule,         // "illegal server module : %d:%s"          (shutdown of GM/Cert/MM)
+    ServiceNotUp,                // "server is not up : %d:%s"               (start / stop service; the console's own wording is not in the export)
 };
 const char* SmcRefusalText(SmcRefusal r);
 
@@ -129,6 +131,10 @@ SmcRefusal PrepareLaunch(const SmcNode& node, const std::vector<SmcNode>& all, S
 // machine / lock checks as launch; arms 10000 ms (normal, 0x7007) or 60000 ms (forced, 0x7308).
 SmcRefusal PrepareShutdown(const SmcNode& node, const std::vector<SmcNode>& all, SmcCommandWatchdogs& wd,
                            uint32_t now_ms, bool forced, silkroad::net::Packet& out);
+// FUN_10008940 (start / stop service): the node must be up (state 4 or 5; the console's item kinds that narrow this
+// are not decoded) and not control-locked. On success arms the 1000 ms per-node watchdog and returns the 0x7008 frame.
+SmcRefusal PrepareServiceStartStop(const SmcNode& node, SmcCommandWatchdogs& wd, uint32_t now_ms, bool start,
+                                   silkroad::net::Packet& out);
 
 }  // namespace silkroad::smc::server_control
 
@@ -256,6 +262,40 @@ struct ServiceAnswer {
     uint16_t node_id = 0;
 };
 bool ParseServiceAnswer(const silkroad::net::Packet &pkt, ServiceAnswer &out, std::string &why);
+
+// The parts of the "kept raw" answers a console needs to run its timers and locks.
+// 0xB005: [u8 result][u16 node id] and, when result == 1, [u32 round trip in ms].
+struct FacultyReply {
+    uint8_t result = 0;
+    uint16_t node_id = 0;
+    bool has_round_trip = false;
+    uint32_t round_trip_ms = 0;
+    bool ok() const { return result == kResultSuccess; }
+};
+bool DecodeFacultyAnswer(const silkroad::net::Packet &pkt, FacultyReply &out, std::string &why);
+// 0xB009: [u8 result]; 2 -> [u8 reason][u16 machine node id]; otherwise [u16 machine node id] and eight u32 counters.
+struct PerfReply {
+    uint8_t result = 0;
+    uint8_t reason = 0;      // result == 2 only
+    uint16_t machine_id = 0;
+    bool ok() const { return result != kResultFailure; }
+};
+bool DecodePerfAnswer(const silkroad::net::Packet &pkt, PerfReply &out, std::string &why);
+// 0xB006 / 0xB007 / 0xB308: [u8 result]; 1 -> [u16 node id]; otherwise [u8 reason][u16 node id]. `want` is the opcode
+// the caller expects, so one decoder serves all three.
+struct CommandReply {
+    uint8_t result = 0;
+    uint8_t reason = 0;      // result != 1 only
+    uint16_t node_id = 0;
+    bool ok() const { return result == kResultSuccess; }
+};
+bool DecodeCommandAnswer(const silkroad::net::Packet &pkt, uint16_t want, CommandReply &out, std::string &why);
+// 0x2005 kind 1: the module state changes of a topology push, in wire order. false when the body is cut short.
+struct TopologyState {
+    uint16_t module_id = 0;
+    uint32_t state = 0;
+};
+bool DecodeTopologyStates(const silkroad::net::Packet &pkt, std::vector<TopologyState> &out, std::string &why);
 
 // 0xB010: [u8 result]; result == 2 -> nothing else is read. Otherwise [u16 shard id][u8 mode], then (only
 // when the console knows the shard, which a parser cannot know) mode == 0 -> a string [u16 len][bytes], else [u16 max user].

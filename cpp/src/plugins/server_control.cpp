@@ -85,6 +85,7 @@ const char* SmcRefusalText(SmcRefusal r) {
             return "launch server failed : ^3%d:^4%s ^0- ^2machine manager is offline";
         case SmcRefusal::ControlLocked: return "launch server failed : ^3%d:^4%s ^0- ^2control locked";
         case SmcRefusal::IllegalServerModule: return "illegal server module : ^3%d:^4%s";
+        case SmcRefusal::ServiceNotUp: return "server is not up : ^3%d:^4%s";
     }
     return "";
 }
@@ -144,6 +145,15 @@ SmcRefusal PrepareShutdown(const SmcNode& node, const std::vector<SmcNode>& all,
     if (r != SmcRefusal::None) return r;
     wd.Arm(node.id, forced ? kSmcForcedShutdownWatchdogMs : kSmcShutdownWatchdogMs, now_ms);
     out = BuildShutdownRequest(node.id, forced);
+    return SmcRefusal::None;
+}
+
+SmcRefusal PrepareServiceStartStop(const SmcNode& node, SmcCommandWatchdogs& wd, uint32_t now_ms, bool start,
+                                   silkroad::net::Packet& out) {
+    if (!IsProbeable(node.state)) return SmcRefusal::ServiceNotUp;
+    if (wd.IsLocked(node.id)) return SmcRefusal::ControlLocked;
+    wd.Arm(node.id, kSmcServiceWatchdogMs, now_ms);
+    out = BuildServiceStartStop(start, node.id);
     return SmcRefusal::None;
 }
 
@@ -307,6 +317,89 @@ bool ParseServiceAnswer(const silkroad::net::Packet &pkt, ServiceAnswer &out, st
         return false;
     }
     out = a;
+    return true;
+}
+
+bool DecodeFacultyAnswer(const silkroad::net::Packet &pkt, FacultyReply &out, std::string &why) {
+    if (!ExpectOpcode(pkt, kOpFacultyAnswer, why)) return false;
+    Reader r(pkt.body);
+    FacultyReply a;
+    if (!r.U8(a.result) || !r.U16(a.node_id)) {
+        why = "truncated: 0xB005 needs u8,u16";
+        return false;
+    }
+    if (a.result == kResultSuccess) a.has_round_trip = r.U32(a.round_trip_ms);
+    out = a;
+    return true;
+}
+
+bool DecodePerfAnswer(const silkroad::net::Packet &pkt, PerfReply &out, std::string &why) {
+    if (!ExpectOpcode(pkt, kOpPerfAnswer, why)) return false;
+    Reader r(pkt.body);
+    PerfReply a;
+    if (!r.U8(a.result)) {
+        why = "truncated: 0xB009 needs the result byte";
+        return false;
+    }
+    if (a.result == kResultFailure && !r.U8(a.reason)) {
+        why = "truncated: 0xB009 failure needs u8,u16";
+        return false;
+    }
+    if (!r.U16(a.machine_id)) {
+        why = "truncated: 0xB009 needs the machine node id";
+        return false;
+    }
+    out = a;
+    return true;
+}
+
+bool DecodeCommandAnswer(const silkroad::net::Packet &pkt, uint16_t want, CommandReply &out, std::string &why) {
+    if (!ExpectOpcode(pkt, want, why)) return false;
+    Reader r(pkt.body);
+    CommandReply a;
+    if (!r.U8(a.result)) {
+        why = "truncated: the answer needs the result byte";
+        return false;
+    }
+    if (a.result != kResultSuccess && !r.U8(a.reason)) {
+        why = "truncated: a failed answer needs u8,u16";
+        return false;
+    }
+    if (!r.U16(a.node_id)) {
+        why = "truncated: the answer needs the node id";
+        return false;
+    }
+    out = a;
+    return true;
+}
+
+// FUN_10011640 / SMC.exe FUN_00407b60: [u8 kinds]; bit 0 -> [u8 skip][u8 marker], then while marker != 2
+// { u16 module id, u32 state, u8 marker }; bit 1 (a list of [u32][u32] pairs) is not read here.
+bool DecodeTopologyStates(const silkroad::net::Packet &pkt, std::vector<TopologyState> &out, std::string &why) {
+    if (!ExpectOpcode(pkt, kOpTopologyPush, why)) return false;
+    Reader r(pkt.body);
+    uint8_t kinds = 0;
+    if (!r.U8(kinds)) {
+        why = "truncated: 0x2005 needs the kinds byte";
+        return false;
+    }
+    std::vector<TopologyState> states;
+    if (kinds & 1) {
+        uint8_t skip = 0, marker = 0;
+        if (!r.U8(skip) || !r.U8(marker)) {
+            why = "truncated: 0x2005 module list header";
+            return false;
+        }
+        while (marker != 2) {
+            TopologyState s;
+            if (!r.U16(s.module_id) || !r.U32(s.state) || !r.U8(marker)) {
+                why = "truncated: 0x2005 module entry";
+                return false;
+            }
+            states.push_back(s);
+        }
+    }
+    out = std::move(states);
     return true;
 }
 
