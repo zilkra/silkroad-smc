@@ -130,6 +130,10 @@ public:
 
     bool Send(const silkroad::net::Packet &packet);
 
+    // Like Send, but the frame does not refresh the keep-alive idle clock: retail sends its 0x7204 status poll and the
+    // 0x7002 straight to the net engine, so only plugin traffic (Send) and the keep-alive itself count as activity.
+    bool SendDirect(const silkroad::net::Packet &packet);
+
     // 0x7203 {u16 body, u16 opcode, payload}: ask the GlobalManager to forward `inner` to the
     // module with ServerBody id `shard_body_id` (retail resolves a shard id to its ShardManager
     // body first; the caller supplies the body id).

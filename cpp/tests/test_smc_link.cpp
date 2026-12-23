@@ -331,6 +331,34 @@ int run_smc_link_tests() {
         link.Pump(0);
         check::eq_u(static_cast<unsigned>(t.Sent().size()), static_cast<unsigned>(before), "smc_link_setclock_no_underflow");
     }
+    // SendDirect (the 0x7204 status poll) does not count as activity: the keep-alive still goes out 5000 ms after the last Send.
+    {
+        FakeTransport t;
+        silkroad::smc::Link link(t, Bare());
+        uint64_t now = 1000;
+        link.SetClock([&] { return now; });
+        t.Feed(Pk(0x2001, kGmIdent));
+        t.Feed(Pk(0xb001, {0x01}));
+        check::is_true(link.Login("admin", "x", 2000) == silkroad::smc::LoginError::None, "smc_link_senddirect_login");
+        link.Send(Pk(0x7005, {0x04, 0x00}));   // activity at 1000
+        now = 4000;
+        check::is_true(link.SendDirect(Pk(0x7204)), "smc_link_senddirect_sent");
+        const size_t before = t.Sent().size();
+        now = 5999;
+        link.Pump(0);
+        check::eq_u(static_cast<unsigned>(t.Sent().size()), static_cast<unsigned>(before), "smc_link_senddirect_not_yet");
+        now = 6000;
+        link.Pump(0);
+        const std::vector<silkroad::net::Packet> s = t.Sent();
+        check::is_true(s.size() == before + 1 && s.back().opcode == 0x2002, "smc_link_senddirect_keepalive_still_due");
+        // a plain Send at 6500 does push the next keep-alive out
+        now = 6500;
+        link.Send(Pk(0x7005, {0x04, 0x00}));
+        const size_t after_send = t.Sent().size();
+        now = 11499;
+        link.Pump(0);
+        check::eq_u(static_cast<unsigned>(t.Sent().size()), static_cast<unsigned>(after_send), "smc_link_send_defers_keepalive");
+    }
     done("smc_link_keepalive");
 
     // A peer that sends part of a header and stalls must not hang Pump: the link drops after the 10 s bound.

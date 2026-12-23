@@ -121,6 +121,8 @@ Link::Link(silkroad::net::ByteTransport &transport, const Options &options)
 
 bool Link::Send(const silkroad::net::Packet &packet) { return SendFrame(packet, true); }
 
+bool Link::SendDirect(const silkroad::net::Packet &packet) { return SendFrame(packet, false); }
+
 // `mark_idle`: refresh the keep-alive idle clock. Retail refreshes it only in its send wrapper FUN_00422fc0
 // (plugin traffic) and after a keep-alive; the ident, 0x7001 and 0x7203 go straight to the net engine
 // (SMC.exe FUN_00422fc0). docs/console-session.md a3.
