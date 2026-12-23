@@ -3,13 +3,16 @@
 // test, never from the builder's output.
 #include "check.h"
 #include "cli.h"
+#include "plugins/server_control_monitor.h"
 #include "plugins/server_control_verbs.h"
 #include "silkroad/smc/plugins/server_control.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -66,7 +69,9 @@ std::vector<sc::SmcNode> SweepNodes() {
 struct ScriptedTransport : silkroad::net::ByteTransport {
     std::deque<uint8_t> rx;
     std::vector<uint8_t> sent;
+    bool fail_send = false;   // the peer is gone: every send fails
     bool SendAll(const uint8_t *data, int len) override {
+        if (fail_send) return false;
         sent.insert(sent.end(), data, data + len);
         return true;
     }
@@ -87,6 +92,7 @@ struct ScriptedTransport : silkroad::net::ByteTransport {
     void Reset() {
         rx.clear();
         sent.clear();
+        fail_send = false;
     }
 };
 
@@ -282,6 +288,355 @@ void run_server_control_verb_tests(const std::function<void(const char *)> &done
     g_transport.Feed(Answer(0xb202, {0x04, 0x00, 0x01}));
     check::is_true(RunVerb({"server-control", "refresh-article", "--yes"}, text) == 0, "refresh_article_ok exit 0");
     done("test_smc_server_control_refresh_article_reads_the_result_byte");
+}
+
+
+// ---- the long-running monitor, with a fake clock and a scripted link ------------------------------------------------------
+
+// Every frame the link wrote so far, with its body.
+std::vector<silkroad::net::Packet> SentPackets() {
+    std::vector<silkroad::net::Packet> out;
+    const std::vector<uint8_t> &b = g_transport.sent;
+    size_t pos = 0;
+    while (pos + 6 <= b.size()) {
+        const size_t length = static_cast<size_t>(b[pos] | (b[pos + 1] << 8)) & 0x7fffu;
+        silkroad::net::Packet p;
+        p.opcode = static_cast<uint16_t>(b[pos + 2] | (b[pos + 3] << 8));
+        p.body.assign(b.begin() + static_cast<std::ptrdiff_t>(pos + 6), b.begin() + static_cast<std::ptrdiff_t>(pos + 6 + length));
+        out.push_back(std::move(p));
+        pos += 6 + length;
+    }
+    return out;
+}
+
+size_t CountSent(uint16_t opcode) {
+    size_t n = 0;
+    for (const silkroad::net::Packet &p : SentPackets()) {
+        if (p.opcode == opcode) ++n;
+    }
+    return n;
+}
+
+std::vector<std::vector<uint8_t>> BodiesSent(uint16_t opcode) {
+    std::vector<std::vector<uint8_t>> out;
+    for (const silkroad::net::Packet &p : SentPackets()) {
+        if (p.opcode == opcode) out.push_back(p.body);
+    }
+    return out;
+}
+
+using Bodies = std::vector<std::vector<uint8_t>>;
+
+bool Has(const std::string &text, const char *part) { return text.find(part) != std::string::npos; }
+
+// A 0x2005 push of module state changes: [kinds 1][skip] then { [marker 1][u16 id][u32 state] }* [marker 2].
+silkroad::net::Packet TopologyPush(const std::vector<std::pair<uint16_t, uint32_t>> &states) {
+    std::vector<uint8_t> b = {0x01, 0x00};
+    for (const auto &st : states) {
+        b.push_back(0x01);
+        b.push_back(static_cast<uint8_t>(st.first));
+        b.push_back(static_cast<uint8_t>(st.first >> 8));
+        for (int shift = 0; shift < 32; shift += 8) b.push_back(static_cast<uint8_t>(st.second >> shift));
+    }
+    b.push_back(0x02);
+    return Pkt(0x2005, b);
+}
+
+const std::vector<uint8_t> kGmIdent = {0x0d, 0x00, 'G', 'l', 'o', 'b', 'a', 'l', 'M', 'a', 'n', 'a', 'g', 'e', 'r', 0x00};
+
+// A logged-in link on the scripted transport and a Monitor on the same fake clock. The server list (node 1 Certification, 2
+// MachineManager, 3 SR_ShardManager offline, 4 GatewayServer and 5 GlobalManager operating) is waiting at the link when it starts.
+struct MonitorRig {
+    uint64_t now = 1000;
+    std::ostringstream out;
+    std::unique_ptr<silkroad::smc::Link> link;
+    std::unique_ptr<sc::Monitor> monitor;
+
+    explicit MonitorRig(bool with_list) {
+        g_transport.Reset();
+        g_transport.Feed(Pkt(0x2001, kGmIdent));
+        g_transport.Feed(Pkt(0xb001, {0x01}));
+        if (with_list) g_transport.Feed(ArchitectureAnswer());
+        silkroad::smc::Link::Options options;
+        options.security_handshake = false;
+        link = std::make_unique<silkroad::smc::Link>(g_transport, options);
+        link->SetClock([this] { return now; });
+        link->Login("op", "pw", 2000);
+        while (link->Pump(0)) {
+        }   // frames nobody handles yet are kept for the monitor
+        monitor = std::make_unique<sc::Monitor>(*link, out, [this] { return now; });
+        monitor->Start();
+    }
+    ~MonitorRig() {
+        monitor.reset();
+        link.reset();
+    }
+    void At(uint64_t t) {
+        now = t;
+        monitor->Step(0);
+    }
+    void Type(uint64_t t, const char *line) {
+        now = t;
+        monitor->Command(line);
+    }
+    void Feed(const silkroad::net::Packet &p) { g_transport.Feed(p); }
+    std::string Text() const { return out.str(); }
+};
+
+void run_monitor_tests(const std::function<void(const char *)> &done) {
+    silkroad::smc::server_control::RegisterServerControlVerbs();
+
+    // plugin_init: the one 0x7012 goes out at start, and the list the login asked for is taken from the link.
+    {
+        MonitorRig rig(true);
+        CHECK(CountSent(0x7012) == 1);
+        CHECK(rig.monitor->nodes().size() == 5);
+        CHECK(Has(rig.Text(), "server list: 5 process(es)"));
+        CHECK(!rig.monitor->done());
+        rig.At(1100);
+        CHECK(CountSent(0x7012) == 1);
+        // its answer prints the shard list
+        rig.Feed(Answer(0xb012, {0x01, 0x01, 0x03, 0x00, 0x01, 0x00}));
+        rig.At(1200);
+        CHECK(Has(rig.Text(), "shard 3 service type 1"));
+    }
+    done("test_smc_server_control_monitor_sends_the_plugin_init_frame_at_connect");
+
+    // keepalive: the 0x7204 status poll every 1666 ms, never counted as activity; the 0x2002 once 5000 ms passed without activity.
+    {
+        MonitorRig rig(false);
+        rig.At(2665);
+        CHECK(CountSent(0x7204) == 0);
+        rig.At(2666);
+        CHECK(CountSent(0x7204) == 1);
+        rig.At(2667);
+        CHECK(CountSent(0x7204) == 1);
+        rig.At(4332);
+        CHECK(CountSent(0x7204) == 2);
+        const size_t keepalives = CountSent(0x2002);
+        rig.At(5999);   // 4999 ms after the last plugin frame (the 0x7012 at 1000): the polls in between did not count
+        CHECK(CountSent(0x2002) == keepalives);
+        rig.At(6000);
+        CHECK(CountSent(0x2002) == keepalives + 1);
+        rig.At(6001);
+        CHECK(CountSent(0x2002) == keepalives + 1);
+        rig.At(10999);
+        CHECK(CountSent(0x2002) == keepalives + 1);
+        rig.At(11000);
+        CHECK(CountSent(0x2002) == keepalives + 2);
+        // no list yet: nothing to sweep
+        CHECK(CountSent(0x7005) == 0 && CountSent(0x7009) == 0);
+        // the 0xB204 answer prints a line, and only when it changed
+        const silkroad::net::Packet users = Answer(0xb204, {0x16, 0x05, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00});
+        rig.Feed(users);
+        rig.At(11001);
+        rig.Feed(users);
+        rig.At(11002);
+        const std::string text = rig.Text();
+        const size_t first = text.find("users: total 5");
+        CHECK(first != std::string::npos && text.find("users: total 5", first + 1) == std::string::npos);
+    }
+    done("test_smc_server_control_monitor_keeps_the_link_alive_on_both_halves");
+
+    // faculty_poll_loop and perf_poll_loop: every 5000 ms, only nodes in state 4 or 5, never the management modules.
+    {
+        MonitorRig rig(true);
+        rig.At(5999);
+        CHECK(CountSent(0x7005) == 0 && CountSent(0x7009) == 0);
+        rig.At(6000);
+        CHECK((BodiesSent(0x7005) == Bodies{{0x04, 0x00}}));   // node 3 is offline, 1 / 2 / 5 are skipped by kind
+        CHECK((BodiesSent(0x7009) == Bodies{{0x02, 0x00}}));   // the one MachineManager
+        rig.At(10999);
+        CHECK(CountSent(0x7005) == 1 && CountSent(0x7009) == 1);
+        rig.At(11000);
+        CHECK(CountSent(0x7005) == 2 && CountSent(0x7009) == 2);
+        CHECK(rig.monitor->nodes()[3].pending_probes == 2);
+        // node 3 comes up (state 4): it joins the next sweep, in list order
+        rig.Feed(TopologyPush({{3, 4}}));
+        rig.At(11500);
+        CHECK(Has(rig.Text(), "node 3 SR_ShardManager: offline -> standby"));
+        // an answer from node 4 ends its unanswered count
+        rig.Feed(Answer(0xb005, {0x01, 0x04, 0x00, 0x10, 0x00, 0x00, 0x00}));
+        rig.At(12000);
+        CHECK(rig.monitor->nodes()[3].pending_probes == 0);
+        CHECK(Has(rig.Text(), "faculty node 4 GatewayServer: ok, 16 ms"));
+        rig.At(16000);
+        const std::vector<std::vector<uint8_t>> polls = BodiesSent(0x7005);
+        CHECK(polls.size() == 4 && polls[2] == std::vector<uint8_t>({0x03, 0x00}) && polls[3] == std::vector<uint8_t>({0x04, 0x00}));
+        CHECK(CountSent(0x7009) == 3);
+        CHECK(rig.monitor->nodes()[3].pending_probes == 1 && rig.monitor->nodes()[2].pending_probes == 1);
+        // node 4 goes down: probed no more, its counter back at 0
+        rig.Feed(TopologyPush({{4, 8}}));
+        rig.At(16500);
+        rig.At(21000);
+        CHECK(BodiesSent(0x7005).size() == 5 && BodiesSent(0x7005).back() == std::vector<uint8_t>({0x03, 0x00}));
+        CHECK(rig.monitor->nodes()[3].pending_probes == 0);
+        // the perf answer prints a line, a failure too
+        rig.Feed(Answer(0xb009, {0x02, 0x03, 0x02, 0x00}));
+        rig.At(21001);
+        CHECK(Has(rig.Text(), "perf machine node 2 MachineManager: failed (reason 3)"));
+    }
+    done("test_smc_server_control_monitor_polls_each_interval_only_nodes_in_state_4_or_5");
+
+    // launch_button: the 10000 ms lock refuses a second launch, expires on the clock, and the answer releases it.
+    {
+        MonitorRig rig(true);
+        rig.Type(2000, "launch 3");
+        CHECK((BodiesSent(0x7006) == Bodies{{0x03, 0x00}}));
+        CHECK(rig.monitor->IsLocked(3) && Has(rig.Text(), "launch node 3 SR_ShardManager: sent, control locked for 10000 ms"));
+        rig.Type(11999, "launch 3");
+        CHECK(CountSent(0x7006) == 1 && Has(rig.Text(), "control locked; nothing was sent"));
+        rig.At(12000);
+        CHECK(!rig.monitor->IsLocked(3) && Has(rig.Text(), "node 3 SR_ShardManager: no answer within the window, control lock released"));
+        rig.Type(12000, "launch 3");
+        CHECK(CountSent(0x7006) == 2);
+        // a good answer releases the lock at once, and the next launch goes out
+        rig.Feed(Answer(0xb006, {0x01, 0x03, 0x00}));
+        rig.At(12100);
+        CHECK(!rig.monitor->IsLocked(3) && Has(rig.Text(), "launch node 3 SR_ShardManager: done"));
+        rig.Type(12100, "launch 3");
+        CHECK(CountSent(0x7006) == 3);
+        // a failed answer releases it too
+        rig.Feed(Answer(0xb006, {0x02, 0x03, 0x03, 0x00}));
+        rig.At(12200);
+        CHECK(!rig.monitor->IsLocked(3) && Has(rig.Text(), "launch node 3 SR_ShardManager: failed, relaymsg failed"));
+        CHECK(!rig.monitor->HasOpenLocks());
+    }
+    done("test_smc_server_control_monitor_launch_lock_is_10_seconds");
+
+    // shutdown_button: 10000 ms for shutdown, 60000 ms for kill, one lock per node for every command.
+    {
+        MonitorRig rig(true);
+        rig.Type(2000, "shutdown 4");
+        CHECK((BodiesSent(0x7007) == Bodies{{0x04, 0x00}}));
+        rig.Type(2500, "kill 4");
+        CHECK(CountSent(0x7308) == 0 && Has(rig.Text(), "control locked"));
+        rig.Type(2600, "start-service 4");   // the same map: a service command is held by a shutdown lock
+        CHECK(CountSent(0x7008) == 0);
+        rig.Type(11999, "kill 4");
+        CHECK(CountSent(0x7308) == 0);
+        rig.At(12000);
+        rig.Type(12000, "kill 4");
+        CHECK((BodiesSent(0x7308) == Bodies{{0x04, 0x00}}));
+        CHECK(Has(rig.Text(), "kill node 4 GatewayServer: sent, control locked for 60000 ms"));
+        rig.Type(12001, "shutdown 4");
+        rig.Type(71999, "shutdown 4");
+        CHECK(CountSent(0x7007) == 1);
+        rig.Type(72000, "shutdown 4");
+        CHECK(CountSent(0x7007) == 2);
+        // the shutdown answer releases its node
+        rig.Feed(Answer(0xb007, {0x01, 0x04, 0x00}));
+        rig.At(72100);
+        CHECK(!rig.monitor->IsLocked(4));
+    }
+    done("test_smc_server_control_monitor_shutdown_locks_are_10_and_60_seconds");
+    {
+        MonitorRig rig(true);   // the console's own refusals, nothing sent
+        rig.Type(2000, "shutdown 5");
+        CHECK(Has(rig.Text(), "illegal server module : 5:GlobalManager"));
+        rig.Type(2000, "shutdown 2");
+        rig.Type(2000, "shutdown 1");
+        rig.Type(2000, "shutdown 3");
+        CHECK(Has(rig.Text(), "server is already offline : 3:SR_ShardManager"));
+        rig.Type(2000, "launch 4");
+        CHECK(Has(rig.Text(), "server is not offline : 4:GatewayServer"));
+        rig.Type(2000, "launch 99");
+        CHECK(Has(rig.Text(), "node 99 is not in the server list"));
+        rig.Type(2000, "kill 5");
+        CHECK(CountSent(0x7006) == 0 && CountSent(0x7007) == 0 && CountSent(0x7308) == 0);
+        CHECK(!rig.monitor->HasOpenLocks());
+    }
+    done("test_smc_server_control_monitor_refuses_like_the_console");
+
+    // start_stop_button: 1000 ms per node; another node is not held.
+    {
+        MonitorRig rig(true);
+        rig.Type(3000, "start-service 4");
+        CHECK((BodiesSent(0x7008) == Bodies{{0x01, 0x04, 0x00}}));
+        rig.Type(3999, "stop-service 4");
+        CHECK(CountSent(0x7008) == 1 && Has(rig.Text(), "control locked"));
+        rig.Type(4000, "stop-service 4");
+        CHECK(CountSent(0x7008) == 2 && BodiesSent(0x7008)[1] == std::vector<uint8_t>({0x02, 0x04, 0x00}));
+        rig.Type(4000, "start-service 3");   // offline: not up
+        CHECK(CountSent(0x7008) == 2 && Has(rig.Text(), "server is not up : 3:SR_ShardManager"));
+        rig.Feed(TopologyPush({{3, 5}}));
+        rig.At(4001);
+        rig.Type(4001, "start-service 3");   // now up, and node 4's lock does not hold it
+        CHECK(CountSent(0x7008) == 3);
+        // the answer releases the node before the window ends
+        rig.Feed(Answer(0xb008, {0x01, 0x00, 0x02, 0x04, 0x00}));
+        rig.At(4002);
+        CHECK(!rig.monitor->IsLocked(4) && rig.monitor->IsLocked(3));
+        CHECK(Has(rig.Text(), "service node 4 GatewayServer: operate [STOP_SERVICE] success"));
+        rig.Feed(Answer(0xb008, {0x02, 0x01, 0x01, 0x03, 0x00}));
+        rig.At(4003);
+        CHECK(!rig.monitor->IsLocked(3) && Has(rig.Text(), "operate [START_SERVICE] failed, relaymsg failed"));
+    }
+    done("test_smc_server_control_monitor_service_lock_is_1000_ms_per_node");
+
+    // state changes and unknown modules
+    {
+        MonitorRig rig(true);
+        rig.Feed(TopologyPush({{4, 0}}));
+        rig.At(1500);
+        CHECK(Has(rig.Text(), "node 4 GatewayServer: operating -> offline"));
+        const size_t asked = CountSent(0x7002);
+        rig.Feed(TopologyPush({{77, 5}}));
+        rig.At(1600);
+        CHECK(CountSent(0x7002) == asked + 1);
+        rig.Feed(TopologyPush({{77, 5}}));
+        rig.At(1700);
+        CHECK(CountSent(0x7002) == asked + 1);   // one request in flight
+        rig.Feed(ArchitectureAnswer());
+        rig.At(1800);
+        CHECK(Has(rig.Text(), "node 4 GatewayServer: offline -> operating"));   // the fresh list says it is up again
+        CHECK(rig.monitor->nodes().size() == 5);
+        CHECK(!Has(rig.Text(), "malformed"));
+    }
+    done("test_smc_server_control_monitor_follows_state_changes");
+
+    // the typed commands
+    {
+        MonitorRig rig(true);
+        CHECK(rig.monitor->Command(""));
+        CHECK(rig.monitor->Command("frobnicate"));
+        CHECK(Has(rig.Text(), "unknown command 'frobnicate'"));
+        CHECK(rig.monitor->Command("launch"));
+        CHECK(rig.monitor->Command("launch abc"));
+        CHECK(rig.monitor->Command("launch 70000"));
+        CHECK(Has(rig.Text(), "usage: launch <node-id-u16>"));
+        CHECK(rig.monitor->Command("list"));
+        CHECK(Has(rig.Text(), "id 4: GatewayServer, operating"));
+        CHECK(!rig.monitor->Command("quit"));
+        CHECK(rig.monitor->done() && !rig.monitor->closed());
+        CHECK(!rig.monitor->Command("list"));
+        const size_t sent = SentPackets().size();
+        rig.At(60000);   // done: no more traffic
+        CHECK(SentPackets().size() == sent);
+    }
+    done("test_smc_server_control_monitor_commands_and_quit");
+
+    // the session closes under it
+    {
+        MonitorRig rig(true);
+        g_transport.fail_send = true;
+        rig.At(6000);   // the keep-alive and the sweeps cannot be written
+        CHECK(rig.monitor->closed() && rig.monitor->done());
+        CHECK(Has(rig.Text(), "the session is closed"));
+        CHECK(!rig.monitor->Command("list"));
+    }
+    done("test_smc_server_control_monitor_stops_when_the_session_closes");
+
+    // the verb: write verb (--yes), lines only, no arguments but --no-polls
+    {
+        std::string text;
+        g_transport.Reset();
+        CHECK(RunVerb({"server-control", "monitor"}, text) == 2);
+        CHECK(RunVerb({"server-control", "monitor", "--yes", "--json"}, text) == 2 && Has(text, "not JSON"));
+        CHECK(RunVerb({"server-control", "monitor", "extra", "--yes"}, text) == 2 && Has(text, "usage"));
+        CHECK(g_transport.sent.empty());
+    }
+    done("test_smc_server_control_monitor_verb_arguments");
 }
 
 }  // namespace
@@ -654,6 +1009,7 @@ int run_smc_server_control_tests() {
     done("test_smc_server_control_reason_texts");
 
     run_server_control_verb_tests(done);
+    run_monitor_tests(done);
 
     return 0;
 }
