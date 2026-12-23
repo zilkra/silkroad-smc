@@ -27,6 +27,9 @@ int Fail(std::ostream &out, bool json, const char *plugin, const char *verb, con
 // Add (or replace, same plugin + name) a verb. Plugin tasks call this from Register<Plugin>Verbs().
 void RegisterVerb(Verb verb);
 
+// "offline", "standby", "operating", "closed" or "state N": a server process state as the console words it.
+std::string ServerStateText(uint32_t state);
+
 inline Verb WithFlag(const std::string &flag, Verb verb) {
     verb.flags.push_back(flag);
     return verb;

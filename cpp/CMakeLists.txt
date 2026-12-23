@@ -67,6 +67,7 @@ if(SILKROAD_SMC_BUILD_APP OR SILKROAD_SMC_BUILD_TESTS)
         app/plugins/module_patch_verbs.cpp
         app/plugins/notice_verbs.cpp
         app/plugins/security_verbs.cpp
+        app/plugins/server_control_common.cpp
         app/plugins/server_control_verbs.cpp
         app/plugins/sr_notice_verbs.cpp
         app/plugins/sr_scheduler_verbs.cpp

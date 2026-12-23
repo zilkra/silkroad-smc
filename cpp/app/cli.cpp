@@ -180,16 +180,6 @@ int RunSessionArchitecture(Link &link, const std::vector<std::string> &args, std
     return 0;
 }
 
-std::string ServerStateText(uint32_t state) {
-    switch (state) {
-    case kServerOffline: return "offline";
-    case kServerStandby: return "standby";
-    case kServerOperating: return "operating";
-    case kServerClosed: return "closed";
-    default: return "state " + std::to_string(state);
-    }
-}
-
 // `session servers`: the server processes with the ids other verbs ask for. Never prints a raw record: the shard records
 // have fields for the database connection strings.
 int RunSessionServers(Link &link, const std::vector<std::string> &args, std::ostream &out) {
@@ -301,6 +291,16 @@ void PrintPluginHelp(std::ostream &out, const std::string &plugin) {
 }
 
 } // namespace
+
+std::string ServerStateText(uint32_t state) {
+    switch (state) {
+    case kServerOffline: return "offline";
+    case kServerStandby: return "standby";
+    case kServerOperating: return "operating";
+    case kServerClosed: return "closed";
+    default: return "state " + std::to_string(state);
+    }
+}
 
 int Fail(std::ostream &out, bool json, const char *plugin, const char *verb, const std::string &why, int code) {
     if (json) {

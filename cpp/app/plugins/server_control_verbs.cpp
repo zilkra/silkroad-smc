@@ -4,6 +4,7 @@
 #include "plugins/server_control_verbs.h"
 
 #include "cli.h"
+#include "plugins/server_control_common.h"
 #include "silkroad/smc/link.h"
 #include "text_safe.h"
 
@@ -226,38 +227,6 @@ int RunNodeVerb(Link &link, const std::vector<std::string> &args, std::ostream &
 // FUN_10007dd0 and FUN_10007f70); the GlobalManager does not repeat the checks. These verbs ask for the server list first
 // (a fresh 0xB002) and refuse the same way, with exit code 1 and nothing sent. There is no way around it.
 
-// "server is not offline : ^3%d:^4%s" -> "server is not offline : 12:SR_ShardManager" (the colour codes are dropped).
-std::string RefusalMessage(SmcRefusal r, const ServerProcess &p) {
-    const std::string format = SmcRefusalText(r);
-    std::string out;
-    for (size_t i = 0; i < format.size(); ++i) {
-        if (format[i] == '^' && i + 1 < format.size()) {
-            ++i;   // a colour code
-        } else if (format[i] == '%' && i + 1 < format.size() && format[i + 1] == 'd') {
-            out += std::to_string(p.id);
-            ++i;
-        } else if (format[i] == '%' && i + 1 < format.size() && format[i + 1] == 's') {
-            out += SafeText(p.program);
-            ++i;
-        } else {
-            out.push_back(format[i]);
-        }
-    }
-    return out;
-}
-
-SmcNode ToNode(const ServerProcess &p) {
-    SmcNode n;
-    n.id = p.id;
-    n.state = static_cast<int>(p.state);
-    if (p.program == "GlobalManager") n.kind = SmcModuleKind::GlobalManager;
-    else if (p.program == "Certification") n.kind = SmcModuleKind::Certification;
-    else if (p.program == "MachineManager") n.kind = SmcModuleKind::MachineManager;
-    n.certifier_id = p.certifier_id;
-    n.machine_id = p.machine_manager_id;
-    return n;
-}
-
 // Loads the server list. false = the verb must stop; it has already printed why.
 bool LoadServers(Link &link, bool json, const char *verb, std::ostream &out, std::vector<ServerProcess> &servers) {
     silkroad::net::Packet stale;
@@ -289,33 +258,28 @@ int NotInList(std::ostream &out, bool json, const char *verb, uint16_t id) {
                 Cat("refused: node ", id, " is not in the server list (see: smc session servers); nothing was sent"), 1);
 }
 
-enum class Gate { Launch, Shutdown, Kill, Service };
+enum class Gate { Launch, Shutdown, Kill, StartService, StopService };
 
-// Runs the retail checks for `id`. Returns -1 to go on (`request` is set for the launch, shutdown and kill gates), else the exit
-// code of the verb, after the refusal was printed.
+// Runs the retail checks for `id` through the same Prepare functions the monitor uses. Returns -1 to go on (`request` is set), else the
+// exit code of the verb, after the refusal was printed.
 int CheckBeforeSending(Link &link, bool json, const char *verb, uint16_t id, Gate gate, std::ostream &out,
                        silkroad::net::Packet &request) {
     std::vector<ServerProcess> servers;
     if (!LoadServers(link, json, verb, out, servers)) return 1;
     const ServerProcess *target = FindServer(servers, id);
     if (target == nullptr) return NotInList(out, json, verb, id);
-    if (gate == Gate::Service) {
-        // ServerControl.dll FUN_10008940 sends the service command only to a server that is up (state 4 for the item kinds
-        // it filters; the meaning of its item kinds is not decoded, so the verb refuses only what no kind accepts).
-        if (target->state != kServerStandby && target->state != kServerOperating) {
-            return Fail(out, json, "server-control", verb,
-                        Cat("refused: server ", id, ":", SafeText(target->program), " is not up (state ", target->state,
-                            "); nothing was sent"), 1);
-        }
-        return -1;
-    }
     std::vector<SmcNode> nodes;
     for (const ServerProcess &s : servers) nodes.push_back(ToNode(s));
     SmcCommandWatchdogs watchdogs;   // a new console has no command pending
     const SmcNode node = ToNode(*target);
-    const SmcRefusal refusal = gate == Gate::Launch
-                                   ? PrepareLaunch(node, nodes, watchdogs, 0, request)
-                                   : PrepareShutdown(node, nodes, watchdogs, 0, gate == Gate::Kill, request);
+    SmcRefusal refusal = SmcRefusal::None;
+    switch (gate) {
+    case Gate::Launch: refusal = PrepareLaunch(node, nodes, watchdogs, 0, request); break;
+    case Gate::Shutdown: refusal = PrepareShutdown(node, nodes, watchdogs, 0, false, request); break;
+    case Gate::Kill: refusal = PrepareShutdown(node, nodes, watchdogs, 0, true, request); break;
+    case Gate::StartService: refusal = PrepareServiceStartStop(node, watchdogs, 0, true, request); break;
+    case Gate::StopService: refusal = PrepareServiceStartStop(node, watchdogs, 0, false, request); break;
+    }
     if (refusal != SmcRefusal::None) {
         return Fail(out, json, "server-control", verb,
                     "refused: " + RefusalMessage(refusal, *target) + "; nothing was sent", 1);
@@ -361,11 +325,11 @@ int RunServiceOp(Link &link, const std::vector<std::string> &args, std::ostream 
     const std::string usage = std::string("server-control ") + verb + " <node-id-u16>";
     uint16_t id = 0;
     if (!PickU16(a, 0, usage, id, out) || !NoExtra(a, 1, usage, out)) return 2;
-    silkroad::net::Packet unused;
-    const int stop = CheckBeforeSending(link, json, verb, id, Gate::Service, out, unused);
+    silkroad::net::Packet request;
+    const int stop = CheckBeforeSending(link, json, verb, id, start ? Gate::StartService : Gate::StopService, out, request);
     if (stop >= 0) return stop;
     silkroad::net::Packet answer;
-    if (ExplainFailure(Exchange(link, false, 0, BuildServiceStartStop(start, id), kOpServiceAnswer, answer),
+    if (ExplainFailure(Exchange(link, false, 0, request, kOpServiceAnswer, answer),
                        kOpServiceAnswer, json, verb, out)) {
         return 1;
     }
