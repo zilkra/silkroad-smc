@@ -229,6 +229,7 @@ The subject is at most 80 bytes and the text at most 1024 bytes.
 | `kill` | `<node-id>` (forced shutdown) | write |
 | `start-service` | `<node-id>` | write |
 | `stop-service` | `<node-id>` | write |
+| `monitor` | `[--no-polls]` (commands on stdin) | write |
 | `rename-shard` | `<shard-id> <name>` (at most 16 bytes) | write |
 | `set-max-user` | `<shard-id> <max-users>` | write |
 | `set-service-type` | `<shard-id> <operating\|examine\|hidden>` (or 0 operating, 1 examine, 2 hidden) | write |
@@ -236,6 +237,14 @@ The subject is at most 80 bytes and the text at most 1024 bytes.
 | `refresh-franchise-ip` | none | write |
 | `suspect-register` | `<shard-body-id> <jid> [<jid> ...]` | write |
 | `suspect-unregister` | `<shard-body-id> <jid> [<jid> ...]` | write |
+
+`monitor` stays connected until `quit` or the end of stdin. It sends the plugin-init `0x7012` at connect, polls every node in state 4
+or 5 (`0x7005`) and every MachineManager in state 4 or 5 (`0x7009`) every 5000 ms, sends the `0x7204` status poll every 1666 ms, and
+prints each answer and state change as a line (`--no-polls` hides the faculty and performance answers). Type `launch`, `shutdown`,
+`kill`, `start-service` or `stop-service` followed by a node id, `list`, `help` or `quit`. The same refusals as the one-shot verbs
+apply, and one lock per node covers all of them: 10000 ms after a launch or shutdown, 60000 ms after a kill, 1000 ms after a service
+command. A second command for that node is refused until the module answers or the window elapses. With `--json` it refuses to run.
+On end of input it waits for the open commands to be answered or to expire, then exits.
 
 `launch`, `shutdown`, `kill`, `start-service` and `stop-service` start and stop real server processes. They first read the
 server list and refuse what the retail console refuses: for example shutting down the GlobalManager, the certification server

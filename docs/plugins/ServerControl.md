@@ -96,7 +96,15 @@ machine's MachineManager must be in state 5. `shutdown` and `kill`: the node mus
 `start-service` and `stop-service`: the node must be in the list and up (state 4 or 5). The console filters further by the kind of
 tree item it was started from (state 4 and the program `GatewayServer` for one kind); the meaning of those kinds is not decoded, so the
 verbs refuse only what no kind accepts. The "control locked" refusal needs a command still pending from the same console, which a
-one-shot `smc` run never has.
+one-shot `smc` run never has; `monitor` keeps one watchdog map across the commands typed to it.
+
+`monitor` is the long-running console. It does on a clock what the plugin does while its window is open: the one `0x7012` at connect,
+the faculty and performance sweeps on the 5000 ms plugin timer (`FUN_10011500`, `FUN_10011546`), the `0x7204` poll on the console's
+1666 ms tick (it goes straight to the net engine, so it does not refresh the keep-alive idle clock) and the `0x2002` after 5000 ms of
+quiet. The export does not say which timer drives which sweep; both run on the 5000 ms plugin timer. The unanswered-probe counter of a
+node is reset by any `0xB005` from it; the console's own handler is not decompiled, so that reading is inferred from the counter
+`FUN_10011500` raises per probe. Module states come from the `0xB002` list and the kind-1 entries of the `0x2005` push (module id,
+state); a module the list does not know asks for a fresh list.
 
 ## Request → answer pairing
 

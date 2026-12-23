@@ -8,6 +8,17 @@ All notable changes to silkroad-smc are listed here. The format follows
 
 ### Added
 
+- `server-control monitor` (write, needs `--yes`): a console that stays connected. At connect it sends the plugin-init `0x7012`;
+  every 5000 ms it runs the faculty sweep (`0x7005` for the nodes in state 4 or 5, never the GlobalManager, Certification or
+  MachineManager) and the performance sweep (`0x7009` for the MachineManagers in state 4 or 5); every 1666 ms it sends the `0x7204`
+  status poll, which does not count as activity, so the `0x2002` keep-alive still goes out after 5000 ms of quiet. It follows the
+  `0xB002` list and the `0x2005` state pushes and prints each answer and state change as a line. `launch`, `shutdown`, `kill`,
+  `start-service`, `stop-service`, `list` and `quit` are read from stdin, and one command watchdog covers them: 10000 ms for
+  launch and shutdown, 60000 ms for kill, 1000 ms per node for a service command. A second command for a node is refused while its
+  lock is open; the lock ends on the module's answer or when its window elapses. In the library: `Link::SendDirect`,
+  `PrepareServiceStartStop`, `SmcCommandWatchdogs::Any`, and the decoders `DecodeFacultyAnswer`, `DecodePerfAnswer`,
+  `DecodeCommandAnswer` and `DecodeTopologyStates`.
+
 - A setting for the game build of the server: `Link::Options::target`, `SmcSessionOptions.Target` and `smc --target`. vSRO 1.188
   is the default. iSRO-R is reserved and refused before anything is sent, until its messages are implemented.
 
